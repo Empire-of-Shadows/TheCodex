@@ -24,6 +24,11 @@ DASHBOARD_URL = "https://codex.eosofficial.club"
 # (SUPPORT_INVITE_URL); the dashboard keeps a copy in dashboard/frontend/src/links.ts.
 SUPPORT_INVITE_URL = "https://discord.gg/6GBCTu84aS"
 
+# This bot's section of the public wiki: what it does and how to set it up. /help
+# links to it; the dashboard keeps a copy in dashboard/frontend/src/links.ts
+# (pinned by test_help_support_button.py).
+WIKI_URL = "https://wiki.eosofficial.club/bots/thecodex"
+
 # The line every UNEXPECTED failure ends with (a crash or exception path, never an
 # expected refusal). Same wording as the admin engine's SUPPORT_LINE_TEMPLATE in
 # admin/views/base.py; the <url> form stops Discord unfurling an invite card.
