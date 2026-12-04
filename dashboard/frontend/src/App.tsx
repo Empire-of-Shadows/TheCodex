@@ -11,6 +11,7 @@ import LoginPage from "./pages/LoginPage";
 import DashboardPage from "./pages/DashboardPage";
 import PageSkeleton from "./components/PageSkeleton";
 import { AppFooter } from "./_engine/components/AppFooter";
+import { WIKI_URL } from "./links";
 
 const OverviewPage = lazy(() => import("./pages/OverviewPage"));
 const BuilderPage = lazy(() => import("./pages/BuilderPage"));
@@ -66,7 +67,10 @@ export default function App() {
           <Route path="*" element={<Navigate to="/me" replace />} />
         </Routes>
       </Suspense>
-      <AppFooter brand="Empire of Shadows · TheCodex Dashboard" />
+      <AppFooter
+        brand="Empire of Shadows · TheCodex Dashboard"
+        extraLinks={<a href={WIKI_URL} target="_blank" rel="noopener noreferrer">Wiki</a>}
+      />
     </>
   );
 }
