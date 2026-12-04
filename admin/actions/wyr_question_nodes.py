@@ -271,14 +271,9 @@ WYR_QUESTION_FORMATS_CONFIG = PanelNode(
     key="wyr_question_formats",
     label="Question Types",
     kind="option_select",
-    description=(
-        "Which kinds of question this server posts. Pick as many as you like.\n\n"
-        "🎲 **Would You Rather** - two or three choices to pick between\n"
-        "📊 **Question with answers** - any question with up to five answers\n"
-        "💬 **Open-ended question** - a prompt with no answers, just discussion\n\n"
-        "A question in a type that is switched off stays in your bank unused, so "
-        "turn a type on before adding or approving questions of that kind."
-    ),
+    # The scheduler only draws from the enabled formats (Features/daily/WYR.py
+    # _build_formats_clause), so a question of a type that is off is never posted.
+    description="Questions of a type that is off stay in your bank unused.",
     options=QUESTION_FORMAT_OPTIONS,
     get_values=WYRQuestionActions.get_question_formats,
     set_values=WYRQuestionActions.set_question_formats,
@@ -290,12 +285,7 @@ WYR_QUESTION_SOURCE_CONFIG = PanelNode(
     key="wyr_question_source",
     label="Where Questions Come From",
     kind="option_select",
-    description=(
-        "Whether daily questions are drawn from the shared bank, this server's own "
-        "questions, or both.\n\n"
-        "Choosing **Only my own** before you have added any questions means nothing "
-        "will be posted until you do."
-    ),
+    description="**Only my own** posts nothing until this server has added questions.",
     options=QUESTION_SOURCE_OPTIONS,
     get_values=WYRQuestionActions.get_question_source_as_list,
     set_values=WYRQuestionActions.set_question_source_from_list,
@@ -327,12 +317,7 @@ WYR_REVIEW_CHANNEL_CONFIG = PanelNode(
     key="wyr_review_channel",
     label="Review Channel",
     kind="channel_select",
-    description=(
-        "Where member suggestions land for a moderator to approve or decline.\n\n"
-        "Each suggestion arrives as a post with Approve and Decline buttons. Pick a "
-        "staff-only channel: anyone who can see it can read suggestions, though only "
-        "your reviewers can act on them."
-    ),
+    description="Use a staff-only channel: anyone who can see it can read suggestions.",
     get_values=WYRQuestionActions.get_review_channel_as_list,
     set_values=WYRQuestionActions.set_review_channel,
     clear_values=WYRQuestionActions.clear_review_channel,
@@ -354,11 +339,7 @@ WYR_REVIEWER_ROLE_CONFIG = PanelNode(
     key="wyr_reviewer_role",
     label="Who Can Review",
     kind="role_select",
-    description=(
-        "An extra role allowed to approve or decline suggestions.\n\n"
-        "Members with Manage Server and Panel Access roles can always review, so this is "
-        "only needed to let someone else help without giving them the whole panel."
-    ),
+    description="Manage Server and Panel Access roles can always review without it.",
     get_values=WYRQuestionActions.get_reviewer_role_as_list,
     set_values=WYRQuestionActions.set_reviewer_role,
     clear_values=WYRQuestionActions.clear_reviewer_role,
@@ -370,11 +351,7 @@ WYR_MAX_PENDING_CONFIG = PanelNode(
     key="wyr_max_pending",
     label="Suggestions Per Member",
     kind="option_select",
-    description=(
-        "How many suggestions one member can have waiting for review at a time.\n\n"
-        "Once they reach the limit they wait for one to be handled before sending "
-        "another, so one enthusiastic member cannot fill the queue."
-    ),
+    description="Counts only suggestions still waiting for review.",
     options=_MAX_PENDING_OPTIONS,
     get_values=WYRQuestionActions.get_max_pending_as_list,
     set_values=WYRQuestionActions.set_max_pending_from_list,
@@ -684,6 +661,7 @@ def build_wyr_submissions_group() -> PanelNode:
         key="wyr_submissions",
         label="Member Suggestions",
         kind="menu",
+        inline_pickers=True,
         description=(
             "Let members suggest questions with `/wyr submit`. Each one waits for a "
             "moderator to approve it before it can be posted, and the member gets a "
@@ -715,6 +693,7 @@ def build_wyr_questions_group() -> PanelNode:
         key="wyr_questions",
         label="Question Bank",
         kind="menu",
+        inline_pickers=True,
         description=(
             "Add your own questions, import them in bulk, and choose which kinds "
             "this server posts."

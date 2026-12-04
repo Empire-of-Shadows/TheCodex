@@ -314,12 +314,20 @@ async def _warn_unconfigured_feature_tiers(interaction, guild_id: int, selected_
 
     count = len(unconfigured)
     names = ", ".join(f"**{t}**" for t in unconfigured)
-    await interaction.followup.send(
+    message = (
         f"\u26a0\ufe0f {names} {'has' if count == 1 else 'have'} no roles assigned yet - "
         f"{'that tier' if count == 1 else 'those tiers'} will not grant access to this feature "
-        "until roles are configured in **Role Tier Mapping**.",
-        ephemeral=True,
+        "until roles are configured in **Role Tier Mapping**."
     )
+    # A feature whose chosen tiers hold no roles at all is not restricted: it is
+    # open to every member who can use /embed (describe_feature_access). Say so,
+    # or the warning reads as if the feature were now locked.
+    if count == len(selected_tiers):
+        message += (
+            " Until one of the chosen tiers has roles, this feature stays open to "
+            "everyone who can use `/embed`."
+        )
+    await interaction.followup.send(message, ephemeral=True)
 
 
 # ── Description Limits helpers ────────────────────────────────────────────────
@@ -375,28 +383,12 @@ async def _clear_tier_limit(guild_id: int, tier_name: str) -> bool:
 
 # ── Role-to-Tier ─────────────────────────────────────────────────────────────
 
-_TIER_DESCRIPTIONS = {
-    "tier_1": (
-        "**Widest access.** Assign every role that should unlock basic embed features - typically "
-        "all 5 progression roles. Any member holding at least one of these roles gets Tier 1 access."
-    ),
-    "tier_2": (
-        "**Second tier.** Assign all roles except the entry role (usually roles 2-5). "
-        "Members who have progressed past Tier 1 will automatically qualify."
-    ),
-    "tier_3": (
-        "**Mid-tier.** Assign the middle and higher roles (usually roles 3-5). "
-        "Only members who have reached at least this progression level will qualify."
-    ),
-    "tier_4": (
-        "**Near-top tier.** Assign only the top two roles (usually roles 4-5). "
-        "Reserved for active, long-standing members."
-    ),
-    "tier_5": (
-        "**Most exclusive.** Assign only your single top progression role. "
-        "Only the highest-level members will unlock Tier 5 features."
-    ),
-}
+# The one note each tier's picker shows (inline on the Role Tier Mapping page). The
+# menu description already carries the suggested role-per-tier layout; this is the
+# rule behind it: a member's tiers are just the union of the tiers their roles map
+# to (``embed_config_loader._resolve_user_tiers``), so a higher tier never implies a
+# lower one.
+_TIER_ROLES_NOTE = "Tiers do not include each other, so add a role to every tier it should unlock."
 
 # The five tier leaves below deliberately carry NO ``requires_role_manage``, and
 # that is a decision rather than an unfinished seam. The bot never hands a tier
@@ -408,6 +400,7 @@ ROLE_TIER_CONFIG = PanelNode(
     key="role_tiers",
     label="Role Tier Mapping",
     kind="menu",
+    inline_pickers=True,
     description=(
         "Tiers control which embed features and colors a member can access based on their roles.\n\n"
         "**How it works:** Members hold one progression role at a time - when they level up, they "
@@ -426,7 +419,7 @@ ROLE_TIER_CONFIG = PanelNode(
             key=t,
             label=TIER_LABELS[t],
             kind="role_select",
-            description=_TIER_DESCRIPTIONS[t],
+            description=_TIER_ROLES_NOTE,
             get_values=lambda guild_id, _t=t: EmbedConfigActions.get_roles_for_tier(guild_id, _t),
             set_values=lambda guild_id, ids, _t=t: EmbedConfigActions.set_roles_for_tier(guild_id, _t, ids),
             clear_values=lambda guild_id, _t=t: EmbedConfigActions.clear_tier(guild_id, _t),
@@ -450,12 +443,15 @@ FEATURE_ACCESS_CONFIG = PanelNode(
     key="feature_access",
     label="Feature Access",
     kind="menu",
+    inline_pickers=True,
     children={
         key: PanelNode(
             key=key,
             label=label,
             kind="option_select",
-            description=f"Select which tiers can access **{label}**.",
+            # embed_config_loader.describe_feature_access: a feature whose chosen
+            # tiers resolve to no roles at all is "open".
+            description="Open to everyone who can use `/embed` until one of the chosen tiers has roles.",
             get_values=lambda guild_id, _k=key: EmbedConfigActions.get_tiers_for_feature(guild_id, _k),
             set_values=lambda guild_id, tiers, _k=key: EmbedConfigActions.set_feature_tiers(guild_id, _k, tiers),
             clear_values=lambda guild_id, _k=key: EmbedConfigActions.remove_feature(guild_id, _k),
@@ -476,6 +472,7 @@ DESCRIPTION_LIMITS_CONFIG = PanelNode(
     key="description_limits",
     label="Description Limits",
     kind="menu",
+    inline_pickers=True,
     description="Configure character limits for embed descriptions.",
     default_summary="Using defaults",
     children={
@@ -483,7 +480,9 @@ DESCRIPTION_LIMITS_CONFIG = PanelNode(
             key="default_limit",
             label="Default Limit",
             kind="option_select",
-            description="Set the default character limit applied to all users.",
+            # embed_config_loader.get_description_limit_for_user: the default is a
+            # fallback, so any tier or role limit wins even when it is lower.
+            description="Used only when no tier or role limit applies to the member.",
             get_values=_get_default_limit,
             set_values=_set_default_limit,
             is_customized=_value_diverges(_get_default_limit, "500"),
@@ -570,18 +569,57 @@ _WYR_CLEANUP_OPTIONS = [
 
 # ── WYR PanelNode configs ─────────────────────────────────────────────────────
 
+# Guilds whose last WYR Channel save gave WYR its first channel (none was set
+# before). The node's post-save hook reads and forgets it, so saving a channel
+# switches WYR on only during first-time setup: an admin who switched WYR off and
+# then changes the channel keeps it off. Rewritten by every save, so an entry can
+# never outlive the save that made it.
+_wyr_first_channel_saves: set[int] = set()
+
+
 async def _set_wyr_channel(guild_id: int, ids: list) -> bool:
+    was_unset = not await WYRConfigActions.has_channel_configured(guild_id)
+    _wyr_first_channel_saves.discard(guild_id)
     ok = await WYRConfigActions.set_wyr_channel(guild_id, int(ids[0]))
     if ok:
         setup_gatekeeper.invalidate_wyr(guild_id)
+        if was_unset:
+            _wyr_first_channel_saves.add(guild_id)
     return ok
 
 
 async def _clear_wyr_channel(guild_id: int) -> bool:
-    ok = await WYRConfigActions.set_wyr_channel(guild_id, None)
+    """Clearing the channel also switches WYR off (it cannot post without one)."""
+    _wyr_first_channel_saves.discard(guild_id)
+    ok = await WYRConfigActions.clear_wyr_channel(guild_id)
     if ok:
         setup_gatekeeper.invalidate_wyr(guild_id)
     return ok
+
+
+async def _wyr_channel_saved(interaction, guild_id: int, selected_values: list) -> None:
+    """WYR Channel post-save hook: switch WYR on only when this save set its first
+    channel. A changed channel leaves the switch as the admin left it."""
+    if guild_id not in _wyr_first_channel_saves:
+        return
+    _wyr_first_channel_saves.discard(guild_id)
+    await _auto_enable_feature_if_ready(interaction, guild_id, selected_values, feature_key="wyr")
+
+
+async def _set_wyr_enabled(guild_id: int, enabled: bool) -> bool:
+    """The WYR Settings Enable/Disable switch. Switching off only stops the daily
+    posts: the channel, the question bank and the stats all stay."""
+    ok = await WYRConfigActions.set_enabled(guild_id, enabled)
+    if ok:
+        setup_gatekeeper.invalidate_wyr(guild_id)
+    return ok
+
+
+async def _wyr_toggle_guard(guild_id: int, enabled: bool) -> str | None:
+    """Refuse switching WYR on without a channel, the state the dashboard refuses too."""
+    if enabled and not await WYRConfigActions.has_channel_configured(guild_id):
+        return "Pick a WYR Channel first."
+    return None
 
 
 # Everything the daily WYR post actually exercises in its channel.
@@ -606,11 +644,11 @@ WYR_CHANNEL_CONFIG = PanelNode(
     key="wyr_channel",
     label="WYR Channel",
     kind="channel_select",
-    description="Select the channel where WYR questions will be posted daily.",
+    description="The first channel picked turns WYR on. Clearing it turns WYR off.",
     get_values=WYRConfigActions._get_channel_list,
     set_values=_set_wyr_channel,
     clear_values=_clear_wyr_channel,
-    post_save_hook=partial(_auto_enable_feature_if_ready, feature_key="wyr"),
+    post_save_hook=_wyr_channel_saved,
     min_values=1,
     max_values=1,
     required_channel_perms=_WYR_CHANNEL_PERMS,
@@ -630,11 +668,7 @@ WYR_PING_ROLE_CONFIG = PanelNode(
     key="wyr_ping_role",
     label="WYR Ping Role",
     kind="role_select",
-    description=(
-        "Role pinged when a WYR question is posted. Leave empty for no ping.\n"
-        "The bot assigns this role itself when a member opts in from a question "
-        "post or with `/wyr notify`."
-    ),
+    description="Members get it from a question post or `/wyr notify`. Leave empty for no ping.",
     get_values=WYRConfigActions.get_ping_role,
     set_values=WYRConfigActions.set_ping_role,
     clear_values=WYRConfigActions.clear_ping_role,
@@ -649,11 +683,7 @@ WYR_SUBSCRIBE_PROMPT_CONFIG = PanelNode(
     key="wyr_subscribe_prompt",
     label="Notification Offer",
     kind="option_select",
-    description=(
-        "Offer the ping role to members who vote or check results and do not "
-        "already have it. Disabling only stops the offer - members can still "
-        "opt in from the question post or `/wyr notify`."
-    ),
+    description="Offers the ping role to members who vote or check results without it.",
     options=_WYR_TOGGLE_OPTIONS,
     get_values=WYRConfigActions.get_subscribe_prompt_as_list,
     set_values=WYRConfigActions.set_subscribe_prompt_from_list,
@@ -666,6 +696,7 @@ WYR_SCHEDULE_CONFIG = PanelNode(
     key="wyr_schedule",
     label="WYR Schedule",
     kind="menu",
+    inline_pickers=True,
     description="Configure when WYR questions post each day. Each field autosaves independently.",
     default_summary="Using defaults",
     children={
@@ -673,7 +704,7 @@ WYR_SCHEDULE_CONFIG = PanelNode(
             key="wyr_hour",
             label="Post Hour",
             kind="option_select",
-            description="Hour of day for WYR posts (24-hour clock, server local time).",
+            description="In the time zone set under Timezone on this page.",
             options=[(str(h), f"{h:02d}:00") for h in range(24)],
             get_values=WYRConfigActions.get_schedule_hour,
             set_values=WYRConfigActions.set_schedule_hour,
@@ -685,7 +716,7 @@ WYR_SCHEDULE_CONFIG = PanelNode(
             key="wyr_minute",
             label="Post Minute",
             kind="option_select",
-            description="Minute offset for WYR posts.",
+            description="",
             options=[("0", ":00"), ("15", ":15"), ("30", ":30"), ("45", ":45")],
             get_values=WYRConfigActions.get_schedule_minute,
             set_values=WYRConfigActions.set_schedule_minute,
@@ -706,11 +737,7 @@ WYR_CATEGORY_CONFIG = PanelNode(
     key="wyr_category",
     label="WYR Category",
     kind="option_select",
-    description=(
-        "Default question category for this server.\n"
-        "NSFW questions are only ever posted in age-restricted channels. If the "
-        "WYR channel is not age-restricted, SFW questions are posted instead."
-    ),
+    description="NSFW questions need an age-restricted WYR channel. Elsewhere SFW ones are posted instead.",
     options=_WYR_CATEGORY_OPTIONS,
     get_values=WYRConfigActions.get_category_as_list,
     set_values=lambda gid, vals: WYRConfigActions.set_category(gid, vals[0]),
@@ -723,6 +750,7 @@ WYR_THREAD_CONFIG = PanelNode(
     key="wyr_thread",
     label="WYR Thread Settings",
     kind="menu",
+    inline_pickers=True,
     description="Configure discussion threads created with each WYR post.",
     default_summary="Using defaults",
     children={
@@ -751,7 +779,7 @@ WYR_THREAD_CONFIG = PanelNode(
             key="wyr_thread_archive",
             label="Auto-Archive Duration",
             kind="option_select",
-            description="How long before discussion threads auto-archive.",
+            description="Counted from the last message in the thread.",
             options=_WYR_ARCHIVE_OPTIONS,
             get_values=WYRConfigActions.get_thread_auto_archive,
             set_values=WYRConfigActions.set_thread_auto_archive,
@@ -766,7 +794,7 @@ WYR_CLEANUP_CONFIG = PanelNode(
     key="wyr_cleanup",
     label="WYR Cleanup",
     kind="option_select",
-    description="Days before old message-question mappings are cleaned up.",
+    description="How long the bot remembers which post held which question.",
     options=_WYR_CLEANUP_OPTIONS,
     get_values=WYRConfigActions.get_cleanup_days_as_list,
     set_values=lambda gid, vals: WYRConfigActions.set_cleanup_days(gid, int(vals[0])),
@@ -782,6 +810,7 @@ DROPS_SCHEDULE_CONFIG = PanelNode(
     key="drops_schedule",
     label="Drops Schedule",
     kind="menu",
+    inline_pickers=True,
     description="Configure when daily Prime Gaming drops post. Each field autosaves independently.",
     default_summary="Using defaults",
     children={
@@ -789,7 +818,7 @@ DROPS_SCHEDULE_CONFIG = PanelNode(
             key="drops_hour",
             label="Post Hour",
             kind="option_select",
-            description="Hour of day for drops posts (24-hour clock, in selected timezone).",
+            description="In the time zone set under Timezone on this page.",
             options=[(str(h), f"{h:02d}:00") for h in range(24)],
             get_values=DropsActions.get_schedule_hour,
             set_values=DropsActions.set_schedule_hour,
@@ -801,7 +830,7 @@ DROPS_SCHEDULE_CONFIG = PanelNode(
             key="drops_minute",
             label="Post Minute",
             kind="option_select",
-            description="Minute offset for drops posts.",
+            description="",
             options=[("0", ":00"), ("15", ":15"), ("30", ":30"), ("45", ":45")],
             get_values=DropsActions.get_schedule_minute,
             set_values=DropsActions.set_schedule_minute,
@@ -850,7 +879,9 @@ NM_GREETING_CHANNEL_CONFIG = PanelNode(
     key="nm_greeting_channel",
     label="Greeting Channel",
     kind="channel_select",
-    description="Channel where greeting messages are sent when new members join.",
+    # Features/NewMembers/joining.py sends a greeting only while new_members
+    # "enabled" and "greeting_enabled" are both on (General Settings).
+    description="Greetings also need New Members Processing and Greeting Messages turned on.",
     get_values=NewMemberActions.get_greeting_channel_as_list,
     set_values=NewMemberActions.set_greeting_channel_from_list,
     clear_values=NewMemberActions.clear_greeting_channel,
@@ -886,14 +917,18 @@ NM_SETTINGS_CONFIG = PanelNode(
     key="nm_settings",
     label="General Settings",
     kind="menu",
+    inline_pickers=True,
     description="Account age requirement, auto-kick, and system feature toggles.",
     default_summary="Using defaults",
+    # The notes below follow Features/NewMembers/joining.py's join handler: nothing
+    # runs while "enabled" is off, the age check only acts through Auto-Kick, and
+    # the whitelist bypass and role only apply while Whitelist System is on.
     children={
         "nm_enabled": PanelNode(
             key="nm_enabled",
             label="New Members Processing",
             kind="option_select",
-            description="Master toggle - enable or disable all new-member processing (screening, greeting messages, whitelist).",
+            description="When off, joins get no age check, greeting or whitelist role.",
             options=_NM_TOGGLE_OPTIONS,
             get_values=NewMemberActions.get_enabled_as_list,
             set_values=NewMemberActions.set_enabled_from_list,
@@ -905,7 +940,7 @@ NM_SETTINGS_CONFIG = PanelNode(
             key="nm_account_age",
             label="Account Age Requirement",
             kind="option_select",
-            description="Minimum account age (in days) required to pass the new-member check.",
+            description="Kicks need Auto-Kick on. Also when the Whitelist Role is taken away again.",
             options=_NM_ACCOUNT_AGE_OPTIONS,
             get_values=NewMemberActions.get_account_age_as_list,
             set_values=NewMemberActions.set_account_age_from_list,
@@ -917,7 +952,7 @@ NM_SETTINGS_CONFIG = PanelNode(
             key="nm_auto_kick",
             label="Auto-Kick",
             kind="option_select",
-            description="Automatically kick accounts that don't meet the age requirement.",
+            description="Kicks accounts younger than the Account Age Requirement.",
             options=_NM_TOGGLE_OPTIONS,
             get_values=NewMemberActions.get_auto_kick_as_list,
             set_values=NewMemberActions.set_auto_kick_from_list,
@@ -929,7 +964,7 @@ NM_SETTINGS_CONFIG = PanelNode(
             key="nm_greeting_msg",
             label="Greeting Messages",
             kind="option_select",
-            description="Send a greeting message when a new member successfully joins.",
+            description="Needs a Greeting Channel and a Greeting Message Builder layout.",
             options=_NM_TOGGLE_OPTIONS,
             get_values=NewMemberActions.get_greeting_enabled_as_list,
             set_values=NewMemberActions.set_greeting_enabled_from_list,
@@ -941,7 +976,7 @@ NM_SETTINGS_CONFIG = PanelNode(
             key="nm_whitelist_system",
             label="Whitelist System",
             kind="option_select",
-            description="Enable the whitelist role assignment system for new members.",
+            description="Lets whitelisted accounts past Auto-Kick and gives them the Whitelist Role.",
             options=_NM_TOGGLE_OPTIONS,
             get_values=NewMemberActions.get_whitelist_system_as_list,
             set_values=NewMemberActions.set_whitelist_system_from_list,
@@ -961,7 +996,9 @@ NM_WHITELIST_ROLE_CONFIG = PanelNode(
     key="nm_whitelist_role",
     label="Whitelist Role",
     kind="role_select",
-    description="Role assigned to new members added to the whitelist.",
+    # Removed again by Features/NewMembers/tasks/whitelist_role_cleanup.py once
+    # the account is as old as the Account Age Requirement.
+    description="Taken away again once the account meets the age requirement.",
     get_values=NewMemberActions.get_whitelist_role_as_list,
     set_values=NewMemberActions.set_whitelist_role_from_list,
     clear_values=NewMemberActions.clear_whitelist_role,
@@ -1008,7 +1045,7 @@ ANN_CHANNEL_CONFIG = PanelNode(
     key="ann_channel",
     label="Announcement Channel",
     kind="channel_select",
-    description="Select the channel where announcements are posted. Threads will be auto-created on new messages in this channel.",
+    description="New messages here get a discussion thread while Thread Auto-Create is on.",
     get_values=AnnouncementActions.get_announcement_channel_as_list,
     set_values=lambda guild_id, ids: AnnouncementActions.set_announcement_channel(guild_id, int(ids[0])),
     clear_values=AnnouncementActions.clear_announcement_channel,
@@ -1024,6 +1061,7 @@ ANN_SETTINGS_CONFIG = PanelNode(
     key="ann_settings",
     label="Thread Settings",
     kind="menu",
+    inline_pickers=True,
     description="Configure how discussion threads are created on announcements.",
     default_summary="Using defaults",
     children={
@@ -1031,7 +1069,7 @@ ANN_SETTINGS_CONFIG = PanelNode(
             key="ann_thread_auto_create",
             label="Thread Auto-Create",
             kind="option_select",
-            description="Automatically create a discussion thread for each new announcement.",
+            description="",
             options=_ANN_TOGGLE_OPTIONS,
             get_values=AnnouncementActions.get_thread_auto_create_as_list,
             set_values=AnnouncementActions.set_thread_auto_create_from_list,
@@ -1064,7 +1102,7 @@ ANN_SETTINGS_CONFIG = PanelNode(
             key="ann_thread_archive",
             label="Auto-Archive Duration",
             kind="option_select",
-            description="How long before discussion threads auto-archive.",
+            description="Counted from the last message in the thread.",
             options=_ANN_ARCHIVE_OPTIONS,
             get_values=AnnouncementActions.get_thread_auto_archive_as_list,
             set_values=AnnouncementActions.set_thread_auto_archive_from_list,
@@ -1094,7 +1132,9 @@ ANN_SETTINGS_CONFIG = PanelNode(
             key="ann_auto_delete",
             label="Auto-Delete Threads",
             kind="option_select",
-            description="Automatically delete discussion threads when the announcement is deleted.",
+            # Features/announcements/announcements.py on_raw_message_delete; deleting
+            # a thread needs the bot's Manage Threads (not demanded on the channel).
+            description="Deletes a thread when its announcement is deleted. The bot needs Manage Threads.",
             options=_ANN_TOGGLE_OPTIONS,
             get_values=AnnouncementActions.get_auto_delete_threads_as_list,
             set_values=AnnouncementActions.set_auto_delete_threads_from_list,
@@ -1128,7 +1168,7 @@ SUG_CHANNEL_CONFIG = PanelNode(
     key="sug_channel",
     label="Suggestion Channel",
     kind="channel_select",
-    description="Select the channel where user suggestions will be posted.",
+    description="Suggestions come in through `/suggest`, and each one gets its own thread.",
     get_values=SuggestionActions.get_suggestion_channel_as_list,
     set_values=lambda guild_id, ids: SuggestionActions.set_suggestion_channel(guild_id, int(ids[0])),
     clear_values=SuggestionActions.clear_suggestion_channel,
@@ -1158,7 +1198,7 @@ GUIDE_CHANNEL_CONFIG = PanelNode(
     key="guide_channel",
     label="Guide Channel",
     kind="channel_select",
-    description="Optional: restrict the guide to a specific channel. Leave empty to allow guide anywhere.",
+    description="Leave empty to let the guide answer in any channel.",
     get_values=GuideActions.get_guide_channel_as_list,
     set_values=lambda guild_id, ids: GuideActions.set_guide_channel(guild_id, int(ids[0])),
     clear_values=GuideActions.clear_guide_channel,
@@ -1191,7 +1231,7 @@ GUIDE_ENABLED_CONFIG = PanelNode(
     key="guide_enabled",
     label="Guide Enabled",
     kind="option_select",
-    description="Master toggle - enable or disable the guide system.",
+    description="",
     options=_GUIDE_TOGGLE_OPTIONS,
     get_values=GuideActions.get_enabled_as_list,
     set_values=GuideActions.set_enabled_from_list,
@@ -1237,10 +1277,7 @@ DROPS_MANAGER_ROLE_CONFIG = role_leaf(
     "drops_manager_role",
     "drops.manager_role_id",
     label="Manager Role",
-    description=(
-        "Role allowed to manage drops with `/drop`, alongside Panel Access roles and "
-        "anyone with Manage Server. Leave empty to keep `/drop` management to admins only."
-    ),
+    description="Can manage drops in `/drop`. Panel Access roles and Manage Server always can.",
 )
 
 
@@ -1355,8 +1392,14 @@ _WYR_SETTINGS_GROUP = PanelNode(
     key="wyr_settings",
     label="WYR Settings",
     kind="menu",
+    inline_pickers=True,
     description="Configure Would You Rather scheduling and behavior.",
     category_group="feature",
+    # Enable/Disable: off stops the daily posts and deletes nothing. Switching it
+    # on needs a WYR Channel (the guard refuses with a reason, as the dashboard does).
+    toggle_get=WYRConfigActions.get_enabled,
+    toggle_set=_set_wyr_enabled,
+    toggle_guard=_wyr_toggle_guard,
     children={
         "wyr_channel": WYR_CHANNEL_CONFIG,
         "wyr_questions": build_wyr_questions_group(),
@@ -1374,6 +1417,7 @@ _NEW_MEMBERS_GROUP = PanelNode(
     key="new_members",
     label="New Members",
     kind="menu",
+    inline_pickers=True,
     description="Configure greeting messages, account age, and whitelist.",
     category_group="feature",
     children={
@@ -1405,6 +1449,7 @@ _UPDATES_DROPS_GROUP = PanelNode(
     key="updates_drops",
     label="Updates & Drops",
     kind="menu",
+    inline_pickers=True,
     description="Configure drops channel and tracked channels.",
     category_group="feature",
     children={
@@ -1420,6 +1465,7 @@ _ANNOUNCEMENTS_GROUP = PanelNode(
     key="announcements",
     label="Announcements",
     kind="menu",
+    inline_pickers=True,
     description="Configure announcement thread auto-creation.",
     category_group="feature",
     children={
@@ -1433,6 +1479,7 @@ _SUGGESTIONS_GROUP = PanelNode(
     key="suggestions",
     label="Suggestions",
     kind="menu",
+    inline_pickers=True,
     description="Configure suggestion channel and view stats.",
     category_group="feature",
     children={
@@ -1447,6 +1494,7 @@ _GUIDE_SETTINGS_GROUP = PanelNode(
     key="guide_settings",
     label="Guide",
     kind="menu",
+    inline_pickers=True,
     description="Configure the server guide system.",
     category_group="feature",
     children={

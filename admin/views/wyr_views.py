@@ -48,8 +48,13 @@ def format_wyr_status(overview: Dict[str, Any], guild: discord.Guild) -> str:
 
     starter_display = f"{starter[:100]}{'...' if len(starter) > 100 else ''}"
 
+    # Whether the daily question is being posted at all: the first thing an
+    # admin reading this screen needs to know.
+    enabled = bool(overview.get("enabled", False))
+
     body = (
         f"**Server:** {guild.name}\n"
+        f"**WYR:** {'Enabled' if enabled else 'Disabled'}\n"
         f"**Channel:** {channel_display}\n"
         f"**Ping Role:** {ping_display}\n"
         f"**Notification Offer:** {'Enabled' if prompt_enabled else 'Disabled'}\n"

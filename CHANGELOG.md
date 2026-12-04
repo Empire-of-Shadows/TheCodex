@@ -1,5 +1,39 @@
 # Changelog
 
+## [Unreleased] - 2026-12-04 (admin panel choices on the same page)
+
+### Added
+- **Switch Would You Rather on and off from `/admin panel`.** WYR Settings now has an
+  Enable/Disable button, like the other features. Switching it off stops the daily question
+  and keeps everything else: the channel, your questions and the stats. Before, only the
+  dashboard could switch it off. It can only be switched on once a WYR Channel is picked.
+  Picking the first channel still switches WYR on, but changing the channel later no longer
+  switches it back on if you turned it off, and clearing the channel switches it off.
+
+### Changed
+- **Setting choices open on the same page in `/admin panel`.** When an admin picks a setting
+  such as a channel, a role, a schedule hour or an on/off switch, its choices now appear right
+  under the settings list on that page, instead of on a separate screen with a Back button.
+  Picking another setting swaps in its choices, and the list shows the new value as soon as it
+  is saved.
+- **Shorter setting notes.** Each setting's note now appears only when it tells admins
+  something the name does not, such as a rule or what a change affects.
+
+### Fixed
+- **Saving a text setting keeps the page as it was.** After saving a typed-in setting, such as a
+  tier's description limit or the announcement thread name, the page now keeps its path line and
+  its Back button. Before, the path disappeared and the button turned into Done.
+- **Clearer warning on embed Feature Access.** When every tier chosen for a feature has no roles
+  yet, the warning now says the feature stays open to everyone who can use `/embed`. Before, it
+  read as if the feature had been locked.
+- **The admin panel responds to a click straight away.** Moving between pages, going back, or
+  switching a feature on or off in `/admin panel` is now answered the moment you click, and the
+  page updates right after. Opening a section from the top of the panel no longer waits for
+  the bot to tidy up the panel's other messages first. This stops the occasional "This
+  interaction failed" message when the bot was slow to finish.
+- **WYR View Status says whether WYR is on.** The status screen now starts with Enabled or
+  Disabled. Before, it listed every setting but not whether the daily question was running.
+
 ## [Unreleased] - 2026-12-04 (wiki links)
 
 ### Added

@@ -65,6 +65,21 @@ class WYRConfigActions:
         gcm = await _get_gcm()
         return await gcm.set_channel(guild_id, "wyr", channel_id)
 
+    @staticmethod
+    async def clear_wyr_channel(guild_id: int) -> bool:
+        """Clear the WYR channel and switch WYR off, in one write.
+
+        WYR cannot post without a channel, and the dashboard refuses to save it
+        switched on without one, so clearing the channel never leaves it on.
+        Nothing else is touched: the question bank, stats and every other
+        setting stay as they are.
+        """
+        gcm = await _get_gcm()
+        config = await gcm.get_config(guild_id)
+        config.wyr["channel_id"] = None
+        config.wyr["enabled"] = False
+        return await gcm.save_config(config)
+
     # -- Schedule --------------------------------------------------------
 
     @staticmethod
@@ -308,6 +323,7 @@ class WYRConfigActions:
         config = await gcm.get_config(guild_id)
         wyr = config.wyr
         return {
+            "enabled": bool(wyr.get("enabled", False)),
             "wyr_channel_id": wyr.get("channel_id"),
             "wyr_ping_role_id": wyr.get("ping_role_id"),
             "hour": wyr.get("post_hour", _WYR_DEFAULTS["post_hour"]),
