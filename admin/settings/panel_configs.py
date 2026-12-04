@@ -615,8 +615,10 @@ WYR_CHANNEL_CONFIG = PanelNode(
     max_values=1,
     required_channel_perms=_WYR_CHANNEL_PERMS,
     # The picker used to offer forums, voice, stages and categories, none of
-    # which this send path can post an embed and a thread into.
-    channel_types=[discord.ChannelType.text],
+    # which this send path can post an embed and a thread into. Only the bot
+    # posts here (members answer in the thread), so an announcement channel
+    # is offered too; the thread is made from the message, which works there.
+    channel_types=[discord.ChannelType.text, discord.ChannelType.news],
 )
 
 # ``requires_role_manage=True`` is right here because the bot genuinely hands
@@ -855,9 +857,10 @@ NM_GREETING_CHANNEL_CONFIG = PanelNode(
     min_values=1,
     max_values=1,
     required_channel_perms=_NM_GREETING_CHANNEL_PERMS,
-    # A greeting goes to a normal text channel; the picker used to offer forums,
-    # voice, stages and categories the sender cannot use.
-    channel_types=[discord.ChannelType.text],
+    # Only the bot posts a greeting, so a text or an announcement channel
+    # works; the picker used to offer forums, voice, stages and categories
+    # the sender cannot use.
+    channel_types=[discord.ChannelType.text, discord.ChannelType.news],
 )
 
 NM_GREETING_TEXT_CONFIG = PanelNode(
@@ -1133,8 +1136,10 @@ SUG_CHANNEL_CONFIG = PanelNode(
     max_values=1,
     required_channel_perms=_SUG_CHANNEL_PERMS,
     # Forums, voice, stages and categories cannot take this embed-plus-thread
-    # post, so the picker no longer offers them.
-    channel_types=[discord.ChannelType.text],
+    # post, so the picker no longer offers them. Members suggest with /suggest
+    # and talk in the thread; only the bot posts in the channel, so an
+    # announcement channel is offered too.
+    channel_types=[discord.ChannelType.text, discord.ChannelType.news],
 )
 
 
@@ -1160,7 +1165,8 @@ GUIDE_CHANNEL_CONFIG = PanelNode(
     min_values=1,
     max_values=1,
     # The guide answers mentions in a normal text channel, so the picker no
-    # longer offers forums, voice, stages and categories.
+    # longer offers forums, voice, stages and categories. Members type here, so
+    # it stays text only (announcement channels are for bot-only posting).
     channel_types=[discord.ChannelType.text],
 )
 

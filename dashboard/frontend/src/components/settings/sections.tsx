@@ -53,6 +53,12 @@ import { NO_SERVER_TAGS, type FieldErrors } from "./requirements";
  * arrays are only used for search, so a stale one costs findability, not data.
  */
 
+/** Text (0) or announcement (5). Every channel picker here takes both, because
+ *  only the bot posts in those channels (or, for Announcements, the channel is
+ *  the announcement channel itself). The one exception is the Guide Channel,
+ *  where members type, which stays text only. Matches the panel's pickers. */
+const POSTING_CHANNEL_TYPES = [0, 5];
+
 // ---------------------------------------------------------------------------
 // Would You Rather
 // ---------------------------------------------------------------------------
@@ -126,7 +132,7 @@ export function WyrSectionForm({
             label="WYR Channel"
             value={value.channel_id}
             channels={channels}
-            filterType={0}
+            channelTypes={POSTING_CHANNEL_TYPES}
             onChange={(v) => onChange({ ...value, channel_id: v })}
             error={errors?.channel_id}
           />
@@ -212,7 +218,7 @@ export function WyrSectionForm({
             label="Suggestion review channel"
             value={value.submission_review_channel_id}
             channels={channels}
-            filterType={0}
+            channelTypes={POSTING_CHANNEL_TYPES}
             onChange={(v) => onChange({ ...value, submission_review_channel_id: v })}
             error={errors?.submission_review_channel_id}
             description="Where member suggestions land to be approved or rejected."
@@ -375,7 +381,7 @@ export function NewMembersSectionForm({
             label="Greeting Channel"
             value={value.greeting_channel_id}
             channels={channels}
-            filterType={0}
+            channelTypes={POSTING_CHANNEL_TYPES}
             onChange={(v) => onChange({ ...value, greeting_channel_id: v })}
             error={errors?.greeting_channel_id}
           />
@@ -446,14 +452,14 @@ export function SuggestionsSectionForm({
           label="Suggestion Channel"
           value={value.channel_id}
           channels={channels}
-          filterType={0}
+          channelTypes={POSTING_CHANNEL_TYPES}
           onChange={(v) => onChange({ ...value, channel_id: v })}
         />
         <ChannelField
           label="Admin Channel"
           value={server.admin_channel_id}
           channels={channels}
-          filterType={0}
+          channelTypes={POSTING_CHANNEL_TYPES}
           onChange={(v) => onServerChange({ ...server, admin_channel_id: v })}
           description="Channel used for admin notifications and alerts."
         />
@@ -507,7 +513,7 @@ export function DropsSectionForm({
             label="Drops Channel"
             value={value.channel_id}
             channels={channels}
-            filterType={0}
+            channelTypes={POSTING_CHANNEL_TYPES}
             onChange={(v) => onChange({ ...value, channel_id: v })}
             error={errors?.channel_id}
           />
@@ -536,7 +542,7 @@ export function DropsSectionForm({
               label={bucket}
               value={tracker[bucket] ?? null}
               channels={channels}
-              filterType={0}
+              channelTypes={POSTING_CHANNEL_TYPES}
               onChange={(v) =>
                 onChange({
                   ...value,
@@ -622,7 +628,7 @@ export function AnnouncementSectionForm({
             value={value.channel_id}
             channels={channels}
             // Text or Announcement channels, the same two the Discord panel offers.
-            channelTypes={[0, 5]}
+            channelTypes={POSTING_CHANNEL_TYPES}
             onChange={(v) => onChange({ ...value, channel_id: v })}
             error={errors?.channel_id}
           />
@@ -813,7 +819,7 @@ export function TrackersSectionForm({
             label="Boost Log Channel"
             value={boost.channel_id}
             channels={channels}
-            filterType={0}
+            channelTypes={POSTING_CHANNEL_TYPES}
             onChange={(v) => onBoostChange({ ...boost, channel_id: v })}
             error={boostErrors?.channel_id}
           />

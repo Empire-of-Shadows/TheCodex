@@ -340,8 +340,9 @@ WYR_REVIEW_CHANNEL_CONFIG = PanelNode(
     max_values=1,
     required_channel_perms=_WYR_REVIEW_CHANNEL_PERMS,
     # Review posts carry an embed and buttons, so the picker no longer offers
-    # forums, voice, stages and categories.
-    channel_types=[discord.ChannelType.text],
+    # forums, voice, stages and categories. Only the bot posts here, so an
+    # announcement channel is offered too.
+    channel_types=[discord.ChannelType.text, discord.ChannelType.news],
 )
 
 # Deliberately carries NO ``requires_role_manage``. The bot never hands this role

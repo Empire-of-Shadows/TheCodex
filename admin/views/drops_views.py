@@ -45,7 +45,7 @@ def build_drops_channel_view(
     channel_select = discord.ui.ChannelSelect(
         placeholder="Select drops posting channel...",
         custom_id=cid("editor", "select", "drops_channel"),
-        channel_types=[discord.ChannelType.text],
+        channel_types=[discord.ChannelType.text, discord.ChannelType.news],
         default_values=(
             [discord.Object(id=int(channel_id))] if channel_id else []
         ),
@@ -131,7 +131,7 @@ def build_drops_tracker_view(
         ch_select = discord.ui.ChannelSelect(
             placeholder=f"Set channel for {category}...",
             custom_id=cid("editor", "select", f"drops_tracker_{category.lower()}"),
-            channel_types=[discord.ChannelType.text],
+            channel_types=[discord.ChannelType.text, discord.ChannelType.news],
             default_values=(
                 [discord.Object(id=int(cat_ch_id))] if cat_ch_id else []
             ),

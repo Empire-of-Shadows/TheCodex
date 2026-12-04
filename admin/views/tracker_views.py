@@ -191,7 +191,7 @@ def build_boost_tracker_settings_view(
     channel_select = discord.ui.ChannelSelect(
         placeholder="Select boost log channel...",
         custom_id=cid("editor", "select", "boost_tracker_channel"),
-        channel_types=[discord.ChannelType.text],
+        channel_types=[discord.ChannelType.text, discord.ChannelType.news],
         default_values=(
             [discord.Object(id=int(channel_id))] if channel_id else []
         ),

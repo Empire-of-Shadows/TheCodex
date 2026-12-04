@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased] - 2026-12-04 (announcement channels)
+
+### Changed
+- **Announcement channels can now be picked where only the bot posts.** Admins can choose a
+  server's Announcement channel for the daily Would You Rather question, the suggestion review
+  channel, the greeting channel, the suggestion channel and its staff copy, the drops channel,
+  the drops tracker channels and the boost log, in `/admin panel` and on the dashboard. Before,
+  those pickers listed text channels only. The Guide Channel still takes a text channel only,
+  because members type there.
+
 ## [Unreleased] - 2026-12-03 (house buttons on the info board)
 
 ### Added
