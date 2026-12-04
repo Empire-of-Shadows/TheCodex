@@ -8,7 +8,7 @@ Structural component validation is delegated to the shared component_validators
 module. What is board-specific:
 
   - a board carries a pool of named ``responses``, each its own components layout
-  - buttons and select options carry ``action`` + ``target`` (reply / channel / role)
+  - buttons and select options carry ``action`` + ``target`` (reply / channel / role / house)
   - every ``reply`` target must resolve to a response that actually exists
 
 Because responses are validated with the same component rules as the board itself,

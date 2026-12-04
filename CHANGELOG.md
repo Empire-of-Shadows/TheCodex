@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased] - 2026-12-03 (house buttons on the info board)
+
+### Added
+- **Info board buttons can put you in a house.** A server that runs Houses in The Host can add
+  "join this house" buttons and dropdown options to its info board. Pressing one follows the
+  server's house rules exactly as `/house join` does: one house per member, and switching only
+  when the server allows it. The answer comes back privately. If Houses is switched off, or The
+  Host cannot be reached, you are told so and nothing changes. If no clear answer comes back,
+  you are told to check `/house info` before trying again.
+- **The board builder has the new button type.** Admins pick "Join a House" and then the house's
+  role, on the dashboard or in a board file (`"action": "house"`).
+
 ## [Unreleased] - 2026-11-28 (dashboard sign-in limits)
 
 ### Fixed

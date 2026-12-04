@@ -37,6 +37,10 @@ router = APIRouter(tags=["builder"])
 # Channels, Ban or Kick Members would hand those powers to whoever clicks, so the
 # save is refused. The bot also refuses at click time (Features/role_safety.py),
 # which covers a role that gains a permission after the button was saved.
+#
+# A board button with action "house" is deliberately NOT checked here: this bot
+# never gives that role. TheHost does, and it refuses a house role with those
+# permissions both when an admin picks it and when a member joins.
 
 
 def _role_targets(node: Any) -> set[str]:

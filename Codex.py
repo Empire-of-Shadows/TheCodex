@@ -42,6 +42,7 @@ from health_endpoint import (  # noqa: E402
     stop_health_server,
 )
 from status_push import start_status_push, stop_status_push  # noqa: E402
+from ipc import close_client as close_ipc_client  # noqa: E402
 from storage.settings.collections import db_manager  # noqa: E402
 
 # Guild that owns the private, guild-scoped slash commands (/status, /wyrbank).
@@ -148,7 +149,7 @@ bot.event(on_ready)  # Register the event
 
 
 async def shutdown_handler():
-    """Graceful shutdown: status push → health server → database → bot."""
+    """Graceful shutdown: status push → health server → IPC client → database → bot."""
     shutdown_start = time.perf_counter()
     logger.info("🛑 Initiating graceful shutdown...")
 
@@ -163,6 +164,12 @@ async def shutdown_handler():
         stop_health_server()
     except Exception as e:
         logger.error(f"❌ Error stopping health server: {e}")
+
+    # The shared session for calls to other bots (the board's house button).
+    try:
+        await close_ipc_client()
+    except Exception as e:
+        logger.error(f"❌ Error closing the IPC client: {e}")
 
     try:
         logger.info("🔄 Closing database connections...")

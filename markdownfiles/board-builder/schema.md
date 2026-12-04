@@ -62,6 +62,14 @@ Every non-link button needs an `action` and a `target`.
 | `reply` | a response `id` | Sends that response privately to whoever clicked. |
 | `channel` | a channel ID | Replies privately with a link to that channel. |
 | `role` | a role ID | Gives the role, or takes it away if they already have it. |
+| `house` | a house's role ID | Asks TheHost to put the member in that house. See below. |
+
+**House buttons need TheHost.** A house is a role you set up in TheHost's admin
+panel under Houses. A `house` button does not give the role itself: it asks
+TheHost, which applies your house rules (one house per member, when switching is
+allowed) and answers the member privately. If TheHost is not in your server, or
+Houses is off there, the member is told so and no role changes. Use `role`
+instead for a plain role anyone can switch on and off.
 
 Link buttons are different: they take a `url` starting with `https://` and must
 **not** have `action` or `target`.

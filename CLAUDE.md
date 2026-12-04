@@ -53,6 +53,24 @@ assuming.
 names the panel breadcrumb *and* who can actually open the panel, which on a fresh guild is only
 the owner and Manage Server holders.
 
+## Cross-service calls: `ipc/`, and only the board's house button
+
+Added 2026-12-03. `ipc/__init__.py` and `ipc/_engine/` are vendored from the runtime engine
+(`sync_runtime_engine.py --check --bot codex`); `ipc/settings/bindings.py` is the hand-written
+seam (`SERVICE_NAME="codex"`, peer `host` at `http://host:51011`, the reserved 51010 slot).
+Codex is a pure CONSUMER: no `ipc/capabilities/`, no listener. `Codex.py` closes the shared
+client in `shutdown_handler` before the database.
+
+The one call is the board action `house` (`Features/Board/board_actions.py` `_handle_house`):
+defer privately, call TheHost's `houses.join` with key `codex:houses.join:<interaction id>`,
+show TheHost's sentence. **Codex never gives or removes a house role itself**, not even when
+TheHost gives no answer: the member reads `HOUSES_UNAVAILABLE` when the call never ran and
+`HOUSES_UNCLEAR` when it may have (a timeout - TheHost finishes a join even after Codex stops
+waiting, which is why `HOUSE_TIMEOUT` is 10 s and must not be shortened). Do not copy TheHost's
+house rules here, and do not add `house` targets to the dashboard's dangerous-role guard:
+TheHost owns those checks. `IPC_SHARED_SECRET` in `docker/.env` must be byte-identical to
+TheHost's; unset means every house press reads as unavailable.
+
 ## Gotchas - things that have already tripped us up
 
 ### Admin panel / PanelNode

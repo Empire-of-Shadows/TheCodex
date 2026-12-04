@@ -41,7 +41,7 @@ export default function SelectPreview({ select, onInteract }: Props) {
         return;
       }
       const actionType = option.action as SimulationAction["type"];
-      if (actionType === "navigate" || actionType === "channel" || actionType === "role") {
+      if (actionType === "navigate" || actionType === "channel" || actionType === "role" || actionType === "house") {
         onInteract({ type: actionType, target: option.target });
       }
     }

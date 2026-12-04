@@ -1,0 +1,63 @@
+"""ipc_engine bindings - TheCodex.
+
+The single integration point between the vendored IPC engine and this bot's
+environment. Everything under ``ipc/_engine/`` is vendored (banner-marked) engine
+code; this file is the hand-written seam.
+
+Template: ``EmpireSystems/Settings/ipc/bindings_reference.py``.
+
+TheCodex is a pure CONSUMER: it calls other services and provides nothing, so
+there is no ``ipc/capabilities/`` package and no listener is started. Its 51010
+slot (index 10 in ``portsRules.md``) stays reserved for the day that changes.
+
+Today it makes one call: a board button with the ``house`` action asks TheHost
+to put the member in a house (``houses.join``). See
+``Features/Board/board_actions.py``.
+
+Env note: ``IPC_SHARED_SECRET`` is loaded by the entrypoint (``Codex.py`` reads
+``docker/.env`` / ``.env.local`` before anything imports this seam), so reading
+it at import time is safe. An unset secret does not fail open: TheHost refuses
+the call and the member is told Houses is unavailable.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any, Dict, Optional, Set
+
+# -- Identity (ENGINE CONTRACT: SERVICE_NAME) -----------------------------------
+# TheHost lists this name in its ALLOWED_CALLERS and in the capability itself.
+SERVICE_NAME = "codex"
+
+
+# -- Listener (ENGINE CONTRACT: BIND_HOST / BIND_PORT) --------------------------
+# Reserved, unused: TheCodex provides no capabilities, so the engine never binds.
+BIND_HOST = "0.0.0.0"
+BIND_PORT = int(os.getenv("IPC_PORT", "51010"))
+
+
+# -- Auth (ENGINE CONTRACT: SHARED_SECRET / ALLOWED_CALLERS) --------------------
+SHARED_SECRET = os.getenv("IPC_SHARED_SECRET", "")
+ALLOWED_CALLERS: Optional[Set[str]] = None
+
+
+# -- Peers (ENGINE CONTRACT: PEERS) ---------------------------------------------
+# service name -> base URL. Container names resolve over the shared
+# ``obsidian_grid`` network, so the host part is the peer's compose
+# ``container_name`` and the port is its 510NN IPC slot.
+PEERS: Dict[str, str] = {
+    "host": os.getenv("IPC_PEER_HOST", "http://host:51011"),
+}
+
+
+# -- Timeouts (ENGINE CONTRACT: DEFAULT_TIMEOUT) --------------------------------
+# The house button passes its own, longer timeout; this is the fallback for any
+# later call that does not.
+DEFAULT_TIMEOUT = 5.0
+
+
+# -- Idempotency store (ENGINE CONTRACT: build_idempotency_store) ---------------
+def build_idempotency_store(db_manager: Any):
+    """Not needed: the store is the SERVER's side of the contract, and TheCodex
+    does not serve. Its job is to SEND a stable key, which TheHost dedupes on."""
+    return None

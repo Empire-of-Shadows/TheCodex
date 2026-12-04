@@ -547,6 +547,7 @@ export const BOARD_ACTIONS: Record<string, { label: string; description: string 
   reply: { label: "Private reply", description: "Sends one of your responses, only the clicker sees it" },
   channel: { label: "Jump to channel", description: "Points the clicker at a channel" },
   role: { label: "Toggle role", description: "Gives or removes a self-assignable role" },
+  house: { label: "Join house", description: "Asks TheHost to put the clicker in that house, by its rules" },
 };
 
 // ── Builder mode ─────────────────────────────────────────────────────────
@@ -564,6 +565,7 @@ export interface SimulationAction {
     | "greeting_action"
     | "channel"
     | "role"
+    | "house"
     | "board_reply";
   target?: string;
   action?: string;

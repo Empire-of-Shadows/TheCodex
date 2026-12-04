@@ -282,6 +282,7 @@ function BoardActionPicker({
         <option value="reply">Send a private reply</option>
         <option value="channel">Link to Channel</option>
         <option value="role">Give / Toggle Role</option>
+        <option value="house">Join a House (TheHost)</option>
       </select>
       {current === "reply" ? (
         boardResponses.length === 0 ? (
@@ -304,14 +305,25 @@ function BoardActionPicker({
           ))}
         </select>
       ) : (
-        <select value={target || ""} onChange={(e) => onChange("role", e.target.value)}>
-          <option value="">Select role...</option>
-          {roles.map((r) => (
-            <option key={r.id} value={r.id} style={r.color ? { color: `#${r.color.toString(16).padStart(6, "0")}` } : undefined}>
-              @{r.name}
-            </option>
-          ))}
-        </select>
+        <>
+          <select
+            value={target || ""}
+            onChange={(e) => onChange(current === "house" ? "house" : "role", e.target.value)}
+          >
+            <option value="">{current === "house" ? "Select house role..." : "Select role..."}</option>
+            {roles.map((r) => (
+              <option key={r.id} value={r.id} style={r.color ? { color: `#${r.color.toString(16).padStart(6, "0")}` } : undefined}>
+                @{r.name}
+              </option>
+            ))}
+          </select>
+          {current === "house" && (
+            <div style={{ fontSize: 11, color: "var(--dc-text-muted)", marginTop: 4 }}>
+              Pick a role that is set as a house in TheHost (Admin Panel, Houses). TheHost
+              decides who may join or switch and gives the role; this button only asks it.
+            </div>
+          )}
+        </>
       )}
     </>
   );

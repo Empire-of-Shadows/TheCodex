@@ -1071,6 +1071,11 @@ export default function BuilderPage() {
           pushToast(`Would give/remove role @${r?.name || action.target}`, "info");
           break;
         }
+        case "house": {
+          const r = roles.find((rl) => rl.id === action.target);
+          pushToast(`Would ask TheHost to put the member in @${r?.name || action.target}`, "info");
+          break;
+        }
         case "board_reply":
           // Show the response the way a member sees it: a private reply below.
           setSimResponseId(action.target ?? null);
