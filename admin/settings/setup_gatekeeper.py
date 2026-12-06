@@ -401,3 +401,30 @@ class SetupGatekeeper:
 
 # Global singleton
 setup_gatekeeper = SetupGatekeeper()
+
+
+def _on_guild_config_changed(key: str, change: dict) -> None:
+    """Change listener: Settings.GuildConfig changed, most likely a dashboard save in
+    another process. The gates cache answers derived from that document for 120 s, so
+    drop the changed server's (the full document names it); a delete or a resync after a
+    stream outage names no server, so every gate is cleared. The engine has already
+    dropped its own cached copy, so the next gate check reads the new settings."""
+    guild_id = (change.get("fullDocument") or {}).get("guild_id")
+    if guild_id:
+        setup_gatekeeper.invalidate(int(guild_id))
+    else:
+        setup_gatekeeper.invalidate_all()
+
+
+def _listen_for_config_changes() -> None:
+    """Register ``_on_guild_config_changed``. Safe before ``db_manager.initialize()``; it
+    only fires while ``settings_guild_config`` is in ``bindings.WATCHED_COLLECTIONS``
+    and a change stream is live. A failure only means the gates keep their TTL."""
+    try:
+        from storage.settings.collections import db_manager
+        db_manager.add_change_listener("settings_guild_config", _on_guild_config_changed)
+    except Exception as e:
+        logger.warning(f"Setup gates will refresh on their TTL only ({type(e).__name__}: {e})")
+
+
+_listen_for_config_changes()

@@ -123,6 +123,60 @@ TheHost's; unset means every house press reads as unavailable.
   what you loaded and writes just the changed leaves. A hand-constructed `GuildConfig` has no
   snapshot and falls back to a **full write of every top-level section** - so always mutate a
   config you got from `get_config` / `manager.get_config`.
+- **Short-lived state lives in Mongo, never in a process dict** (owner decision; no Redis). A
+  restart must not hand anyone a fresh allowance or forget a promise. Stored since 2026-12-04:
+  `Daily.WYR_Schedule` (each guild's settled WYR day, by the guild's LOCAL date),
+  `ServerData.DmRateLimits` (new-account DM limit per guild+user), `Settings.EmbedEditRights`
+  (the one-hour `/embed edit` right), `Settings.PendingGuildWipes` (the 24 h departed-server
+  wipe, re-armed at startup by `restore_pending_cleanups`).
+- **A TTL index only works on a BSON date.** An int Unix-seconds field never expires, silently.
+  Keep the int field if the code compares it, add a `datetime` (`expire_at` /
+  `recorded_at`) for the TTL, and still filter on expiry in every read (TTL deletion lags).
+  `PendingGuildWipes` has **no** TTL on purpose: an expiring wipe promise would keep a departed
+  server's data forever. `test_ttl_collections.py` pins all of this.
+- **Decide inside the write, not from a read before it.** Two clicks or joins interleave at every
+  `await`. WYR votes use `find_one_and_update` with the BEFORE image, the leaderboard and drops
+  totals use `$inc` upserts, the DM limit and suggestion toggle use conditional filters. Back every
+  upsert with a unique index and retry once on `DuplicateKeyError`. Each WYR vote carries
+  `counted_option` (what the question's tally holds for it; `""` = not counted, missing = an
+  old vote counted under its option). The tally only moves by a recorded `count_move`
+  `{id, from, to}` on the vote, written before the `$inc`; the `$inc` also sets
+  `vote_moves.<id>` on the question and only matches while that id is absent, so a move lands
+  at most once and anyone (the next click, `repair_vote_counts` daily) can finish it. There is
+  no undo step. A move id is never forgotten while a vote points at it, and then only in two
+  daily steps (`forget_at`, then removal). m18's recount also resets these notes. Removals capture each vote with `find_one_and_delete` and take back
+  `counted_option`, never `option`; a captured in-flight move is voided on the question
+  (lands never) or, if its id is already there, its `to` is taken back. The new-account DM limit
+  gets `DM_LIMIT_TIMEOUT_SECONDS` and fails closed: the kick never waits on the database. The drops tracker has no lock
+  and needs none; do not add a global one back. Concurrency tests run on
+  `TestsAndMigrations/TheCodex/tests/mongo_fake.py` (`AtomicCollection`).
+- **The departed-server wipe checks Discord last.** Only `NotFound`/`Forbidden` from
+  `fetch_guild` counts as gone; any other error keeps the data and retries hourly.
+- **Data is never deleted from a server the bot is in**, except by the one delete pass already
+  running when it was added back (seconds long). That rule outranks finishing a wipe.
+  `mark_started` is update-only and stamps only a record that is due or already started, so a
+  rejoin that removed the record (`remove_unstarted`) stops the wipe with nothing deleted, in
+  any process. A stamp that misses re-reads the record: gone means kept, on file means this
+  clock is behind `due_at`, so the timer waits for it (`WIPE_NOT_DUE`), never ends. A pass runs
+  as its own task (`_wipe_pass`); the FIRST pass is registered before the stamp and reads the
+  guild cache after it with no await before deleting, so a rejoin in that gap deletes nothing.
+  The join waits for that pass only (`wait_for_running_wipe`), never for retries. Before every
+  later pass `_finish_wipe` asks `_guild_membership` (cache, then Discord): back in the server
+  means drop the record, one ERROR naming the failed step, keep the rest, and set the server up
+  (a rejoin inside READY fires no `on_guild_join`). Retries go 3 x 60 s then hourly. At startup a
+  started record is finished only if the bot is gone; if it is back, the record is dropped and
+  the server set up (`_resume_started_wipe`). `schedule` replaces a record that is overdue or
+  older than the last join, so every removal gets a full 24 h. No cross-process wipe lease is
+  needed (checked 2026-12-05 in `docker/codex.sh`): the deploy script stops the old container before starting
+  the new one, so two bot processes never overlap.
+- **New stored state goes in the wipe AND the privacy paths in the same pass.** A TTL is no
+  reason to keep a departed server's or an erasing member's data a minute longer.
+  `_cleanup_guild_data` deletes the four collections above, `PendingGuildWipes` LAST (a failed
+  wipe keeps its record for the retry); m19's `FULL_WIPE` mirrors the list and
+  `test_m19_full_wipe.py` pins the parity. Per-member documents (`DmRateLimits`,
+  `EmbedEditRights`) are in the dashboard's `distinct_guild_ids` / `export_all` / `delete_all`
+  (`dashboard/services/user_data.py`, accessors in `dashboard/db.py`) and on the Privacy and
+  Privacy Policy pages. `WYR_Schedule` and `PendingGuildWipes` hold nothing about a member.
 
 ### Auditing dead code
 
@@ -201,8 +255,18 @@ style is the part that needs judgment:
   `storage/bot_specific/codex/` - unlike relay, whose feature code is master-owned under
   `storage/bot_specific/relay/<feature>/`.
 - Codex is the reference for the **consolidated** storage seam (`bindings` + `collections` +
-  `config_manager`); relay is still on the older `define_collections` / `manager` trio. Codex's
-  shape is the target, so copy from here, not from there.
+  `config_manager`). Every bot is on it now (corrected 2026-12-05: this said relay was still on
+  the older `define_collections` / `manager` trio, which no bot has had since 2026-11-23).
+- **Change watchers** (`storage/settings/bindings.py`, 2026-12-05): `WATCHED_COLLECTIONS` =
+  `settings_guild_config` + `settings_user_privacy`. With a live change stream a dashboard save
+  drops the engine's cached guild config at once (no 30 s wait), a listener in
+  `admin/settings/setup_gatekeeper.py` drops that server's setup gates (120 s cache; every
+  server's on a delete or a resync; it reads `fullDocument.guild_id`, which is why
+  `settings_guild_config` sets `watch_full_document=True` in `storage/settings/collections.py`,
+  without which every save clears every server's gates), and a listener registered in
+  `attach_databases` empties
+  `bot.privacy_prefs`. Without a replica set (or the changeStream privilege) the engine logs
+  one warning, retries with backoff in the background, and the TTLs apply as before.
 - **Console log colors** (engine feature, opt-in in `docker/.env`, fleet pass 2026-09-01):
   `LOG_COLOR=force` emits ANSI without a TTY so `docker compose logs` over SSH renders
   colored; `LOG_HIGHLIGHT=true` colors the `module:function:line` segment by FEATURE

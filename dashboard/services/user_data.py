@@ -12,6 +12,14 @@ Guild-scoped, keyed by ``user_id``:
   - ServerData.Boosts            (user_id, guild_id)
   - ServerData.Boost_Events      (user_id, guild_id)
   - ServerData.Whitelist         (user_id, guild_id) - EXPORT ONLY, see below
+  - ServerData.DmRateLimits      (user_id, guild_id) - the new-account DM limit
+  - Settings.EmbedEditRights     (user_id, guild_id) - the one-hour /embed edit right
+    Both expire on their own (TTL), and both are still exported and erased like
+    the rest: a member asking for erasure does not wait for a timer.
+
+Server-level only, holding nothing about any member (so neither exported nor
+erased here; the server wipe removes them): Daily.WYR_Schedule (the server's
+settled WYR day) and Settings.PendingGuildWipes (a departed server's wipe date).
 
 Guild-scoped but keyed by ``id`` rather than ``user_id``:
   - ServerData.Members           (id, guild_id) - the member snapshot rows
@@ -55,6 +63,7 @@ is neither exported nor deleted here.
 from __future__ import annotations
 
 import time
+from datetime import datetime, timezone
 
 from dashboard import db
 from storage.log import get_logger
@@ -87,12 +96,38 @@ def _normalize_features(stored: dict | None) -> dict[str, bool]:
 
 
 async def _release_vote_tallies(votes: list) -> None:
-    """Decrement each erased vote's per-guild tally on its question, never below zero."""
+    """Decrement each erased vote's per-guild tally on its question, never below zero.
+
+    ``votes`` are the votes as they were when deleted (see ``_erase_votes``). What
+    the tally holds for one is its ``counted_option`` (the count notes in the
+    bot's Features/daily/WYR.py; "" when nothing landed, missing on a vote from
+    before the marker, which was counted under its option). A vote erased with a
+    count move still in flight (``count_move``) is settled atomically on the
+    question: writing the move's id as void succeeds only if the move has not
+    landed, and then it never can, so the tally still holds the counted option;
+    if the id is already there the move landed and the tally holds its target.
+    Either way only this member's own count is taken back.
+    """
     for vote in votes:
         question_id = vote.get("question_id")
-        option = vote.get("option")
         gid = vote.get("guild_id")
-        if question_id is None or not option or not gid:
+        if question_id is None or not gid:
+            continue
+        try:
+            option = vote["counted_option"] if "counted_option" in vote else vote.get("option")
+            move = vote.get("count_move")
+            if move and move.get("id"):
+                mark = f"vote_moves.{move['id']}"
+                voided = await db.daily_wyr().update_one(
+                    {"_id": question_id, mark: {"$exists": False}},
+                    {"$set": {mark: {"void_at": datetime.now(timezone.utc)}}},
+                )
+                if not getattr(voided, "modified_count", 0):
+                    option = move.get("to")
+        except Exception:
+            logger.warning("Could not settle a WYR vote's count move during erasure", exc_info=True)
+            continue
+        if not option:
             continue
         path = f"guilds.{gid}.vote_counts.{option}"
         try:
@@ -101,6 +136,24 @@ async def _release_vote_tallies(votes: list) -> None:
             )
         except Exception:
             logger.warning("Could not reduce a WYR tally during erasure", exc_info=True)
+
+
+async def _erase_votes(match: dict) -> list:
+    """Delete every WYR vote matching ``match``, each captured as it is deleted.
+
+    One find-and-delete per vote, so each copy is the vote's state at the moment
+    it went: a click that changed or counted it a moment earlier is in that copy,
+    and no click can change it after. Reading the votes first and deleting them
+    afterwards left a gap where a click could move a count that the release
+    then took back from the wrong option. Runs until nothing matches, so a vote
+    cast during the erasure goes too.
+    """
+    removed: list = []
+    while True:
+        gone = await db.daily_wyr_votes().find_one_and_delete(match)
+        if gone is None:
+            return removed
+        removed.append(gone)
 
 
 async def _guild_suggestion_ids(guild_id: int) -> list[str]:
@@ -174,6 +227,12 @@ async def distinct_guild_ids(user_id: int) -> set[str]:
     async for d in db.serverdata_whitelist().find({"user_id": str(user_id)}, {"guild_id": 1}):
         if d.get("guild_id") is not None:
             ids.add(str(d["guild_id"]))
+    async for d in db.serverdata_dm_limits().find({"user_id": str(user_id)}, {"guild_id": 1}):
+        if d.get("guild_id") is not None:
+            ids.add(str(d["guild_id"]))
+    async for d in db.embed_edit_rights().find({"user_id": str(user_id)}, {"guild_id": 1}):
+        if d.get("guild_id") is not None:
+            ids.add(str(d["guild_id"]))
     # ServerData.Members keys the member as `id`, not `user_id` - see the module
     # docstring. Querying user_id here would silently return nothing.
     async for d in db.serverdata_members().find({"id": str(user_id)}, {"guild_id": 1}):
@@ -223,8 +282,9 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
     the bank questions they wrote, their suggestions plus the votes and queued
     notifications attached to them, their account-wide suggestion stats, their
     boost record and boost event history, their member snapshot rows, their
-    whitelist entries, the admin audit entries where they were the actor, and
-    their own privacy preferences.
+    whitelist entries, the admin audit entries where they were the actor, their
+    new-account DM limit records, their open ``/embed edit`` rights, and their
+    own privacy preferences.
 
     Two of those are read-only inclusions that delete_all deliberately leaves
     alone - the whitelist (a staff moderation record) and the audit log (the admin
@@ -254,11 +314,13 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
     members_match: dict = {"id": uid}
     # Settings.AuditLog keys the admin who acted, not the subject of the action.
     audit_match: dict = {"actor_id": uid}
+    dm_limits_match: dict = {"user_id": uid}
+    edit_rights_match: dict = {"user_id": uid}
     if gid is not None:
         for match in (
             wyr_match, sugg_match, boost_match, votes_match, submissions_match,
             notify_match, boost_events_match, whitelist_match, members_match,
-            audit_match,
+            audit_match, dm_limits_match, edit_rights_match,
         ):
             match["guild_id"] = gid
 
@@ -273,7 +335,8 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
     wyr_questions = [
         _strip(d)
         async for d in db.daily_wyr().find(
-            _wyr_question_match(user_id, guild_id), {"guilds": 0}
+            # Tallies and their move ids are the server's bookkeeping, not yours.
+            _wyr_question_match(user_id, guild_id), {"guilds": 0, "vote_moves": 0}
         )
     ]
     suggestions = [_strip(d) async for d in db.suggestions_suggestions().find(sugg_match)]
@@ -286,6 +349,12 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
         _strip(d) async for d in db.serverdata_whitelist().find(whitelist_match)
     ]
     audit_entries = [_strip(d) async for d in db.audit_log().find(audit_match)]
+    dm_limit_records = [
+        _strip(d) async for d in db.serverdata_dm_limits().find(dm_limits_match)
+    ]
+    embed_edit_rights = [
+        _strip(d) async for d in db.embed_edit_rights().find(edit_rights_match)
+    ]
 
     # Suggestions.Votes / NotificationQueue carry no guild_id - scope them by
     # joining through the ids of suggestions that live in the requested guild.
@@ -333,6 +402,8 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
         "member_snapshots": member_snapshots,
         "whitelist_entries": whitelist_entries,
         "audit_log_entries": audit_entries,
+        "dm_limit_records": dm_limit_records,
+        "embed_edit_rights": embed_edit_rights,
         "privacy_preferences": privacy_preferences,
     }
 
@@ -345,8 +416,10 @@ async def delete_all(user_id: int, guild_id: int | None = None) -> dict[str, int
 
     Removes the WYR leaderboard row, individual WYR votes, question submissions
     and notification preferences, suggestions (named ones only) with their votes
-    and queued notifications, the boost record and boost event history, and the
-    member snapshot rows. On the bank questions the user submitted, only the
+    and queued notifications, the boost record and boost event history, the
+    member snapshot rows, the new-account DM limit records and the ``/embed edit``
+    rights (both would expire on their own; an erasure does not wait for that).
+    On the bank questions the user submitted, only the
     ``submitted_by`` attribution is unset - the question itself is the server's
     content and stays, as do the staff ``approved_by`` / ``promoted_by`` fields.
 
@@ -371,10 +444,13 @@ async def delete_all(user_id: int, guild_id: int | None = None) -> dict[str, int
     notify_match: dict = {"user_id": uid}
     boost_events_match: dict = {"user_id": uid}
     members_match: dict = {"id": uid}
+    dm_limits_match: dict = {"user_id": uid}
+    edit_rights_match: dict = {"user_id": uid}
     if gid is not None:
         for match in (
             wyr_match, sugg_match, boost_match, votes_match, submissions_match,
             notify_match, boost_events_match, members_match,
+            dm_limits_match, edit_rights_match,
         ):
             match["guild_id"] = gid
 
@@ -391,15 +467,11 @@ async def delete_all(user_id: int, guild_id: int | None = None) -> dict[str, int
     deleted["wyr_leaderboard"] = (
         await db.wyr_leaderboard().delete_many(wyr_match)
     ).deleted_count
-    # The per-question tallies are a separate counter from the vote rows. Read the
-    # votes before deleting them so each tally can be given back; otherwise the
-    # erased votes stay in every result and a later re-vote counts twice.
-    erased_votes = [v async for v in db.daily_wyr_votes().find(
-        votes_match, {"question_id": 1, "guild_id": 1, "option": 1}
-    )]
-    deleted["wyr_votes"] = (
-        await db.daily_wyr_votes().delete_many(votes_match)
-    ).deleted_count
+    # The per-question tallies are a separate counter from the vote rows. Each
+    # vote is captured as it is deleted so its tally can be given back; otherwise
+    # the erased votes stay in every result and a later re-vote counts twice.
+    erased_votes = await _erase_votes(votes_match)
+    deleted["wyr_votes"] = len(erased_votes)
     await _release_vote_tallies(erased_votes)
     deleted["wyr_submissions"] = (
         await db.daily_wyr_submissions().delete_many(submissions_match)
@@ -429,6 +501,12 @@ async def delete_all(user_id: int, guild_id: int | None = None) -> dict[str, int
     ).deleted_count
     deleted["member_snapshots"] = (
         await db.serverdata_members().delete_many(members_match)
+    ).deleted_count
+    deleted["dm_limit_records"] = (
+        await db.serverdata_dm_limits().delete_many(dm_limits_match)
+    ).deleted_count
+    deleted["embed_edit_rights"] = (
+        await db.embed_edit_rights().delete_many(edit_rights_match)
     ).deleted_count
     if guild_id is None:
         deleted["suggestion_stats"] = (

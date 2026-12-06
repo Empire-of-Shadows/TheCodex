@@ -154,6 +154,24 @@ COLLECTIONS: dict[str, CollectionConfig] = {
         ]
     ),
 
+    # What the daily question schedule decided for each guild's current local
+    # day: one document per guild, {guild_id, local_date, outcome, reason,
+    # timezone, recorded_at}. outcome is "sent", "skipped" or "no_content". It
+    # is what stops a restart from re-running a day that was already settled
+    # (a skipped first post, or a day with nothing to post). Only the current
+    # local day is ever read, so a week-old record is garbage: the TTL on
+    # recorded_at (a BSON date) clears records of servers that stopped posting.
+    'daily_wyr_schedule': CollectionConfig(
+        name='WYR_Schedule',
+        database='Daily',
+        connection='primary',
+        indexes=[
+            IndexModel([('guild_id', 1)], unique=True, name='guild_id_unique'),
+            IndexModel([('recorded_at', 1)], name='recorded_at_ttl',
+                       expireAfterSeconds=604800),
+        ]
+    ),
+
     # Guide V2: single document per guild with full page tree
     'guide_content': CollectionConfig(
         name='Content',
@@ -442,6 +460,23 @@ COLLECTIONS: dict[str, CollectionConfig] = {
         ]
     ),
 
+    # The new-account DM limit: one document per (guild, user) counting the
+    # "your account is too new" DMs sent in the current hour, and the 24 hour
+    # block that follows. Kept in Mongo so a restart does not hand a rejoin-loop
+    # account a fresh allowance. expire_at (a BSON date, expireAfterSeconds=0) is
+    # the moment the document stops carrying any limit; reads still check the
+    # window and block times themselves, because TTL deletion lags.
+    'serverdata_dm_limits': CollectionConfig(
+        name='DmRateLimits',
+        database='ServerData',
+        connection='primary',
+        indexes=[
+            IndexModel([('guild_id', 1), ('user_id', 1)], unique=True,
+                       name='guild_user_unique'),
+            IndexModel([('expire_at', 1)], name='expire_at_ttl', expireAfterSeconds=0),
+        ]
+    ),
+
     # Guild Configuration collection for multi-guild support
     'settings_guild_config': CollectionConfig(
         name='GuildConfig',
@@ -452,7 +487,10 @@ COLLECTIONS: dict[str, CollectionConfig] = {
             IndexModel([('guild_id', 1)], unique=True, name='guild_id_unique'),
             # Updated timestamp for tracking changes
             IndexModel([('updated_at', -1)], name='updated_at_desc')
-        ]
+        ],
+        # The setup-gate listener (admin/settings/setup_gatekeeper.py) reads the changed
+        # server from fullDocument.guild_id.
+        watch_full_document=True,
     ),
 
     # Audit Log - admin setting mutations (1 year TTL on created_at)
@@ -464,6 +502,40 @@ COLLECTIONS: dict[str, CollectionConfig] = {
             IndexModel([('guild_id', 1), ('created_at', -1)], name='guild_created_desc'),
             IndexModel([('created_at', 1)], name='created_at_ttl',
                        expireAfterSeconds=31536000),
+        ]
+    ),
+
+    # Who may edit an embed they just made with /embed create, for one hour:
+    # one document per posted embed (message_id), {guild_id, user_id,
+    # expires_at (int Unix seconds, what the code reads), expire_at (BSON date,
+    # what the TTL index reads)}. Stored so a restart does not take the right
+    # away early. The /embed edit check compares expires_at itself; TTL is only
+    # the garbage collector.
+    'embed_edit_rights': CollectionConfig(
+        name='EmbedEditRights',
+        database='Settings',
+        connection='primary',
+        indexes=[
+            IndexModel([('message_id', 1)], unique=True, name='message_id_unique'),
+            IndexModel([('guild_id', 1)], name='guild_lookup'),
+            IndexModel([('expire_at', 1)], name='expire_at_ttl', expireAfterSeconds=0),
+        ]
+    ),
+
+    # Servers the bot was removed from, waiting out the 24 hour grace window
+    # before their data is wiped: one document per guild, {guild_id, guild_name,
+    # removed_at, due_at (BSON dates)}. Stored so a restart neither forgets a
+    # wipe (data kept forever) nor loses the rejoin cancel. Deliberately NO TTL:
+    # this document is the promise to delete a departed server's data, and
+    # letting it expire would silently break that promise. It is deleted when
+    # the wipe finishes or the bot rejoins.
+    'settings_pending_guild_wipes': CollectionConfig(
+        name='PendingGuildWipes',
+        database='Settings',
+        connection='primary',
+        indexes=[
+            IndexModel([('guild_id', 1)], unique=True, name='guild_id_unique'),
+            IndexModel([('due_at', 1)], name='due_at_asc'),
         ]
     ),
 

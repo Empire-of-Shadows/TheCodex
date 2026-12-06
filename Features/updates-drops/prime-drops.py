@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 import discord
@@ -126,6 +126,17 @@ class PrimeDrops(commands.Cog):
             sort=[("expires", 1)],
         )
 
+    async def _posted_since(self, guild_id: int, since: datetime) -> bool:
+        """Whether a drop was already posted to this guild at or after ``since``.
+
+        Read from the per-drop sent markers, which are stored and so survive a
+        restart: this is how a catch-up run knows today's post already went out.
+        """
+        if not self.collection_manager:
+            return False
+        found = await self.collection_manager.find_one({_sent_key(guild_id): {"$gte": since}})
+        return found is not None
+
     async def _mark_sent_for_guild(
         self, guild_id: int, drops: list[Dict[str, Any]]
     ) -> None:
@@ -186,14 +197,26 @@ class PrimeDrops(commands.Cog):
 
     @tasks.loop(minutes=1)
     async def drops_tick(self):
-        """Every minute, check if any guild is due for its scheduled drops post."""
+        """Every minute, post for any guild whose drops time has come today.
+
+        Not only ON the minute: a guild whose time passed while the bot was down
+        or busy is caught up later the same day, once. The stored per-drop sent
+        markers make that safe - only drops this guild never received are
+        posted, and a guild that already got a post since today's time is
+        skipped, even right after a restart.
+        """
         try:
             config_mgr = await get_guild_config_manager()
             guilds = await config_mgr.get_all_configured_guilds()
 
-            today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            # Each key holds the GUILD's local date, which can trail the UTC
+            # date by up to a day, so keep anything from UTC yesterday on.
+            # Cutting at UTC today dropped a western server's key at UTC
+            # midnight while its own day was still running.
+            now_utc = datetime.now(timezone.utc)
+            keep_from = (now_utc - timedelta(days=1)).strftime("%Y-%m-%d")
             self._posted_today = {
-                k for k in self._posted_today if k[1] >= today_utc
+                k for k in self._posted_today if k[1] >= keep_from
             }
 
             for guild_id in guilds:
@@ -222,13 +245,33 @@ class PrimeDrops(commands.Cog):
                     if today_key in self._posted_today:
                         continue
 
-                    if now_local.hour != hour or now_local.minute != minute:
-                        continue
+                    if (now_local.hour, now_local.minute) < (hour, minute):
+                        continue  # today's time has not come yet
 
-                    logger.info(
-                        f"Scheduled drops post for guild {guild_id} "
-                        f"({hour:02d}:{minute:02d} {tz_name})"
-                    )
+                    if (now_local.hour, now_local.minute) != (hour, minute):
+                        # Past the time: a catch-up, unless today's post is
+                        # already on file (the bot restarted after posting).
+                        # Today's time is built from the local wall clock, so
+                        # it is right on a daylight-saving change day too.
+                        scheduled = tz.localize(
+                            now_local.replace(tzinfo=None, hour=hour, minute=minute,
+                                              second=0, microsecond=0)
+                        ).astimezone(timezone.utc)
+                        if await self._posted_since(guild_id, scheduled):
+                            self._posted_today.add(today_key)
+                            logger.info(
+                                f"Drops for guild {guild_id} already posted today; not catching up"
+                            )
+                            continue
+                        logger.info(
+                            f"Catch-up drops post for guild {guild_id} (scheduled "
+                            f"{hour:02d}:{minute:02d} {tz_name}, now {now_local.strftime('%H:%M')})"
+                        )
+                    else:
+                        logger.info(
+                            f"Scheduled drops post for guild {guild_id} "
+                            f"({hour:02d}:{minute:02d} {tz_name})"
+                        )
                     # Mark as posted only AFTER a successful send, so a send that raises
                     # isn't recorded as done (which would skip the guild for the day).
                     await self.send_drops_for_guild(guild_id, guild_config)

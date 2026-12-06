@@ -83,6 +83,16 @@ def user_privacy():
     return _get_client()["Settings"]["UserPrivacy"]
 
 
+def embed_edit_rights():
+    """Settings.EmbedEditRights - the one-hour `/embed edit` right of an embed's maker.
+
+    One document per posted embed (`message_id`), carrying `guild_id` and the
+    maker's `user_id` (strings). Personal data: the privacy export lists it and an
+    erasure deletes it. Expires on its own (TTL on `expire_at`).
+    """
+    return _get_client()["Settings"]["EmbedEditRights"]
+
+
 def shared_sessions():
     """WebSessions.SharedSessions - cross-subdomain OAuth session storage (shared client)."""
     return _get_shared_client()["WebSessions"]["SharedSessions"]
@@ -206,6 +216,16 @@ def serverdata_roles():
 def serverdata_whitelist():
     """ServerData.Whitelist - new-member whitelist entries (soft-deleted via is_active)."""
     return _get_client()["ServerData"]["Whitelist"]
+
+
+def serverdata_dm_limits():
+    """ServerData.DmRateLimits - the new-account DM limit, one document per (guild_id, user_id).
+
+    How many "your account is too new" DMs the bot sent that account in that
+    server this hour, and any 24 hour block. Personal data: the privacy export
+    lists it and an erasure deletes it. Expires on its own (TTL on `expire_at`).
+    """
+    return _get_client()["ServerData"]["DmRateLimits"]
 
 
 def color_sets():

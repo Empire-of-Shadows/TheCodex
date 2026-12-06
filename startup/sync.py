@@ -84,6 +84,13 @@ async def attach_databases():
             )
             result, is_success = await attach_attribute(bot, "privacy_prefs", privacy_prefs)
             (success_logs if is_success else failed_logs).append(result)
+            # A member saving on the dashboard (another process) changes Settings.UserPrivacy
+            # behind this cache's back. The change event carries only the Mongo _id, so the
+            # whole cache is emptied (one small entry per recently seen member). Fires only
+            # while the key is in bindings.WATCHED_COLLECTIONS and a change stream is live;
+            # otherwise the 60 s TTL stays the bound.
+            db_manager.add_change_listener(
+                "settings_user_privacy", lambda key, change: privacy_prefs.invalidate_all())
         except Exception as privacy_error:
             failed_logs.append(f"{s}❌ privacy_prefs → Error: {privacy_error}\n")
 

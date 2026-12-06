@@ -11,6 +11,8 @@ from storage.settings.collections import db_manager
 from storage.settings.config_manager import get_guild_config_manager
 from storage.log import get_logger
 from Features.role_safety import is_blocked
+from Features.NewMembers.dm_rate_limits import DmRateLimitStore
+from Features.NewMembers.pending_wipes import PendingWipeStore, aware as pending_wipe_aware
 
 
 # How long to wait after the bot is removed from a guild before wiping that
@@ -18,6 +20,40 @@ from Features.role_safety import is_blocked
 # transient removal (brief outage / accidental kick) doesn't irreversibly
 # delete the guild's config and history.
 GUILD_CLEANUP_GRACE_SECONDS = 24 * 60 * 60  # 24 hours
+
+# A due wipe that could not be decided (Discord did not answer) or did not
+# finish is tried again after this long. The data is kept in the meantime.
+PENDING_WIPE_RETRY_SECONDS = 60 * 60  # 1 hour
+
+# Outcomes of one attempt at a due wipe.
+WIPE_DONE = "wiped"
+WIPE_KEPT = "kept"
+WIPE_RETRY = "retry"
+# The record is on file and not started, but this machine's clock says it is
+# not due yet (the clock is behind the stored due time): wait and try again.
+WIPE_NOT_DUE = "not_due"
+# Internal to the delete phase: a pass that stopped part way, and a first pass
+# that found the bot added back after the stamp landed (nothing deleted).
+PASS_FAILED = "pass_failed"
+WIPE_REJOINED = "rejoined"
+# The shortest wait before asking again whether a not-yet-due wipe is due.
+NOT_DUE_MIN_WAIT_SECONDS = 1.0
+
+# A delete pass that failed part way is tried again soon, a few times, then
+# hourly. Before every retry the bot checks again that it is still not in the
+# server: data is never deleted from a server the bot is in, except by the one
+# pass already running when it was added back.
+STARTED_WIPE_RETRY_SECONDS = 60
+STARTED_WIPE_FAST_RETRIES = 3
+
+# Where the bot stands with a guild, asked right before deleting anything.
+MEMBER_IN = "in"
+MEMBER_GONE = "gone"
+MEMBER_UNKNOWN = "unknown"
+
+# How long a new-account join may wait on the stored DM limit before the bot
+# gives up on the DM and kicks. The kick must never wait on the database.
+DM_LIMIT_TIMEOUT_SECONDS = 1.5
 
 
 class GuildEventHandler:
@@ -37,14 +73,6 @@ class GuildEventHandler:
         #: guild id -> monotonic timestamp of the last analytics rollup refresh.
         self._analytics_refreshed_at: Dict[int, float] = {}
 
-        # Enhanced guild-specific rate limiting storage
-        self.dm_rate_limits: Dict[int, Dict[str, Any]] = defaultdict(lambda: {
-            'count': 0,
-            'last_reset': datetime.now(timezone.utc),
-            'blocked_until': None,
-            'total_attempts': 0,
-            'first_attempt': None
-        })
 
         # Caps concurrent gatekeep flows so a raid (many simultaneous joins)
         # can't fan out into an unbounded burst of DMs/kicks that trips
@@ -87,8 +115,37 @@ class GuildEventHandler:
             'block_duration_hours': 24,
         }
 
+        # The new-account DM limit, per user PER SERVER, stored in Mongo so a
+        # restart does not hand a rejoin-loop account a fresh allowance (see
+        # Features/NewMembers/dm_rate_limits.py). It used to be an in-memory
+        # dict keyed by user across every server, emptied on every restart.
+        self.dm_limits = DmRateLimitStore(
+            max_per_hour=self.rate_limits['max_dms_per_hour'],
+            block_hours=self.rate_limits['block_duration_hours'],
+        )
+
         # guild_id -> pending deferred data-cleanup task (see schedule_guild_cleanup).
         self._pending_cleanups: Dict[int, asyncio.Task] = {}
+        # The stored side of the same schedule, so a restart keeps it.
+        self.pending_wipes = PendingWipeStore()
+        # The startup task that re-arms stored schedules (held so it is not
+        # garbage collected mid-flight; see setup()).
+        self._restore_task: Optional[asyncio.Task] = None
+        # guild_id -> the delete phase of a wipe that has STARTED. It runs as its
+        # own task so cancelling the timer cannot stop it half way.
+        self._wipes_running: Dict[int, asyncio.Task] = {}
+        # guild_id -> the ONE delete pass in flight right now. A rejoin waits
+        # for this pass only, never for the retries after it (see
+        # wait_for_running_wipe).
+        self._wipe_passes: Dict[int, asyncio.Task] = {}
+        # guild_id -> the step a failed delete pass stopped at, for the log.
+        self._wipe_failed_step: Dict[int, str] = {}
+        # guild_id -> when the bot last joined it, so a removal can tell a
+        # leftover record of an earlier absence from its own (see schedule()).
+        self._last_joined: Dict[int, datetime] = {}
+        # Background tasks that must not be garbage collected (DM-limit claims
+        # and slot give-backs, resumed wipes).
+        self._background: set = set()
 
     @property
     def cache_manager(self) -> 'GuildSnapshotService':
@@ -304,7 +361,14 @@ class GuildEventHandler:
         return analytics
 
     async def can_send_dm(self, member: discord.Member) -> tuple[bool, str]:
-        """Enhanced DM rate limiting with guild-specific tracking"""
+        """Whether this new account may be DMed about the age gate, per server.
+
+        For a new account this is check-and-count in one: a True answer has
+        already taken the slot (see ``DmRateLimitStore.claim``), so two joins
+        deciding at once cannot both take the last one. A DM that then fails to
+        send gives its slot back through ``release_dm_slot``. The limits are
+        unchanged: 2 an hour, then no DMs for 24 hours.
+        """
         # NEW: Skip rate limiting for bots entirely
         if member.bot:
             return False, "Bots cannot receive DMs"
@@ -316,44 +380,58 @@ class GuildEventHandler:
         if account_age.days >= self.rate_limits['new_account_days']:
             return True, "Account old enough"
 
-        user_limits = self.dm_rate_limits[member.id]
-
-        # Initialize first attempt tracking
-        if user_limits['first_attempt'] is None:
-            user_limits['first_attempt'] = now
-
-        user_limits['total_attempts'] += 1
-
-        # Check if user is currently blocked
-        if user_limits.get('blocked_until') and now < user_limits['blocked_until']:
-            remaining = user_limits['blocked_until'] - now
-            return False, f"Blocked for {remaining.seconds // 3600}h {(remaining.seconds % 3600) // 60}m"
-
-        # Reset counters if needed (hourly reset)
-        if now - user_limits['last_reset'] >= timedelta(hours=1):
-            user_limits['count'] = 0
-            user_limits['last_reset'] = now
-            user_limits['blocked_until'] = None
-
-        # Check hourly limit
-        if user_limits['count'] >= self.rate_limits['max_dms_per_hour']:
-            # Block the user
-            user_limits['blocked_until'] = now + timedelta(hours=self.rate_limits['block_duration_hours'])
+        # The DM is best-effort and the kick must never wait on it, so the stored
+        # limit gets DM_LIMIT_TIMEOUT_SECONDS and an unreadable or slow limit
+        # means no DM rather than a delayed or failed screening. The claim is
+        # shielded rather than cancelled: if it completes after the bot gave up,
+        # the slot it took is handed straight back, since no DM was sent for it.
+        claim = asyncio.ensure_future(self.dm_limits.claim(member.guild.id, member.id, now=now))
+        # Held until it finishes, so a claim the bot stopped waiting for is not
+        # garbage collected part way.
+        self._background.add(claim)
+        claim.add_done_callback(self._background.discard)
+        try:
+            return await asyncio.wait_for(asyncio.shield(claim), timeout=DM_LIMIT_TIMEOUT_SECONDS)
+        except asyncio.TimeoutError:
             self.logger.warning(
-                f"User {member} ({member.id}) hit DM rate limit, blocked for {self.rate_limits['block_duration_hours']} hours"
+                f"DM limit too slow for {member} ({member.id}); kicking without the DM"
             )
-            return False, "Rate limit exceeded"
+            claim.add_done_callback(lambda done, m=member: self._give_back_late_slot(done, m))
+            return False, "DM limit unavailable"
+        except Exception as e:
+            self.logger.error(f"DM limit unavailable for {member} ({member.id}): {e}", exc_info=True)
+            return False, "DM limit unavailable"
 
-        return True, "Within limits"
+    def _give_back_late_slot(self, claim: asyncio.Future, member: discord.Member) -> None:
+        """A claim that finished after the timeout took a slot no DM used; return it."""
+        if claim.cancelled() or claim.exception() is not None:
+            return
+        allowed, _reason = claim.result()
+        if allowed:
+            self._in_background(self.release_dm_slot(member))
+
+    def _in_background(self, coro) -> None:
+        """Run a best-effort follow-up without anyone waiting on it."""
+        task = asyncio.create_task(coro)
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    async def release_dm_slot(self, member: discord.Member) -> None:
+        """Give back the slot ``can_send_dm`` took when the DM was not delivered."""
+        try:
+            await self.dm_limits.release(member.guild.id, member.id)
+        except Exception as e:
+            self.logger.error(f"Could not give back a DM slot for {member} ({member.id}): {e}")
 
     async def record_dm_sent(self, member: discord.Member):
-        """Record that a DM was sent with enhanced tracking"""
+        """Record that a DM was sent with enhanced tracking.
+
+        The DM itself was already counted against the limit when
+        ``can_send_dm`` said yes; this records the guild metric.
+        """
         # NEW: Don't record DMs for bots
         if member.bot:
             return
-
-        user_limits = self.dm_rate_limits[member.id]
-        user_limits['count'] += 1
 
         # Update guild security metrics
         await self.update_guild_metrics(
@@ -363,7 +441,7 @@ class GuildEventHandler:
             reason="account_age_restriction"
         )
 
-        self.logger.info(f"DM count for {member} ({member.id}): {user_limits['count']}")
+        self.logger.info(f"Age-gate DM sent to {member} ({member.id}) in guild {member.guild.id}")
 
     async def _seed_guild_default_config(self, guild: discord.Guild) -> None:
         """Persist a default GuildConfig for a newly joined guild with all features
@@ -449,43 +527,48 @@ class GuildEventHandler:
                         # User is whitelisted - allow them to join and assign role
                         self.logger.info(f"\n{s}Member {member} is whitelisted, bypassing age restriction (account age: {account_age.days} days)\n")
 
-                        # Assign whitelist role if not already assigned
-                        if not whitelist_entry.get('role_assigned', False):
-                            try:
-                                from Features.NewMembers.admin.whitelist import WHITELIST_ROLE_COLOR
-                                whitelist_role_name = guild_config.new_members["whitelist_role_name"]
-                                role = None
-                                if guild_config.new_members["whitelist_role_id"]:
-                                    role = guild.get_role(guild_config.new_members["whitelist_role_id"])
-                                if not role:
-                                    role = discord.utils.get(guild.roles, name=whitelist_role_name)
-                                if not role:
-                                    # Create role if it doesn't exist
-                                    role = await guild.create_role(
-                                        name=whitelist_role_name,
-                                        color=WHITELIST_ROLE_COLOR,
-                                        reason="Whitelist role for new members with new accounts",
-                                        mentionable=False,
-                                        hoist=True
-                                    )
-                                if is_blocked(role, where="whitelist on join"):
-                                    raise RuntimeError(
-                                        f"whitelist role {role.name} carries moderator permissions"
-                                    )
-                                await member.add_roles(role, reason="Whitelisted new member")
-
-                                # Update database
-                                await whitelist_collection.update_one(
-                                    {'guild_id': str(guild.id), 'user_id': str(member.id)},
-                                    {'$set': {
-                                        'role_assigned': True,
-                                        'role_assigned_at': datetime.now(timezone.utc),
-                                        'account_age_at_join': account_age.days
-                                    }}
+                        # Assign the whitelist role on every join. The stored
+                        # role_assigned flag is NOT consulted: it describes an
+                        # earlier stay, Discord takes every role off a member who
+                        # leaves, and nothing clears the flag for a member who left
+                        # and came back within the hour or who was taken off the
+                        # whitelist while away. Trusting it let a whitelisted member
+                        # back in without the role.
+                        try:
+                            from Features.NewMembers.admin.whitelist import WHITELIST_ROLE_COLOR
+                            whitelist_role_name = guild_config.new_members["whitelist_role_name"]
+                            role = None
+                            if guild_config.new_members["whitelist_role_id"]:
+                                role = guild.get_role(guild_config.new_members["whitelist_role_id"])
+                            if not role:
+                                role = discord.utils.get(guild.roles, name=whitelist_role_name)
+                            if not role:
+                                # Create role if it doesn't exist
+                                role = await guild.create_role(
+                                    name=whitelist_role_name,
+                                    color=WHITELIST_ROLE_COLOR,
+                                    reason="Whitelist role for new members with new accounts",
+                                    mentionable=False,
+                                    hoist=True
                                 )
-                                self.logger.info(f"\n{s}Assigned whitelist role to {member}\n")
-                            except Exception as role_error:
-                                self.logger.error(f"\n{s}Failed to assign whitelist role to {member}: {role_error}\n")
+                            if is_blocked(role, where="whitelist on join"):
+                                raise RuntimeError(
+                                    f"whitelist role {role.name} carries moderator permissions"
+                                )
+                            await member.add_roles(role, reason="Whitelisted new member")
+
+                            # Update database
+                            await whitelist_collection.update_one(
+                                {'guild_id': str(guild.id), 'user_id': str(member.id)},
+                                {'$set': {
+                                    'role_assigned': True,
+                                    'role_assigned_at': datetime.now(timezone.utc),
+                                    'account_age_at_join': account_age.days
+                                }}
+                            )
+                            self.logger.info(f"\n{s}Assigned whitelist role to {member}\n")
+                        except Exception as role_error:
+                            self.logger.error(f"\n{s}Failed to assign whitelist role to {member}: {role_error}\n")
 
                         # Continue with normal greeting flow (skip the kick)
                         channel = member.guild.get_channel(guild_config.new_members["greeting_channel_id"]) if guild_config.new_members["greeting_channel_id"] else None
@@ -528,8 +611,12 @@ class GuildEventHandler:
                     self.logger.info(f"\n{s}Sent DM to {member} about new account restriction.\n")
                 except discord.Forbidden:
                     self.logger.warning(f"\n{s}Could not DM {member} before kick (Forbidden).\n")
+                    # Only a delivered DM counts against the limit. Given back
+                    # in the background: the kick does not wait on the database.
+                    self._in_background(self.release_dm_slot(member))
                 except Exception as e:
                     self.logger.error(f"\n{s}Failed to DM {member}: {e}")
+                    self._in_background(self.release_dm_slot(member))
             else:
                 self.logger.info(f"\n{s}Skipped DM to {member} due to rate limiting: {reason}\n")
 
@@ -644,11 +731,11 @@ class GuildEventHandler:
         # Update guild metrics (handles human/bot distinction internally)
         await self.update_guild_metrics(member.guild, "member_remove", member=member)
 
-        # NOTE: deliberately do NOT clear dm_rate_limits here. The age-gate auto-kick
-        # itself fires on_member_remove, so wiping the counters would hand every rejoin
-        # a fresh DM allowance and reset the 24h block -- defeating the throttle for
-        # exactly the rejoin-loop accounts it exists to slow down. The limiter's own
-        # time windows expire these entries.
+        # NOTE: deliberately do NOT clear the DM limit (self.dm_limits) here. The
+        # age-gate auto-kick itself fires on_member_remove, so wiping the counters
+        # would hand every rejoin a fresh DM allowance and reset the 24h block --
+        # defeating the throttle for exactly the rejoin-loop accounts it exists to
+        # slow down. The limiter's own time windows (and its TTL) expire entries.
 
         try:
             # Update members cache for this guild
@@ -693,43 +780,513 @@ class GuildEventHandler:
 
         The wipe runs after GUILD_CLEANUP_GRACE_SECONDS unless the bot rejoins
         first (see cancel_pending_cleanup), so a transient removal doesn't
-        irreversibly delete the guild's config and history. In-memory schedules
-        are lost on restart - that errs toward keeping data, the safe default.
+        irreversibly delete the guild's config and history. The due time is
+        stored (Settings.PendingGuildWipes) so a restart neither forgets the
+        wipe nor runs it early; restore_pending_cleanups picks it up at startup.
         """
         existing = self._pending_cleanups.get(guild_id)
         if existing and not existing.done():
             return  # already scheduled
+        due_at = datetime.now(timezone.utc) + timedelta(seconds=GUILD_CLEANUP_GRACE_SECONDS)
         self._pending_cleanups[guild_id] = asyncio.create_task(
-            self._delayed_cleanup(guild_id, guild_name)
+            self._delayed_cleanup(guild_id, guild_name, due_at=due_at, persist=True)
         )
         self.logger.info(
             f"Scheduled data cleanup for guild {guild_name} ({guild_id}) in "
             f"{GUILD_CLEANUP_GRACE_SECONDS}s (cancelled if the bot rejoins)"
         )
 
-    def cancel_pending_cleanup(self, guild_id: int) -> None:
-        """Cancel a pending deferred cleanup (called when the bot rejoins a guild)."""
+    async def cancel_pending_cleanup(self, guild_id: int) -> None:
+        """Cancel a pending deferred cleanup (called when the bot rejoins a guild).
+
+        The rule: data is never deleted from a server the bot is in, except by
+        the one delete pass that was already running when it was added back.
+
+        BEFORE the wipe starts deleting: stops the in-process timer AND deletes
+        the stored schedule, so the wipe does not come back at the next restart
+        and every piece of data is kept. A wipe about to start finds its record
+        gone when it tries to stamp it (mark_started) and deletes nothing. If
+        deleting the record fails, the wipe still cannot run: _run_due_wipe asks
+        Discord whether the bot is in the guild immediately before wiping.
+
+        ONCE the delete phase has started, the pass in flight is left to finish
+        (stopping it between two deletes helps nobody) and the join path waits
+        for that pass only (wait_for_running_wipe) before setting the server up.
+        No further pass runs: the wipe checks membership before every retry and
+        stops when the bot is back. A started wipe on file that is not running
+        here (cut off by a restart) is dropped, not resumed.
+        """
+        self._last_joined[guild_id] = datetime.now(timezone.utc)
         task = self._pending_cleanups.pop(guild_id, None)
         if task and not task.done():
+            # Cancelling the timer never reaches a delete pass already running:
+            # that runs as its own shielded task.
             task.cancel()
             self.logger.info(f"Cancelled pending data cleanup for guild {guild_id} (rejoined)")
-
-    async def _delayed_cleanup(self, guild_id: int, guild_name: str) -> None:
-        """Wait out the grace window, then wipe the guild's data if still gone."""
         try:
-            await asyncio.sleep(GUILD_CLEANUP_GRACE_SECONDS)
+            # Only a wipe that has not started is cancelled this way; a started
+            # one keeps its record until it is dealt with below.
+            if await self.pending_wipes.remove_unstarted(guild_id):
+                self.logger.info(f"Removed the stored data cleanup for guild {guild_id} (rejoined)")
+                return
+            if self._wipe_in_progress(guild_id):
+                self.logger.info(
+                    f"Guild {guild_id} rejoined while its data cleanup was deleting; the pass "
+                    f"in flight finishes, then the server is set up again and nothing more is deleted"
+                )
+                return
+            record = await self.pending_wipes.get(guild_id)
+            if record and record.get("started_at"):
+                self.logger.error(
+                    f"Guild {guild_id} rejoined with a data cleanup that a restart cut off part way; "
+                    f"dropping it, so the old data not yet removed is kept and the server is set up again"
+                )
+                await self.pending_wipes.remove(guild_id)
+        except Exception as e:
+            self.logger.error(f"Could not remove the stored data cleanup for guild {guild_id}: {e}")
+
+    def _wipe_in_progress(self, guild_id: int) -> bool:
+        task = self._wipes_running.get(guild_id)
+        return task is not None and not task.done()
+
+    async def wait_for_running_wipe(self, guild_id: int) -> None:
+        """Wait for the ONE delete pass in flight for this guild, if any.
+
+        The join path calls this before setting a rejoined server up, so the
+        pass already deleting cannot delete the fresh setup after it. The first
+        pass is registered before the record is stamped, so a join landing
+        while the stamp is in flight waits too, and that pass stops with nothing
+        deleted when it sees the bot back (see _first_wipe_pass). It never
+        waits for a retry: no retry runs once the bot is back (the wipe checks
+        membership first), so the wait is bounded by one pass. Shielded: the
+        join being cancelled must not stop the pass.
+        """
+        task = self._wipe_passes.get(guild_id)
+        if task is None or task.done():
+            return
+        self.logger.info(f"Waiting for the data cleanup pass of guild {guild_id} to finish")
+        try:
+            await asyncio.shield(task)
+        except Exception as e:
+            self.logger.error(f"Data cleanup pass of guild {guild_id} ended with an error: {e}")
+
+    def _start_wipe(self, guild_id: int, guild_name: str) -> asyncio.Task:
+        """Start (or return the already running) delete phase for this guild."""
+        task = self._wipes_running.get(guild_id)
+        if task is None or task.done():
+            task = asyncio.create_task(self._finish_wipe(guild_id, guild_name))
+            self._wipes_running[guild_id] = task
+
+            def _forget(done_task, gid=guild_id):
+                if self._wipes_running.get(gid) is done_task:
+                    self._wipes_running.pop(gid, None)
+
+            task.add_done_callback(_forget)
+        return task
+
+    async def _guild_membership(self, guild_id: int) -> str:
+        """Whether the bot is in this guild: the cache first, then Discord itself.
+
+        Only Discord's "unknown guild" or "no access" counts as gone. Any other
+        answer (an outage, a timeout) is MEMBER_UNKNOWN, which never deletes.
+        """
+        if self.bot.get_guild(guild_id) is not None:
+            return MEMBER_IN
+        try:
+            await self.bot.fetch_guild(guild_id)
+        except (discord.NotFound, discord.Forbidden):
+            return MEMBER_GONE
+        except Exception as e:
+            self.logger.warning(f"Could not confirm whether the bot is in guild {guild_id} ({e})")
+            return MEMBER_UNKNOWN
+        return MEMBER_IN
+
+    async def _wipe_pass(self, guild_id: int, guild_name: str, *, first: bool = False) -> str:
+        """Run one delete pass as its own task, registered so a rejoin can wait for it.
+
+        The first pass also stamps the record, and is registered BEFORE the
+        stamp is sent: a rejoin landing while the stamp is in flight waits for
+        it rather than setting the server up under it. Returns WIPE_DONE or
+        PASS_FAILED; the first pass may also return WIPE_KEPT, WIPE_REJOINED,
+        WIPE_NOT_DUE or WIPE_RETRY (see _first_wipe_pass).
+        """
+        work = (self._first_wipe_pass(guild_id, guild_name) if first
+                else self._later_wipe_pass(guild_id, guild_name))
+        task = asyncio.create_task(work)
+        self._wipe_passes[guild_id] = task
+        try:
+            return await asyncio.shield(task)
+        finally:
+            if self._wipe_passes.get(guild_id) is task:
+                self._wipe_passes.pop(guild_id, None)
+
+    async def _later_wipe_pass(self, guild_id: int, guild_name: str) -> str:
+        return WIPE_DONE if await self._cleanup_guild_data(guild_id, guild_name) else PASS_FAILED
+
+    async def _first_wipe_pass(self, guild_id: int, guild_name: str) -> str:
+        """Stamp the record, look once more, then delete.
+
+        The stamp is update only: a record a rejoin removed is never brought
+        back, and nothing is deleted. After the stamp lands the guild cache is
+        read with no await before the deletes start, so a rejoin that arrived
+        while the stamp was in flight (the guild is in the cache before
+        on_guild_join runs) stops the wipe with nothing deleted. A rejoin after
+        that point waits for this pass.
+        """
+        try:
+            stamped = await self.pending_wipes.mark_started(guild_id)
+        except Exception as e:
+            self.logger.error(f"Could not mark the data cleanup of guild {guild_id} as started: {e}")
+            return WIPE_RETRY
+        if not stamped:
+            return await self._why_not_stamped(guild_id)
+        if self.bot.get_guild(guild_id) is not None:
+            self.logger.info(
+                f"Guild {guild_name} ({guild_id}) was added back while its data cleanup was starting; "
+                f"nothing deleted"
+            )
+            await self.cancel_pending_cleanup_record(guild_id)
+            return WIPE_REJOINED
+        return await self._later_wipe_pass(guild_id, guild_name)
+
+    async def _why_not_stamped(self, guild_id: int) -> str:
+        """The stamp matched nothing: read the record to tell why.
+
+        Gone: a rejoin removed it, so everything is kept. Still on file and not
+        started: this machine's clock is behind its due time, so the wipe waits
+        and tries again (WIPE_NOT_DUE); ending here would leave a departed
+        server's data on file with nothing armed to delete it.
+        """
+        try:
+            record = await self.pending_wipes.get(guild_id)
+        except Exception as e:
+            self.logger.error(f"Could not read the stored data cleanup for guild {guild_id}: {e}")
+            return WIPE_RETRY
+        if record is None:
+            self.logger.info(
+                f"Data cleanup of guild {guild_id} is no longer on file (the bot was added back); "
+                f"nothing deleted"
+            )
+            return WIPE_KEPT
+        if record.get("started_at"):
+            # Stamped elsewhere between the stamp and this read; the next try matches.
+            return WIPE_RETRY
+        due_at = pending_wipe_aware(record.get("due_at"))
+        self.logger.warning(
+            f"Data cleanup of guild {guild_id} is not due yet by this machine's clock "
+            f"(due {due_at.isoformat() if due_at else 'unknown'}); waiting for it"
+        )
+        return WIPE_NOT_DUE
+
+    async def _seconds_until_due(self, guild_id: int) -> float:
+        """How long to wait before a not-yet-due wipe is tried again."""
+        try:
+            record = await self.pending_wipes.get(guild_id)
+        except Exception as e:
+            self.logger.error(f"Could not read the stored data cleanup for guild {guild_id}: {e}")
+            return PENDING_WIPE_RETRY_SECONDS
+        if record is None:
+            return 0.0  # gone: the next attempt finds that and keeps everything
+        due_at = pending_wipe_aware(record.get("due_at"))
+        if due_at is None:
+            return PENDING_WIPE_RETRY_SECONDS
+        wait = (due_at - datetime.now(timezone.utc)).total_seconds()
+        return min(max(wait, NOT_DUE_MIN_WAIT_SECONDS), PENDING_WIPE_RETRY_SECONDS)
+
+    async def _drop_wipe_and_set_up(self, guild_id: int) -> None:
+        """The bot is back: drop the stored wipe and set the server up.
+
+        Setting up is needed here as well as in on_guild_join: a server that
+        adds the bot back inside a reconnect's READY fires no on_guild_join.
+        Both are safe to run twice (the default config is seeded only where
+        there is none).
+        """
+        await self.cancel_pending_cleanup_record(guild_id)
+        guild = self.bot.get_guild(guild_id)
+        if guild is not None:
+            await self.setup_joined_guild(guild)
+
+    async def _finish_wipe(self, guild_id: int, guild_name: str) -> str:
+        """The delete phase, under the rule that outranks finishing it.
+
+        The rule: data is never deleted from a server the bot is in, except by
+        the one delete pass already running when it was added back. So:
+
+        * ``started_at`` is stamped first, update only, by the first pass. If
+          the record is gone (a rejoin removed it) nothing is deleted:
+          WIPE_KEPT. If it is on file but not due by this clock: WIPE_NOT_DUE,
+          and the caller waits for its due time.
+        * The first pass looks at the guild cache once more after the stamp and
+          stops with nothing deleted if the bot is back; the caller checked
+          Discord just before (_run_due_wipe, or the restart path).
+        * Before every later pass the bot asks again. Back in the server: the
+          record is dropped, one ERROR names the guild and the step that failed,
+          the server is set up, and it keeps what was not yet deleted. No
+          answer from Discord: nothing is deleted, ask again.
+        * A few retries come quickly, then hourly, so a step that always fails
+          does not spin.
+        Returns WIPE_DONE, WIPE_KEPT, WIPE_NOT_DUE or WIPE_RETRY (could not
+        stamp or read the record).
+        """
+        outcome = await self._wipe_pass(guild_id, guild_name, first=True)
+        if outcome == WIPE_REJOINED:
+            guild = self.bot.get_guild(guild_id)
+            if guild is not None:
+                await self.setup_joined_guild(guild)
+            return WIPE_KEPT
+        if outcome != PASS_FAILED:
+            return outcome
+        failures = 0
+        while True:
+            failures += 1
+            # Each failed pass writes its step just before it returns; taking it
+            # here leaves nothing behind once this wipe ends.
+            step = self._wipe_failed_step.pop(guild_id, "an unknown step")
+            while True:
+                delay = (STARTED_WIPE_RETRY_SECONDS if failures <= STARTED_WIPE_FAST_RETRIES
+                         else PENDING_WIPE_RETRY_SECONDS)
+                self.logger.warning(
+                    f"Data cleanup of guild {guild_name} ({guild_id}) did not finish (failed at {step}); "
+                    f"checking again in {delay}s"
+                )
+                await asyncio.sleep(delay)
+                where = await self._guild_membership(guild_id)
+                if where == MEMBER_GONE:
+                    break
+                if where == MEMBER_IN:
+                    self.logger.error(
+                        f"Data cleanup of guild {guild_name} ({guild_id}) stopped part way: it failed at "
+                        f"{step} and the bot is back in the server, so nothing more is deleted. The data "
+                        f"not yet removed is kept and the server is set up fresh."
+                    )
+                    await self._drop_wipe_and_set_up(guild_id)
+                    return WIPE_KEPT
+                failures += 1  # no answer from Discord: delete nothing, ask again later
+            if await self._wipe_pass(guild_id, guild_name) == WIPE_DONE:
+                return WIPE_DONE
+
+    async def _resume_started_wipe(self, guild_id: int, guild_name: str) -> None:
+        """A wipe a restart cut off part way: finish it only if the bot is still gone.
+
+        Back in the server (added back while the bot was offline, which fires no
+        on_guild_join): the record is dropped and the server set up, keeping
+        whatever was not yet deleted. Gone per Discord: the wipe is finished.
+        No answer: nothing is deleted and the question is asked again hourly.
+        A wipe that could not be stamped or read (WIPE_RETRY) is tried again
+        hourly too, membership first, so a database hiccup at startup never
+        leaves it waiting for the next restart.
+        """
+        while True:
+            where = await self._guild_membership(guild_id)
+            if where == MEMBER_GONE:
+                outcome = await asyncio.shield(self._start_wipe(guild_id, guild_name))
+                if outcome == WIPE_NOT_DUE:
+                    await asyncio.sleep(await self._seconds_until_due(guild_id))
+                    continue
+                if outcome != WIPE_RETRY:
+                    return
+                await asyncio.sleep(PENDING_WIPE_RETRY_SECONDS)
+                continue
+            if where == MEMBER_IN:
+                self.logger.error(
+                    f"Data cleanup of guild {guild_name} ({guild_id}) was cut off by a restart and the bot "
+                    f"is back in the server; dropping it, so the data not yet removed is kept"
+                )
+                await self._drop_wipe_and_set_up(guild_id)
+                return
+            await asyncio.sleep(PENDING_WIPE_RETRY_SECONDS)
+
+    async def setup_joined_guild(self, guild) -> None:
+        """Seed a joined server's default config and its cache (the on_guild_join setup)."""
+        try:
+            await self._seed_guild_default_config(guild)
+        except Exception as e:
+            self.logger.error(f"Error seeding default config on guild join: {e}")
+        try:
+            await self.initialize_guild_cache(guild)
+        except Exception as e:
+            self.logger.error(f"Error initializing cache on guild join: {e}")
+
+    async def restore_pending_cleanups(self) -> int:
+        """Re-arm every stored wipe after a restart. Returns how many were armed.
+
+        Waits for the gateway first: the membership check before a wipe reads
+        the guild cache, which is empty until the bot is ready. A wipe already
+        overdue is armed with no delay and runs promptly. A guild the bot is in
+        right now (added back while the bot was offline, which fires no
+        on_guild_join) is not armed at all; its record is removed. A wipe whose
+        delete phase a restart cut off is finished only if the bot is still not
+        in the server (the cache, then Discord); if the bot is back, the record
+        is dropped and the server set up, since data is never deleted from a
+        server the bot is in (see _resume_started_wipe).
+        """
+        await self.bot.wait_until_ready()
+        try:
+            records = await self.pending_wipes.all()
+        except Exception as e:
+            self.logger.error(f"Could not read the stored data cleanups: {e}", exc_info=True)
+            return 0
+        armed = 0
+        for record in records:
+            try:
+                guild_id = int(record["guild_id"])
+            except (KeyError, TypeError, ValueError):
+                self.logger.error(f"Skipping a malformed stored data cleanup: {record!r}")
+                continue
+            if record.get("started_at"):
+                self.logger.warning(f"Found a data cleanup of guild {guild_id} that a restart cut off part way")
+                if self.bot.get_guild(guild_id) is not None:
+                    # Back in the server: never resumed. Decided here, so it
+                    # does not count as armed.
+                    await self._resume_started_wipe(guild_id, record.get("guild_name", ""))
+                    continue
+                self._in_background(self._resume_started_wipe(guild_id, record.get("guild_name", "")))
+                armed += 1
+                continue
+            if self.bot.get_guild(guild_id) is not None:
+                self.logger.info(f"Guild {guild_id} is back; dropping its stored data cleanup")
+                await self.cancel_pending_cleanup(guild_id)
+                continue
+            existing = self._pending_cleanups.get(guild_id)
+            if existing and not existing.done():
+                continue
+            due_at = pending_wipe_aware(record.get("due_at")) or datetime.now(timezone.utc)
+            self._pending_cleanups[guild_id] = asyncio.create_task(
+                self._delayed_cleanup(guild_id, record.get("guild_name", ""), due_at=due_at)
+            )
+            armed += 1
+            self.logger.info(f"Re-armed data cleanup for guild {guild_id}, due {due_at.isoformat()}")
+        return armed
+
+    async def _delayed_cleanup(self, guild_id: int, guild_name: str, *,
+                               due_at: datetime = None, persist: bool = False) -> None:
+        """Wait out the grace window, then wipe the guild's data if still gone.
+
+        ``persist`` stores the due time first (a fresh removal); a schedule
+        restored at startup is already on file. A wipe that could not be decided
+        or did not finish is tried again every PENDING_WIPE_RETRY_SECONDS. One
+        that is not due yet by this machine's clock waits for its stored due
+        time and is tried again, so the timer never ends with the wipe on file.
+        """
+        if due_at is None:
+            due_at = datetime.now(timezone.utc) + timedelta(seconds=GUILD_CLEANUP_GRACE_SECONDS)
+        stored = not persist
+        try:
+            if persist:
+                try:
+                    due_at = await self.pending_wipes.schedule(
+                        guild_id, guild_name, due_at, joined_at=self._last_joined.get(guild_id),
+                    )
+                    stored = True
+                except Exception as e:
+                    # Not stored: this timer still runs the wipe, storing the
+                    # record when it falls due (the wipe only runs against a
+                    # stored record, see mark_started); only a restart in
+                    # between would lose it.
+                    self.logger.error(
+                        f"Could not store the data cleanup for guild {guild_id}: {e}", exc_info=True
+                    )
+            delay = (due_at - datetime.now(timezone.utc)).total_seconds()
+            await asyncio.sleep(max(0.0, delay))
+            while True:
+                if not stored:
+                    try:
+                        await self.pending_wipes.schedule(
+                            guild_id, guild_name, datetime.now(timezone.utc),
+                            joined_at=self._last_joined.get(guild_id),
+                        )
+                        stored = True
+                    except Exception as e:
+                        self.logger.error(f"Could not store the data cleanup for guild {guild_id}: {e}")
+                        await asyncio.sleep(PENDING_WIPE_RETRY_SECONDS)
+                        continue
+                outcome = await self._run_due_wipe(guild_id, guild_name)
+                if outcome == WIPE_NOT_DUE:
+                    # This clock is behind the stored due time: wait for it and
+                    # ask again (the record, then membership, then the stamp).
+                    await asyncio.sleep(await self._seconds_until_due(guild_id))
+                    continue
+                if outcome != WIPE_RETRY:
+                    break
+                await asyncio.sleep(PENDING_WIPE_RETRY_SECONDS)
         except asyncio.CancelledError:
             return  # rejoined within the window
-        self._pending_cleanups.pop(guild_id, None)
-        # Belt-and-suspenders: if the bot is somehow back in the guild, keep the data.
+        finally:
+            if self._pending_cleanups.get(guild_id) is asyncio.current_task():
+                self._pending_cleanups.pop(guild_id, None)
+
+    async def _run_due_wipe(self, guild_id: int, guild_name: str) -> str:
+        """Wipe a departed guild's data now, if it is still departed.
+
+        Returns WIPE_DONE, WIPE_KEPT (the bot is back, or the wipe was
+        cancelled), WIPE_NOT_DUE (on file but not due by this machine's clock)
+        or WIPE_RETRY (could not decide, or nothing was deleted yet).
+
+        Membership is checked LAST, immediately before the delete phase, and
+        twice: the guild cache, then Discord itself. Only "unknown guild" or "no
+        access" from Discord counts as gone; any other answer (an outage, a
+        timeout) keeps the data and tries again later. Deleting real data on a
+        guess is the one mistake this cannot undo.
+
+        The rule above everything else: data is never deleted from a server the
+        bot is in, except by the one delete pass already running when the bot
+        was added back. A server that adds the bot back before the wipe starts
+        keeps everything. One that adds it back while a pass is deleting lets
+        that pass finish (a few seconds), then is set up fresh by the join path,
+        which waits for that pass; if the pass did not finish, nothing more is
+        deleted and the data it had not reached yet is kept.
+        """
+        try:
+            if await self.pending_wipes.get(guild_id) is None:
+                self.logger.info(f"Data cleanup for guild {guild_id} was cancelled; keeping its data")
+                return WIPE_KEPT
+        except Exception as e:
+            self.logger.error(f"Could not read the stored data cleanup for guild {guild_id}: {e}")
+            return WIPE_RETRY
+
         if self.bot.get_guild(guild_id) is not None:
             self.logger.info(f"Skipping cleanup for guild {guild_id}: bot is back in the guild")
-            return
-        await self._cleanup_guild_data(guild_id, guild_name)
+            # Set up too: a server that added the bot back inside a reconnect's
+            # READY fires no on_guild_join.
+            await self._drop_wipe_and_set_up(guild_id)
+            return WIPE_KEPT
+        try:
+            await self.bot.fetch_guild(guild_id)
+        except (discord.NotFound, discord.Forbidden):
+            pass  # Discord confirms the bot is not in this guild
+        except Exception as e:
+            self.logger.warning(f"Could not confirm guild {guild_id} is gone ({e}); keeping its data for now")
+            return WIPE_RETRY
+        else:
+            self.logger.info(f"Skipping cleanup for guild {guild_id}: Discord says the bot is in it")
+            await self._drop_wipe_and_set_up(guild_id)  # sets up only once the guild is cached
+            return WIPE_KEPT
 
-    async def _cleanup_guild_data(self, guild_id: int, guild_name: str) -> None:
+        # The delete phase decides the rest: it stamps the record first (a
+        # rejoin that removed it in the meantime stops it with nothing deleted)
+        # and checks membership again before any pass after the first.
+        # Shielded: this timer being cancelled does not reach a pass already
+        # running. The wipe removes its own stored record as its last step.
+        return await asyncio.shield(self._start_wipe(guild_id, guild_name))
+
+    async def cancel_pending_cleanup_record(self, guild_id: int) -> None:
+        """Delete the stored schedule only (the timer has already run)."""
+        try:
+            await self.pending_wipes.remove(guild_id)
+        except Exception as e:
+            self.logger.error(f"Could not remove the stored data cleanup for guild {guild_id}: {e}")
+
+    async def _cleanup_guild_data(self, guild_id: int, guild_name: str) -> bool:
         """
         Delete all database records scoped to a guild after the bot is removed.
+
+        Idempotent: every step deletes or unsets by guild id, so running it again
+        (a retry after a partial failure, or a restart mid-wipe) only finds less
+        to remove. Returns True when every step ran, False after an error. The
+        stored PendingGuildWipes record is the final step, so a completed wipe
+        leaves no record of itself and a failed one keeps its record for the retry.
+        The migration m19 ``--wipe-never-ran`` mirrors this list; a parity test
+        pins the two together.
 
         # TODO (future): Before deleting, check a per-guild opt-in preference that allows
         #   guild owners / members to retain their data (e.g. stats, profile themes) after
@@ -738,8 +1295,11 @@ class GuildEventHandler:
         """
         self.logger.info(f"Starting data cleanup for guild {guild_name} ({guild_id})")
         totals: dict[str, int] = {}
+        # Which step is running, so a failed pass can say where it stopped.
+        step = {"name": "the start"}
 
         def col(key: str):
+            step["name"] = key
             return db_manager.get_collection_manager(key)
 
         try:
@@ -748,6 +1308,7 @@ class GuildEventHandler:
             totals["settings_guild_config"] = 1 if await col("settings_guild_config").delete_one({"guild_id": str(guild_id)}) else 0
 
             # Invalidate in-memory config cache
+            step["name"] = "the config cache"
             manager = await get_guild_config_manager()
             await manager.invalidate_cache(guild_id)
 
@@ -815,17 +1376,39 @@ class GuildEventHandler:
             # --- Info board content ---
             totals["board_content"] = await col("board_content").delete_many({"guild_id": gid_str})
 
+            # --- Short-lived state (stored since 2026-12-04) ---
+            # Each of these also expires on its own TTL, but the wipe removes a
+            # departed server's data when it promises to, not whenever a timer
+            # gets round to it.
+            totals["daily_wyr_schedule"] = await col("daily_wyr_schedule").delete_many({"guild_id": gid_str})
+            totals["serverdata_dm_limits"] = await col("serverdata_dm_limits").delete_many({"guild_id": gid_str})
+            totals["embed_edit_rights"] = await col("embed_edit_rights").delete_many({"guild_id": gid_str})
+            # Last: the stored promise to run this wipe. Removed only after every
+            # step above succeeded, so a wipe that fails part way stays on file
+            # and is retried, and a finished one leaves nothing behind.
+            totals["settings_pending_guild_wipes"] = await col("settings_pending_guild_wipes").delete_many(
+                {"guild_id": gid_str}
+            )
+
             deleted_total = sum(totals.values())
             self.logger.info(
                 f"Guild data cleanup complete for {guild_name} ({guild_id}): "
                 f"{deleted_total} records removed - {totals}"
             )
+            return True
 
         except Exception as e:
+            failed_at = step["name"]
+            # Read by _finish_wipe's error log. getattr: tests build the handler
+            # with __new__.
+            failures = getattr(self, "_wipe_failed_step", None)
+            if failures is not None:
+                failures[guild_id] = failed_at
             self.logger.error(
-                f"Error during guild data cleanup for {guild_name} ({guild_id}): {e}",
+                f"Error during guild data cleanup for {guild_name} ({guild_id}) at {failed_at}: {e}",
                 exc_info=True
             )
+            return False
 
 
 # The guild event handler instance. Kept at module level because the admin
@@ -949,16 +1532,13 @@ async def on_guild_channel_update(before: discord.abc.GuildChannel, after: disco
 async def on_guild_join(guild):
     guild_handler.logger.info(f"Event: on_guild_join - joined guild {guild.name} ({guild.id})")
     # A rejoin cancels any pending post-removal data wipe so a transient removal
-    # keeps the guild's config and history.
-    guild_handler.cancel_pending_cleanup(guild.id)
-    try:
-        await guild_handler._seed_guild_default_config(guild)
-    except Exception as e:
-        guild_handler.logger.error(f"Error seeding default config on guild join: {e}")
-    try:
-        await guild_handler.initialize_guild_cache(guild)
-    except Exception as e:
-        guild_handler.logger.error(f"Error initializing cache on guild join: {e}")
+    # keeps the guild's config and history: the timer and the stored schedule.
+    # A delete pass already running is left to finish (a few seconds) and the
+    # setup waits for that one pass, so it cannot delete the new setup; no
+    # further pass runs against a server the bot is in.
+    await guild_handler.cancel_pending_cleanup(guild.id)
+    await guild_handler.wait_for_running_wipe(guild.id)
+    await guild_handler.setup_joined_guild(guild)
 
 
 async def on_guild_remove(guild):
@@ -1020,3 +1600,8 @@ async def setup(bot):
     bot.add_listener(on_guild_role_create, "on_guild_role_create")
     bot.add_listener(on_guild_role_delete, "on_guild_role_delete")
     guild_handler.logger.info("Guild event listeners registered")
+    # Re-arm the data wipes of servers the bot left before a restart. Runs in
+    # the background (it waits for the gateway) and is held on the handler so
+    # the task cannot be garbage collected.
+    if guild_handler._restore_task is None or guild_handler._restore_task.done():
+        guild_handler._restore_task = asyncio.create_task(guild_handler.restore_pending_cleanups())

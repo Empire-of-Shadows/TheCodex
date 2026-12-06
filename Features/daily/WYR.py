@@ -2,12 +2,14 @@ import asyncio
 import random
 import logging
 import os
+import uuid
 from datetime import datetime, timedelta, timezone
 import pytz
 import discord
 from discord.ext import commands, tasks
 from discord import app_commands
-from dotenv import load_dotenv
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from Features.daily import wyr_notify
 from Features.daily.wyr_bank import (
@@ -37,9 +39,10 @@ from admin.setup_notice import send_setup_notice
 from Features.interaction_errors import SupportAwareViewMixin
 from commands.help.help_content import SUPPORT_LINE
 from Features.channel_scope import in_guild
+from utils.env import load_project_env
 
-# Load environment variables
-load_dotenv()
+# Load environment variables (the bot's own env files only)
+load_project_env()
 
 # Constants
 OPTION1_EMOJI = "1️⃣"  # Reaction for option 1
@@ -77,6 +80,28 @@ POST_SENT = "sent"
 POST_NO_CONTENT = "no_content"
 POST_FAILED = "failed"
 
+# How a day on the daily schedule was settled, as stored in WYR_Schedule (one
+# record per guild, for its current local day). A settled day is never re-run,
+# not even after a restart: that is what stops a skipped first post, or a day
+# with nothing to post, from going out after all when the bot comes back up.
+# POST_FAILED is deliberately not here - a failure retries on the next tick.
+DAY_SKIPPED = "skipped"
+SETTLED_DAY_OUTCOMES = (POST_SENT, DAY_SKIPPED, POST_NO_CONTENT)
+
+#: Why a day was skipped: the admin asked to skip the first catch-up post.
+SKIP_REASON_INITIAL = "skip_initial_post"
+#: Why a day had nothing to post.
+NO_CONTENT_REASON = "no question available"
+
+# Outcomes of ``record_vote``. A gone question is an expected refusal (trying
+# again can never work); a failed write is unexpected and worth retrying.
+VOTE_SAVED = "saved"
+VOTE_QUESTION_GONE = "question_gone"
+VOTE_FAILED = "failed"
+
+#: What a member is told when the question they voted on has left the bank.
+VOTE_QUESTION_GONE_NOTICE = "This question is no longer open for votes."
+
 #: What a guild posts when its format list is missing or unusable. Mirrors
 #: config_manager's own default so the two layers cannot disagree.
 DEFAULT_QUESTION_FORMATS = ("wyr",)
@@ -97,6 +122,108 @@ OPTED_OUT_SUBMIT_NOTICE = (
     "collection. You can turn it back on any time on the privacy page of the "
     "dashboard."
 )
+
+
+#: How a vote's per-guild count on its question is kept exact. The vote
+#: document and the count are two writes on two documents, so:
+#:
+#: * ``counted_option`` on the vote is the option the count holds for it. It
+#:   changes only AFTER the count has. NOT_COUNTED ("") means nothing counted
+#:   yet; no field at all is a vote from before this existed, counted under its
+#:   own option.
+#: * ``count_move`` on the vote ``{id, from, to, at}`` is the one move owed to
+#:   the count, written BEFORE the count is touched. It is the recorded debt: if
+#:   the count update fails, the move stays on file and any later click of that
+#:   member, or the daily repair (WYR.repair_vote_counts), finishes it.
+#: * ``vote_moves.<id>`` on the QUESTION is written in the same update as the
+#:   count change, and that update only matches while the id is absent, so a
+#:   move lands at most once however many clicks or sweeps try it. A removal
+#:   that finds a move still in flight writes the id first as void, so it can
+#:   never land after the vote is gone (see release_vote_tallies).
+#:
+#: There is no undo step, so there is nothing that can silently miss: the count
+#: is only ever moved by a recorded move, once, in order.
+COUNTED_FIELD = "counted_option"
+NOT_COUNTED = ""
+MOVE_FIELD = "count_move"
+APPLIED_FIELD = "vote_moves"
+#: A move older than this is treated as abandoned by the daily repair (a click
+#: finishes its own move within seconds).
+STALE_MOVE_SECONDS = 60
+#: How long a landed move's id is kept on the question to block a late repeat.
+APPLIED_MOVE_KEEP_SECONDS = 24 * 60 * 60
+#: Marks a landed move's id that no vote points at any more; it is removed on a
+#: run at least APPLIED_MOVE_KEEP_SECONDS later (see repair_vote_counts).
+FORGET_KEY = "forget_at"
+
+
+def _counted_option(vote: dict):
+    """The option this vote is counted under right now ("" for none)."""
+    if COUNTED_FIELD in vote:
+        return vote[COUNTED_FIELD]
+    return vote.get("option")
+
+
+async def _apply_vote_move(question_id, gid: str, move: dict) -> None:
+    """Apply one recorded move to the question's count, at most once (by its id).
+
+    Tried twice. Matching nothing is success: the move already landed, a removal
+    voided it, or the question is gone. Raises if both attempts fail; the move
+    stays on the vote as the debt still owed.
+    """
+    inc = {}
+    if move.get("to"):
+        inc[f"guilds.{gid}.vote_counts.{move['to']}"] = 1
+    if move.get("from"):
+        inc[f"guilds.{gid}.vote_counts.{move['from']}"] = -1
+    mark = f"{APPLIED_FIELD}.{move['id']}"
+    update = {"$set": {mark: datetime.now(timezone.utc)}}
+    if inc:
+        update["$inc"] = inc
+    for attempt in (1, 2):
+        try:
+            await db_manager.daily_wyr.update_one({"_id": question_id, mark: {"$exists": False}}, update)
+            return
+        except Exception as e:
+            if attempt == 2:
+                raise
+            logger.warning(f"Vote count update for question {question_id} failed, trying once more: {e}")
+
+
+async def _settle_vote_count(question_id, gid: str, key: dict) -> None:
+    """Move the question's per-guild count to match the stored vote, exactly once.
+
+    One move at a time per vote: a new move is claimed (a conditional write on
+    the vote) only when none is in flight, and a move in flight, whoever
+    started it, is finished first. Finishing someone else's move is safe because
+    a move lands at most once. A failure raises with the move still on file, so
+    the count is never moved by half a step and never by guesswork.
+    """
+    votes = db_manager.daily_wyr_votes.collection
+    for _ in range(6):
+        vote = await votes.find_one(key)
+        if not vote:
+            return  # removed meanwhile; the removal took care of its count
+        move = vote.get(MOVE_FIELD)
+        if not move:
+            want = vote.get("option") or NOT_COUNTED
+            have = _counted_option(vote) or NOT_COUNTED
+            if want == have:
+                return
+            marker = {COUNTED_FIELD: vote[COUNTED_FIELD]} if COUNTED_FIELD in vote \
+                else {COUNTED_FIELD: {"$exists": False}}
+            move = {"id": uuid.uuid4().hex, "from": have, "to": want, "at": datetime.now(timezone.utc)}
+            claimed = await votes.find_one_and_update(
+                {**key, **marker, MOVE_FIELD: None}, {"$set": {MOVE_FIELD: move}},
+            )
+            if claimed is None:
+                continue  # another click claimed a move first; look again
+        await _apply_vote_move(question_id, gid, move)
+        await votes.update_one(
+            {**key, f"{MOVE_FIELD}.id": move["id"]},
+            {"$set": {COUNTED_FIELD: move["to"]}, "$unset": {MOVE_FIELD: ""}},
+        )
+    logger.warning(f"Vote count for question {question_id} in guild {gid} still settling; the next click finishes it")
 
 
 async def _opted_out(client, user_id, feature: str = "wyr") -> bool:
@@ -540,6 +667,10 @@ class WYR(commands.Cog):
         self.bot = bot
         self._posted_today: set = set()
         self._last_cleanup_date: str = ""
+        # guild_id -> the local date a Skip First Post was decided for but could
+        # not yet be stored (a database error). Retried every tick; it stops the
+        # skip from moving on to the next day (see _evaluate_guild_due).
+        self._skip_pending: dict = {}
         # Track startup tasks so cog_unload can cancel them (they wait_until_ready and
         # would otherwise linger past an unload/reload).
         self._bg_tasks = [
@@ -669,6 +800,88 @@ class WYR(commands.Cog):
             logger.error(f"Error retrieving message ID for question {question_id}: {e}", exc_info=True)
             return None
 
+    async def repair_vote_counts(self) -> int:
+        """Finish every vote count still owed, then forget old landed move ids.
+
+        Runs once a day. A vote owes its count when a click could not finish
+        it: a move left on file (``count_move``), or a stored option that is
+        not the one counted. Each is settled the same way a click would settle
+        it, so nothing lands twice. Returns how many votes were settled.
+
+        A move's id stays on its question to block a repeat of the same move.
+        It is forgotten in two steps, by order of operations so it can never
+        let a move land twice:
+
+        * An id is never forgotten while any vote still points at it (its move
+          is still owed, or landed and not yet confirmed). An id is written to
+          one vote when its move is claimed, before the move can land, and
+          leaves that vote only with that move's confirm, so once no vote
+          points at it none ever will again.
+        * A settler may still hold a copy of the vote read just before the
+          confirm. So an id older than a day with no vote pointing at it is
+          first marked ``forget_at``, and only removed on a run at least a day
+          later, checked again. A late repeat would need a settler stalled a
+          whole day between reading the vote and counting it.
+        """
+        votes = getattr(db_manager, "daily_wyr_votes", None)
+        questions = getattr(db_manager, "daily_wyr", None)
+        if votes is None or questions is None:
+            return 0
+        now = datetime.now(timezone.utc)
+        settled = 0
+        try:
+            owed = await votes.find_many({
+                "updated_at": {"$lt": now - timedelta(seconds=STALE_MOVE_SECONDS)},
+                "$or": [
+                    {MOVE_FIELD: {"$exists": True}},
+                    {COUNTED_FIELD: {"$exists": True},
+                     "$expr": {"$ne": ["$option", f"${COUNTED_FIELD}"]}},
+                ],
+            })
+            for vote in owed:
+                key = {k: vote.get(k) for k in ("question_id", "guild_id", "user_id")}
+                try:
+                    await _settle_vote_count(vote.get("question_id"), str(vote.get("guild_id")), key)
+                    settled += 1
+                except Exception as e:
+                    logger.error(f"Could not settle the vote count owed on question {vote.get('question_id')}: {e}")
+
+            cutoff = now - timedelta(seconds=APPLIED_MOVE_KEEP_SECONDS)
+            marked = await questions.find_many({APPLIED_FIELD: {"$exists": True}},
+                                               projection={APPLIED_FIELD: 1})
+            for question in marked:
+                to_mark, to_remove = [], []
+                for move_id, stamp in (question.get(APPLIED_FIELD) or {}).items():
+                    if isinstance(stamp, dict) and FORGET_KEY in stamp:
+                        when, bucket = stamp.get(FORGET_KEY), to_remove
+                    else:
+                        when = stamp.get("void_at") if isinstance(stamp, dict) else stamp
+                        bucket = to_mark
+                    if isinstance(when, datetime) and when.tzinfo is None:
+                        when = when.replace(tzinfo=timezone.utc)
+                    if isinstance(when, datetime) and when < cutoff:
+                        bucket.append(move_id)
+                if not to_mark and not to_remove:
+                    continue
+                # Read AFTER the candidates: a vote that points at one now keeps it.
+                pointed = await votes.find_many(
+                    {f"{MOVE_FIELD}.id": {"$in": to_mark + to_remove}}, projection={MOVE_FIELD: 1})
+                in_use = {(vote.get(MOVE_FIELD) or {}).get("id") for vote in pointed}
+                to_mark = [m for m in to_mark if m not in in_use]
+                to_remove = [m for m in to_remove if m not in in_use]
+                update: dict = {}
+                if to_mark:
+                    update["$set"] = {f"{APPLIED_FIELD}.{m}": {FORGET_KEY: now} for m in to_mark}
+                if to_remove:
+                    update["$unset"] = {f"{APPLIED_FIELD}.{m}": "" for m in to_remove}
+                if update:
+                    await questions.update_one({"_id": question["_id"]}, update)
+            if settled:
+                logger.info(f"Repaired {settled} vote count(s) a click could not finish")
+        except Exception as e:
+            logger.error(f"Error repairing vote counts: {e}", exc_info=True)
+        return settled
+
     async def cleanup_old_mappings(self):
         """
         Clean up old message-question mappings per-guild using each guild's
@@ -721,6 +934,53 @@ class WYR(commands.Cog):
             logger.error(f"Error getting last post time for guild {guild_id}: {e}", exc_info=True)
             return None
 
+    async def get_day_outcome(self, guild_id):
+        """The stored record of how this guild's latest scheduled day was settled.
+
+        Returns the WYR_Schedule document (``local_date``, ``outcome``, ``reason``)
+        or None. Fails open: if the record cannot be read the schedule behaves
+        exactly as it did before records existed, falling back on the last
+        scheduled post in the mapping collection.
+        """
+        try:
+            return await db_manager.daily_wyr_schedule.find_one({"guild_id": str(guild_id)})
+        except Exception as e:
+            logger.error(f"Error reading the WYR day record for guild {guild_id}: {e}", exc_info=True)
+            return None
+
+    async def record_day_outcome(self, guild_id, local_date: str, outcome: str,
+                                 reason: str = "", tz_name: str = "") -> bool:
+        """Store how this guild's local day was settled, so a restart honours it.
+
+        One document per guild, replaced in a single atomic upsert on the unique
+        ``guild_id`` key. Two upserts racing to create it can collide on that
+        key; the loser simply retries once and lands as an update.
+        """
+        gid = str(guild_id)
+        update = {"$set": {
+            "guild_id": gid,
+            "local_date": local_date,
+            "outcome": outcome,
+            "reason": reason,
+            "timezone": tz_name,
+            # A BSON date on purpose: the collection's TTL index reads it.
+            "recorded_at": datetime.now(timezone.utc),
+        }}
+        for attempt in (1, 2):
+            try:
+                await db_manager.daily_wyr_schedule.update_one(
+                    {"guild_id": gid}, update, upsert=True,
+                )
+                return True
+            except DuplicateKeyError:
+                if attempt == 2:
+                    logger.error(f"Could not record the WYR day for guild {guild_id}: duplicate key twice")
+                    return False
+            except Exception as e:
+                logger.error(f"Could not record the WYR day for guild {guild_id}: {e}", exc_info=True)
+                return False
+        return False
+
     # Posts for guilds that are due in the same tick run concurrently (bounded),
     # so 200 servers sharing a 12:00 slot don't serialize into a multi-minute
     # backlog that pushes the next tick past its window.
@@ -733,17 +993,24 @@ class WYR(commands.Cog):
             config_mgr = await get_guild_config_manager()
             guilds = await config_mgr.get_all_configured_guilds()
 
-            # Clean stale entries from _posted_today (keep only today's entries)
-            today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            # Clean stale entries from _posted_today. Each key holds the GUILD's
+            # local date, which can trail the UTC date by up to a day, so keep
+            # anything from UTC yesterday on. Cutting at UTC today evicted a
+            # western server's key at UTC midnight while its own day was still
+            # running, and a skipped first post then went out that evening.
+            now_utc = datetime.now(timezone.utc)
+            today_str = now_utc.strftime("%Y-%m-%d")
+            keep_from = (now_utc - timedelta(days=1)).strftime("%Y-%m-%d")
             self._posted_today = {
                 key for key in self._posted_today
-                if key[1] >= today_str  # keep today and future (across timezones)
+                if key[1] >= keep_from
             }
 
             # Run mapping cleanup once per UTC day
             if today_str != self._last_cleanup_date:
                 self._last_cleanup_date = today_str
                 await self.cleanup_old_mappings()
+                await self.repair_vote_counts()
 
             # Phase 1 - figure out which guilds are due. Cheap (config + one DB
             # read each) and sequential so the schedule bookkeeping stays simple.
@@ -777,6 +1044,14 @@ class WYR(commands.Cog):
                     # the rest of the day. Only a real failure retries.
                     if outcome in (POST_SENT, POST_NO_CONTENT):
                         self._posted_today.add(today_key)
+                        # Stored too, so a restart later today does not run the
+                        # day again. A "sent" day would also be found through the
+                        # mapping, but "nothing to post" leaves no other trace.
+                        await self.record_day_outcome(
+                            guild_id, today_key[1], outcome,
+                            reason=NO_CONTENT_REASON if outcome == POST_NO_CONTENT else "",
+                            tz_name=guild_config.wyr.get("timezone", ""),
+                        )
 
             await asyncio.gather(*(_run(*d) for d in due))
 
@@ -813,6 +1088,21 @@ class WYR(commands.Cog):
         if not (scheduled_now or scheduled_passed):
             return None
 
+        # The stored record of today, in the guild's own calendar. It survives
+        # a restart, which the in-memory set does not, so a day settled before
+        # the restart (posted, skipped, or nothing to post) stays settled.
+        local_date = today_key[1]
+        record = await self.get_day_outcome(guild_id)
+        if (record and record.get("local_date") == local_date
+                and record.get("outcome") in SETTLED_DAY_OUTCOMES):
+            self._posted_today.add(today_key)
+            logger.info(
+                f"Skipping WYR for guild {guild_id}: today ({local_date} {tz_name}) "
+                f"is already settled as {record.get('outcome')}"
+                + (f" ({record.get('reason')})" if record.get("reason") else "")
+            )
+            return None
+
         # Check DB for the last post time - skip if already posted today
         last_post = await self.get_last_post_time(guild_id)
 
@@ -830,11 +1120,45 @@ class WYR(commands.Cog):
 
         # First-time setup: allow admin to skip the initial catch-up post
         if not last_post and guild_config.wyr.get("skip_initial_post", False):
-            self._posted_today.add(today_key)
+            skip_pending = getattr(self, "_skip_pending", None)
+            if skip_pending is None:
+                skip_pending = self._skip_pending = {}
+            skip_day = skip_pending.get(guild_id, local_date)
+            if skip_day == local_date:
+                # Recorded BEFORE the flag is cleared, and the flag is cleared
+                # ONLY once the skip is on record. A restart in between finds the
+                # flag still set and skips again, which is the same answer; a
+                # flag cleared without the record would send the skipped post.
+                if not await self.record_day_outcome(
+                    guild_id, local_date, DAY_SKIPPED, reason=SKIP_REASON_INITIAL, tz_name=tz_name,
+                ):
+                    # Not settled: no post now, and tried again next tick.
+                    skip_pending[guild_id] = local_date
+                    logger.warning(
+                        f"Skipping initial WYR post for guild {guild_id}, but the skip could not be "
+                        f"stored yet; keeping Skip First Post on and retrying"
+                    )
+                    return None
+                skip_pending.pop(guild_id, None)
+                self._posted_today.add(today_key)
+                guild_config.wyr["skip_initial_post"] = False
+                await config_mgr.save_config(guild_config)
+                logger.info(f"Skipping initial WYR post for guild {guild_id} (skip_initial_post flag)")
+                return None
+            # The skip belonged to an earlier local day that never got on record
+            # (the database was down all that day). That day is over, and one
+            # skipped day is all the admin asked for: the flag is cleared and
+            # today posts as normal.
+            skip_pending.pop(guild_id, None)
             guild_config.wyr["skip_initial_post"] = False
-            await config_mgr.save_config(guild_config)
-            logger.info(f"Skipping initial WYR post for guild {guild_id} (skip_initial_post flag)")
-            return None
+            try:
+                await config_mgr.save_config(guild_config)
+            except Exception as e:
+                logger.error(f"Could not clear Skip First Post for guild {guild_id}: {e}", exc_info=True)
+            logger.info(
+                f"Skip First Post for guild {guild_id} was meant for {skip_day}; "
+                f"posting as normal on {local_date}"
+            )
 
         if scheduled_now:
             logger.info(f"Posting scheduled WYR for guild {guild_id} at {hour:02d}:{minute:02d}")
@@ -1444,6 +1768,13 @@ class WYR(commands.Cog):
     async def update_user_leaderboard(self, user_id, guild_id, option_chosen):
         """
         Update user statistics in the WYR_Leaderboard collection (per-guild scoped).
+
+        One atomic upsert: create-or-count in a single write, with every counter
+        (``score`` included) moved by ``$inc``. It used to find the row, then
+        create it or set ``score`` from the value it had read plus one, so two
+        votes landing together lost one of their increments, and two first votes
+        raced to create the row and the loser's vote was dropped by the unique
+        index. ``score`` mirrors ``total_votes``, as it always has.
         """
         try:
             with PerformanceLogger(logger, f"update_user_leaderboard_{user_id}_{guild_id}"):
@@ -1451,49 +1782,40 @@ class WYR(commands.Cog):
                 gid_str = str(guild_id)
                 now = datetime.now(timezone.utc)
 
-                user_stats = await db_manager.daily_wyr_leaderboard.find_one(
-                    {"user_id": user_id_str, "guild_id": gid_str}
-                )
+                # A column per option, so a member whose first ever vote is
+                # option 4 still gets a complete row rather than one missing
+                # the field every later read expects. The chosen option is
+                # left out here because $inc creates it, and Mongo refuses one
+                # path under two operators.
+                on_insert = {"first_vote": now}
+                for number in range(1, MAX_OPTIONS + 1):
+                    if option_chosen != f"option{number}":
+                        on_insert[f"option{number}_votes"] = 0
 
-                if not user_stats:
-                    new_user = {
-                        "user_id": user_id_str,
-                        "guild_id": gid_str,
+                update_query = {
+                    "$inc": {
                         "total_votes": 1,
                         "score": 1,
-                        "first_vote": now,
-                        "last_vote": now,
-                        "updated_at": now,
-                    }
-                    # A column per option, so a member whose first ever vote is
-                    # option 4 still gets a complete row rather than one missing
-                    # the field every later read expects.
-                    for number in range(1, MAX_OPTIONS + 1):
-                        new_user[f"option{number}_votes"] = (
-                            1 if option_chosen == f"option{number}" else 0
+                        f"{option_chosen}_votes": 1,
+                    },
+                    "$set": {"last_vote": now},
+                    "$setOnInsert": on_insert,
+                }
+                key = {"user_id": user_id_str, "guild_id": gid_str}
+                for attempt in (1, 2):
+                    try:
+                        await db_manager.daily_wyr_leaderboard.update_one(
+                            key, update_query, upsert=True,
                         )
-                    await db_manager.daily_wyr_leaderboard.create_one(new_user)
-                    logger.info(f"Created leaderboard entry for user {user_id} in guild {guild_id}: {option_chosen}")
-                else:
-                    new_total = user_stats.get("total_votes", 0) + 1
-                    update_query = {
-                        "$inc": {
-                            "total_votes": 1,
-                            f"{option_chosen}_votes": 1,
-                        },
-                        "$set": {
-                            "last_vote": now,
-                            "updated_at": now,
-                            "score": new_total,
-                        },
-                    }
-                    await db_manager.daily_wyr_leaderboard.update_one(
-                        {"user_id": user_id_str, "guild_id": gid_str},
-                        update_query,
-                    )
-                    logger.info(
-                        f"Updated leaderboard for user {user_id} in guild {guild_id}: {option_chosen} (total: {new_total})"
-                    )
+                        break
+                    except DuplicateKeyError:
+                        # Two first votes raced to create the row; the loser
+                        # retries once and lands as an update on the winner's.
+                        if attempt == 2:
+                            raise
+                logger.info(
+                    f"Counted a vote on the leaderboard for user {user_id} in guild {guild_id}: {option_chosen}"
+                )
 
         except Exception as e:
             logger.error(f"Error updating user leaderboard for {user_id} in guild {guild_id}: {e}", exc_info=True)
@@ -1801,29 +2123,51 @@ class WYR(commands.Cog):
         Per-user votes live in the ``daily_wyr_votes`` collection (one document per
         question/guild/user); the question document keeps only the bounded
         ``vote_counts`` aggregate.
+
+        Returns ``VOTE_SAVED`` when the vote is on file (a repeat of the same vote
+        counts), ``VOTE_QUESTION_GONE`` when the question is no longer in the
+        bank, and ``VOTE_FAILED`` when the write failed, so the button never
+        confirms a lost vote.
+
+        The stored vote document decides what the counts do. The vote is written
+        with one atomic upsert that hands back the document as it was just
+        before, and only that pre-image says whether this click was a new vote, a
+        change, or a repeat. Deciding from a separate read let two fast clicks
+        both see "no vote yet" and both count, giving +2 for one stored vote.
+        The unique (question, guild, user) index means there is only ever one
+        document to decide on.
         """
         try:
             with PerformanceLogger(logger, f"record_vote_{user_id}_{guild_id}_{option}"):
                 gid = str(guild_id)
                 uid = str(user_id)
+                key = {"question_id": question_id, "guild_id": gid, "user_id": uid}
 
                 existing_question = await db_manager.daily_wyr.find_one({"_id": question_id})
                 if not existing_question:
                     logger.error(f"Question {question_id} not found for vote recording")
-                    return
+                    return VOTE_QUESTION_GONE
 
-                prior = await db_manager.daily_wyr_votes.find_one(
-                    {"question_id": question_id, "guild_id": gid, "user_id": uid}
-                )
-                previous_vote = prior.get("option") if prior else None
-                is_new_vote = previous_vote is None
-
-                if not is_new_vote and previous_vote == option:
+                # Fast path only: a member clicking the option they already
+                # picked, already counted, needs no write at all. Nothing is
+                # COUNTED from this read; anything else goes on to the atomic
+                # write below, which decides from its own pre-image.
+                prior = await db_manager.daily_wyr_votes.find_one(key)
+                if (prior and prior.get("option") == option and _counted_option(prior) == option
+                        and not prior.get(MOVE_FIELD)):
                     logger.info(
                         f"Recorded duplicate vote for user {user_id} on question {question_id} "
                         f"in guild {guild_id}: {option}"
                     )
-                    return  # nothing changed
+                    return VOTE_SAVED  # nothing changed, and the vote is on file
+                if prior and COUNTED_FIELD not in prior:
+                    # A vote from before the counted marker existed: it was
+                    # counted under its option. Write that down first, or a
+                    # change of option could not tell what to take back.
+                    await db_manager.daily_wyr_votes.collection.update_one(
+                        {**key, COUNTED_FIELD: {"$exists": False}, "option": prior.get("option")},
+                        {"$set": {COUNTED_FIELD: prior.get("option")}},
+                    )
 
                 now = datetime.now(timezone.utc)
                 on_insert = {
@@ -1831,6 +2175,8 @@ class WYR(commands.Cog):
                     "guild_id": gid,
                     "user_id": uid,
                     "created_at": now,
+                    # Nothing counted yet; _settle_vote_count counts it.
+                    COUNTED_FIELD: NOT_COUNTED,
                 }
                 # The question's format travels with the vote, so anything
                 # reading votes knows what kind of question was answered without
@@ -1842,38 +2188,59 @@ class WYR(commands.Cog):
                 if question_format:
                     on_insert["format"] = question_format
 
-                await db_manager.daily_wyr_votes.update_one(
-                    {"question_id": question_id, "guild_id": gid, "user_id": uid},
-                    {
-                        "$set": {"option": option, "updated_at": now},
-                        "$setOnInsert": on_insert,
-                    },
-                    upsert=True,
-                )
+                update = {
+                    "$set": {"option": option, "updated_at": now},
+                    "$setOnInsert": on_insert,
+                }
+                before = None
+                for attempt in (1, 2):
+                    try:
+                        before = await db_manager.daily_wyr_votes.collection.find_one_and_update(
+                            key, update, upsert=True,
+                            return_document=ReturnDocument.BEFORE,
+                        )
+                        break
+                    except DuplicateKeyError:
+                        # Two first clicks raced to create the document. The
+                        # loser retries once; it then finds the winner's vote
+                        # as its pre-image and counts only a real change.
+                        if attempt == 2:
+                            raise
 
-                # Keep the denormalized per-guild counts on the question document.
-                if is_new_vote:
-                    inc = {f"guilds.{gid}.vote_counts.{option}": 1}
-                else:
-                    inc = {
-                        f"guilds.{gid}.vote_counts.{previous_vote}": -1,
-                        f"guilds.{gid}.vote_counts.{option}": 1,
-                    }
-                await db_manager.daily_wyr.update_one({"_id": question_id}, {"$inc": inc})
+                previous_vote = before.get("option") if before else None
+                is_new_vote = previous_vote is None
 
+                # The leaderboard first: it counts a member's FIRST vote only,
+                # which only this click can know, so a failure below must not
+                # skip it (it logs its own errors and never raises).
                 if is_new_vote:
                     await self.update_user_leaderboard(user_id, guild_id, option)
+
+                # Bring the per-guild count on the question in line with the
+                # stored vote. A failure here is reported (VOTE_FAILED) with the
+                # owed move on file, so the member's retry, any later click of
+                # theirs, or the daily repair finishes it, exactly once.
+                await _settle_vote_count(question_id, gid, key)
+
+                if previous_vote == option:
+                    logger.info(
+                        f"Recorded duplicate vote for user {user_id} on question {question_id} "
+                        f"in guild {guild_id}: {option}"
+                    )
+                    return VOTE_SAVED
 
                 vote_type = "new" if is_new_vote else "changed"
                 logger.info(
                     f"Recorded {vote_type} vote for user {user_id} on question {question_id} in guild {guild_id}: {option}"
                 )
+                return VOTE_SAVED
 
         except Exception as e:
             logger.error(
                 f"Error recording vote (user: {user_id}, guild: {guild_id}, question: {question_id}, option: {option}): {e}",
                 exc_info=True,
             )
+            return VOTE_FAILED
 
     async def get_question_results(self, question_id, guild_id):
         """
@@ -2256,7 +2623,20 @@ class WYRView(SupportAwareViewMixin, discord.ui.View):
                                                             ephemeral=True)
                     return
 
-                await cog.record_vote(question_id, interaction.user.id, interaction.guild_id, option)
+                outcome = await cog.record_vote(question_id, interaction.user.id, interaction.guild_id, option)
+                # Not saved, so the member must not be told it was. A question
+                # that left the bank is an expected refusal: no support line.
+                if outcome == VOTE_QUESTION_GONE:
+                    await interaction.response.send_message(
+                        VOTE_QUESTION_GONE_NOTICE, ephemeral=True
+                    )
+                    return
+                if outcome == VOTE_FAILED:
+                    await interaction.response.send_message(
+                        f"❌ Your vote could not be saved. Please try again.\n\n{SUPPORT_LINE}",
+                        ephemeral=True,
+                    )
+                    return
 
                 # Matches how the buttons themselves are labelled ("Option 4"),
                 # for every option a poll can carry.

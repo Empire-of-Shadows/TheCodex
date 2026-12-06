@@ -9,7 +9,7 @@ import AppHeader from "../components/AppHeader";
 // that the date moves only when the TEXT actually changed - a date bumped for a
 // markup edit claims terms changed on a day they did not. This one is a real
 // change, so it moves.
-const EFFECTIVE_DATE = "November 23, 2026";
+const EFFECTIVE_DATE = "December 5, 2026";
 
 export default function PrivacyPolicyPage() {
   const [user, setUser] = useState<User | null>(null);
@@ -98,6 +98,21 @@ export default function PrivacyPolicyPage() {
               account ID against that guide message, plus the guide pages you have visited in it,
               so only you can use it and Back works. It is <strong>deleted when the guide
               closes</strong>, about 10 minutes after you last use it.
+            </li>
+            <li>
+              <strong>New-account messages:</strong> if a server only lets in accounts older than
+              a set age and removes yours, the bot messages you to explain, at most twice an hour
+              and then not at all for a day. To keep to that, it records your account ID and the
+              server, how many of those messages it sent you in the current hour and when that
+              hour started, how many times you tried to join and when you first tried, and, once
+              the limit is reached, when the one-day pause ends. It is <strong>deleted
+              automatically</strong> about an hour after the last message, or when the one-day
+              pause ends.
+            </li>
+            <li>
+              <strong>Embed editing:</strong> when you make an embed with the bot, it records your
+              account ID against that embed so you can edit it afterwards. It is{" "}
+              <strong>deleted automatically after one hour</strong>.
             </li>
             <li><strong>A session cookie</strong> that keeps you signed in to the dashboard.</li>
           </ul>

@@ -106,7 +106,8 @@ async def export_data(
     suggestions with the votes and queued notifications attached to them, their
     account-wide suggestion stats (full export only), their boost record and boost
     event history, their member snapshot rows, their whitelist entries, the admin
-    audit entries where they were the actor, and their own privacy preferences.
+    audit entries where they were the actor, their new-account DM limit records,
+    their open ``/embed edit`` rights, and their own privacy preferences.
 
     Whitelist entries, audit entries and privacy preferences are read-only
     inclusions: they appear here but are never removed by the delete route.
@@ -142,8 +143,8 @@ async def delete_data(
     Removes their WYR leaderboard row, WYR votes, question submissions and
     notification preferences, their suggestions with the votes and queued
     notifications attached to them, their suggestion stats (full erasure only),
-    their boost record and boost event history, and their member snapshot rows.
-    Bank questions they submitted stay - they are the server's content now - but
+    their boost record and boost event history, their member snapshot rows, their
+    new-account DM limit records and their ``/embed edit`` rights. Bank questions they submitted stay - they are the server's content now - but
     the submitter attribution is stripped from them.
 
     Kept on purpose: whitelist entries (a staff moderation record), admin audit

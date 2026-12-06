@@ -57,7 +57,7 @@ def format_suggestion_status(stats: Dict[str, Any], guild: discord.Guild) -> str
         channel_display = "Not configured"
 
     sections: list[str] = [
-        f"**Server:** {guild.name}\n"
+        f"**Server:** {discord.utils.escape_markdown(guild.name)}\n"
         f"**Channel:** {channel_display}\n"
         f"**Total Suggestions:** {total_suggestions}\n"
         f"**Total Votes Cast:** {total_votes}"
@@ -82,7 +82,7 @@ def format_suggestion_status(stats: Dict[str, Any], guild: discord.Guild) -> str
 
     if top_contributors:
         contrib_lines = [
-            f"**{c['display_name']}:** {c['count']}"
+            f"**{discord.utils.escape_markdown(str(c['display_name']))}:** {c['count']}"
             for c in top_contributors[:5]
         ]
         sections.append("**Top Contributors**\n" + "\n".join(contrib_lines))

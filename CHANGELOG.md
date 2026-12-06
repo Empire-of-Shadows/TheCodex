@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased] - 2026-12-05 (dashboard changes apply right away)
+
+### Changed
+- **Dashboard changes apply right away.** Server settings saved on the dashboard now reach
+  the bot the moment they are saved, instead of up to half a minute later, and a feature you
+  just finished setting up there opens in `/admin panel` straight away instead of up to two
+  minutes later. Members' privacy choices apply at once too. This works once the bot's
+  database runs as a replica set; until then changes still arrive on the old timings.
+
+### Fixed
+- **The Status link in the dashboard's apps menu works.** It used to be called Health and
+  pointed at an address that does not exist; it is now Status and opens eosofficial.club/status.
+- **Names with symbols show correctly in admin messages.** A server owner, server, role,
+  channel, category or member name with characters like `*` or `_` no longer turns the rest of
+  an admin panel message, setup notice or the suggestion status page bold or italic.
+
 ## [Unreleased] - 2026-12-04 (admin panel choices on the same page)
 
 ### Added
@@ -9,6 +25,14 @@
   dashboard could switch it off. It can only be switched on once a WYR Channel is picked.
   Picking the first channel still switches WYR on, but changing the channel later no longer
   switches it back on if you turned it off, and clearing the channel switches it off.
+- **Switch embed creation on and off from `/admin panel`.** Embed Settings now has an
+  Enable/Disable button. Switching it off stops `/embed create` for everyone, admins included,
+  and members who try it are told embed creation is switched off and where an admin turns it
+  back on. The switch covers `/embed create` only: `/embed edit`, `/embed colors`,
+  `/embed features` and the Clone Embed right-click command keep working, and every embed
+  setting is kept. Before, embed creation could only be switched on. Giving a tier its first
+  role still switches embeds on (including after every tier was cleared), but editing tiers
+  while another tier still has roles no longer switches them back on if you turned them off.
 
 ### Changed
 - **Setting choices open on the same page in `/admin panel`.** When an admin picks a setting
@@ -29,10 +53,71 @@
 - **The admin panel responds to a click straight away.** Moving between pages, going back, or
   switching a feature on or off in `/admin panel` is now answered the moment you click, and the
   page updates right after. Opening a section from the top of the panel no longer waits for
-  the bot to tidy up the panel's other messages first. This stops the occasional "This
+  the bot to tidy up the panel's other messages first. This removes the main cause of the occasional "This
   interaction failed" message when the bot was slow to finish.
 - **WYR View Status says whether WYR is on.** The status screen now starts with Enabled or
   Disabled. Before, it listed every setting but not whether the daily question was running.
+- **Skip First Post holds past midnight UTC.** On a server whose time zone is behind UTC,
+  such as one in the Americas, a skipped first Would You Rather post could still go out that
+  same evening, as soon as midnight passed in UTC. Passing midnight UTC no longer sends it.
+- **A vote that could not be saved is no longer confirmed.** If a vote on a Would You Rather
+  question could not be saved, for example because the question was deleted from the
+  question bank while its post was still up, the button used to answer "Vote Recorded!"
+  anyway. Now a vote on a deleted question is told the question is no longer open for votes,
+  and a vote that failed to save asks you to try again.
+- **Whitelisted members get their whitelist role back when they rejoin.** A whitelisted
+  member with a new account who left and came back soon after, or who was taken off the
+  whitelist while away and then put back on, was let in without the whitelist role.
+  They now get it every time they join.
+- **Skip First Post also holds through a bot restart.** If the bot restarted later on the day
+  an admin skipped the first Would You Rather post, the skipped post could still go out. A day
+  with no question to post is also no longer tried again after a restart. Both now hold until
+  the next day in the server's own time zone, wherever in the world it is. The skip also holds
+  if the bot briefly cannot save it, and it never skips more than the one day.
+- **Fast clicks on a Would You Rather vote count once.** Clicking a vote button twice very
+  quickly could count the same vote twice on the question, and votes on several questions
+  at the same moment could go missing from the leaderboard. Every vote now counts exactly
+  once. If a vote is saved but its count could not be updated, you are asked to try again,
+  and clicking again puts the count right; if nobody clicks again, the bot puts it right
+  itself within a day. A count is never left below zero, even when you change your vote
+  while an earlier click of yours is still being counted.
+- **Fast clicks on a suggestion vote no longer show an error.** Clicking a suggestion's vote
+  button twice very quickly could answer "Failed to process vote" even though the vote was
+  counted. Each click now gets a proper answer.
+- **The limit on messages to new accounts is per server and survives a restart.** When an
+  account too new to join is removed, the bot sends it at most 2 messages an hour, then none
+  for 24 hours. That limit was forgotten whenever the bot restarted, and a limit reached in
+  one server also stopped the explanation message from every other server. It now counts
+  separately in each server and is kept through restarts. A message that could not be
+  delivered, for example because the account has DMs closed, no longer counts. Removing the
+  account never waits on this limit: if it cannot be checked straight away, the message is
+  skipped and the account is removed at once.
+- **`/embed edit` keeps working after a bot restart.** The member who made an embed can edit
+  it for an hour afterwards. A bot restart inside that hour used to tell them their session
+  had expired. The hour now holds through restarts.
+- **A server's data is cleaned up 24 hours after the bot leaves, even across a restart.** When
+  the bot is removed from a server, that server's data is deleted a day later. A bot restart in
+  between used to forget the cleanup, so the data was kept forever. The cleanup is now
+  remembered and runs after a restart, promptly if it is overdue. Adding the bot back before
+  the cleanup starts still keeps everything, and the bot checks with Discord right before it
+  starts deleting. Nothing is ever deleted from a server the bot is in. The one exception is
+  a cleanup that is already deleting when the bot is added back: it is allowed to finish,
+  which takes a few seconds, and the server is set up again straight after. If that cleanup
+  stopped part way, nothing more is deleted and the server keeps whatever was not yet
+  removed. Each removal also gets the full 24 hours, even if an earlier removal's cleanup was
+  left on file. The cleanup also covers the new records
+  described above (the daily question's day, the new-account message limits and embed edit
+  rights), so nothing from a departed server is kept past the 24 hours.
+- **Downloading or deleting your data on the dashboard covers the new records too.** The
+  Privacy page download now includes how many new-account messages the bot sent you and the
+  embeds you can still edit, and deleting your data removes both straight away instead of
+  waiting for them to expire. The privacy policy lists both.
+- **A missed Prime Gaming drops post goes out later the same day.** If the bot was offline or
+  busy at the exact minute of the daily drops post, that day was skipped. The post now goes
+  out as soon as the bot is back, once, and never repeats drops already posted that day.
+- **The drops counter keeps up when many servers post at once.** Counting drop posts no longer
+  makes every server wait its turn, and the shared totals stay correct when several servers
+  post at the same moment.
 
 ## [Unreleased] - 2026-12-04 (wiki links)
 

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Any, cast
 import uuid
 import os
-from dotenv import load_dotenv
+from pymongo.errors import DuplicateKeyError
 
 from storage.log import get_logger, log_context, PerformanceLogger
 from storage.settings.config_manager import get_config
@@ -19,10 +19,11 @@ from Features.interaction_errors import (
 )
 from commands.help.help_content import SUPPORT_LINE
 from Features.channel_scope import in_guild
+from utils.env import load_project_env
 
 logger = get_logger("Suggestion")
 
-load_dotenv()
+load_project_env()
 
 # Categories offered in both the slash-command choices and the interactive builder.
 SUGGESTION_CATEGORIES = [
@@ -878,7 +879,24 @@ class SuggestionDatabaseManager:
                 raise
 
     async def add_vote(self, suggestion_id: str, user_id: int, vote_type: str) -> Dict[str, Any]:
-        """Add or update a vote for a suggestion"""
+        """Add, change or take back a member's vote on a suggestion (a toggle).
+
+        Each case is ONE conditional write whose filter states what it expects
+        to find, so the stored vote decides and a second fast click can never
+        act on a stale read:
+
+          1. the member's vote of this same type exists -> delete it (removed);
+          2. a vote of another type exists -> switch it (changed);
+          3. no vote -> insert one (added). The unique (suggestion_id, user_id)
+             index makes a racing insert fail with DuplicateKeyError, and the
+             loser decides again against the vote that won.
+
+        It used to read the vote and then act, so two fast first clicks both
+        saw "no vote", both inserted, and the second hit the unique index and
+        told the member their vote had failed when it had been saved. Tallies
+        are counted from these documents (``get_vote_counts``), so with one
+        document per member there is nothing to double-count.
+        """
         await self._ensure_initialized()
 
         with PerformanceLogger(logger, "add_vote"):
@@ -886,42 +904,37 @@ class SuggestionDatabaseManager:
 
             try:
                 uid = str(user_id)
-                # Check if user already voted
-                existing_vote = await self.db_manager.suggestions_votes.find_one({
-                    "suggestion_id": suggestion_id,
-                    "user_id": uid
-                })
+                votes = self.db_manager.suggestions_votes
+                key = {"suggestion_id": suggestion_id, "user_id": uid}
 
-                vote_doc = {
-                    "suggestion_id": suggestion_id,
-                    "user_id": uid,
-                    "vote_type": vote_type
-                }
-
-                if existing_vote:
-                    if existing_vote["vote_type"] == vote_type:
-                        # Remove vote if same type
-                        await self.db_manager.suggestions_votes.delete_one({
-                            "suggestion_id": suggestion_id,
-                            "user_id": uid
-                        })
+                for _ in range(3):
+                    # 1. Same type on file: this click takes it back.
+                    if await votes.delete_one({**key, "vote_type": vote_type}):
                         logger.info(f"Removed {vote_type} vote from user {user_id} for suggestion {suggestion_id}")
                         return {"success": True, "message": f"Removed your {vote_type} vote"}
-                    else:
-                        # Update vote type
-                        await self.db_manager.suggestions_votes.update_one(
-                            {"suggestion_id": suggestion_id, "user_id": uid},
-                            {"$set": {"vote_type": vote_type}}
-                        )
+
+                    # 2. Another type on file: switch it.
+                    if await votes.update_one(
+                        {**key, "vote_type": {"$ne": vote_type}},
+                        {"$set": {"vote_type": vote_type}},
+                    ):
                         logger.info(
-                            f"Changed vote from {existing_vote['vote_type']} to {vote_type} for user {user_id} on suggestion {suggestion_id}")
+                            f"Changed vote to {vote_type} for user {user_id} on suggestion {suggestion_id}")
                         return {"success": True, "message": f"Changed vote to {vote_type}"}
-                else:
-                    # Add new vote
-                    await self.db_manager.suggestions_votes.create_one(vote_doc)
+
+                    # 3. No vote on file: add one.
+                    try:
+                        await votes.create_one({**key, "vote_type": vote_type})
+                    except DuplicateKeyError:
+                        # Another click by this member inserted first; decide
+                        # again against the vote that is now on file.
+                        continue
                     await self._update_user_stats(user_id, "votes_cast")
                     logger.info(f"Added new {vote_type} vote from user {user_id} for suggestion {suggestion_id}")
                     return {"success": True, "message": f"Added {vote_type} vote"}
+
+                logger.warning(f"Vote by user {user_id} on suggestion {suggestion_id} kept changing under it")
+                return {"success": False, "message": "Failed to process vote"}
 
             except Exception as e:
                 logger.error(f"Error adding vote: {e}", exc_info=True)

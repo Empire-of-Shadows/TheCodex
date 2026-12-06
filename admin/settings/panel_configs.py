@@ -16,7 +16,6 @@ and the engine's `mod_allowed` node flag was removed fleet-wide on 2026-08-06.
 
 import json
 import os
-from functools import partial
 
 import discord
 
@@ -273,7 +272,8 @@ async def _auto_enable_feature_if_ready(
 ) -> None:
     """Generic post-save hook that auto-enables a feature when its minimum config is met.
 
-    Bind feature_key via functools.partial before assigning to PanelNode.post_save_hook.
+    Called by each feature's own post-save hook (``_wyr_channel_saved``,
+    ``_embed_tier_saved``), which passes feature_key and decides when it applies.
     """
     cfg = _FEATURE_AUTO_ENABLE[feature_key]
 
@@ -390,6 +390,33 @@ async def _clear_tier_limit(guild_id: int, tier_name: str) -> bool:
 # lower one.
 _TIER_ROLES_NOTE = "Tiers do not include each other, so add a role to every tier it should unlock."
 
+# Guilds whose last tier save took Role Tier Mapping from no tier holding a role to
+# at least one. The tier post-save hook reads and forgets it, so a tier save switches
+# embed creation on only when it does that: on first-time setup, and also when every
+# tier was cleared and one is mapped again. An admin who switched embeds off and
+# then edits a tier while another tier still holds a role keeps them off. Rewritten
+# by every tier save, so an entry can never outlive the save that made it.
+_embed_first_tier_saves: set[int] = set()
+
+
+async def _set_tier_roles(guild_id: int, ids: list, tier_name: str) -> bool:
+    was_unset = not await EmbedConfigActions.has_any_tier_configured(guild_id)
+    _embed_first_tier_saves.discard(guild_id)
+    ok = await EmbedConfigActions.set_roles_for_tier(guild_id, tier_name, ids)
+    if ok and was_unset:
+        _embed_first_tier_saves.add(guild_id)
+    return ok
+
+
+async def _embed_tier_saved(interaction, guild_id: int, selected_values: list) -> None:
+    """Tier post-save hook: switch embed creation on only when this save took the
+    guild from no tier holding a role to at least one. Any other tier edit leaves
+    the switch as the admin left it."""
+    if guild_id not in _embed_first_tier_saves:
+        return
+    _embed_first_tier_saves.discard(guild_id)
+    await _auto_enable_feature_if_ready(interaction, guild_id, selected_values, feature_key="embed")
+
 # The five tier leaves below deliberately carry NO ``requires_role_manage``, and
 # that is a decision rather than an unfinished seam. The bot never hands a tier
 # role out - it only compares a member's roles against the stored lists to decide
@@ -421,9 +448,9 @@ ROLE_TIER_CONFIG = PanelNode(
             kind="role_select",
             description=_TIER_ROLES_NOTE,
             get_values=lambda guild_id, _t=t: EmbedConfigActions.get_roles_for_tier(guild_id, _t),
-            set_values=lambda guild_id, ids, _t=t: EmbedConfigActions.set_roles_for_tier(guild_id, _t, ids),
+            set_values=lambda guild_id, ids, _t=t: _set_tier_roles(guild_id, ids, _t),
             clear_values=lambda guild_id, _t=t: EmbedConfigActions.clear_tier(guild_id, _t),
-            post_save_hook=partial(_auto_enable_feature_if_ready, feature_key="embed"),
+            post_save_hook=_embed_tier_saved,
             min_values=1,
             max_values=25,
         )
@@ -1378,8 +1405,18 @@ _EMBED_SETTINGS_GROUP = PanelNode(
     key="embed_settings",
     label="Embed Settings",
     kind="menu",
-    description="Configure embed colors, tiers, limits, and features.",
+    description="Configure embed colors, tiers, limits, and features. The switch covers `/embed create` only.",
     category_group="feature",
+    # Enable/Disable: the one runtime reader is ``/embed create``
+    # (``Features/ce_utilities/create_embed.py``), which refuses everyone, admins
+    # included, while it is off. ``/embed edit``, ``/embed colors``,
+    # ``/embed features`` and the Clone Embed right-click command
+    # (``clone_embed.py``) do not read it and keep working, and no setting is
+    # deleted. No guard: with
+    # no tier mapped yet, switching it on still lets Manage Server and Panel Access
+    # holders use ``/embed create``, so there is nothing it must wait for.
+    toggle_get=EmbedConfigActions.get_enabled,
+    toggle_set=EmbedConfigActions.set_enabled,
     children={
         "role_tiers": ROLE_TIER_CONFIG,
         "description_limits": DESCRIPTION_LIMITS_CONFIG,

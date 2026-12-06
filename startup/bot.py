@@ -1,10 +1,10 @@
 import os
 import discord
 from discord.ext import commands
-from dotenv import load_dotenv
+from utils.env import load_project_env
 
 
-load_dotenv()
+load_project_env()
 TOKEN = os.getenv("DISCORD_TOKEN")
 
 # Lean explicit intents (fleet standard - see TheHost / ImperialReminder / relay).

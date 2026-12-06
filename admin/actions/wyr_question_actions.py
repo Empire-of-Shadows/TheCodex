@@ -12,6 +12,7 @@ code path with one set of rules.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from storage.log import get_logger
@@ -74,16 +75,40 @@ async def _write(guild_id: int, key: str, value) -> bool:
 async def release_vote_tallies(questions, guild_id: str, votes) -> int:
     """Take removed votes back out of each question's per-guild tally.
 
-    ``questions`` is the Daily.WYR collection manager; ``votes`` the vote rows that
-    were just deleted. The decrement only applies while the tally is above zero, so
-    a tally that was already short can never go negative. Best effort per vote.
-    Returns how many tallies were reduced.
+    ``questions`` is the Daily.WYR collection manager; ``votes`` the vote rows as
+    they were when deleted (see ``remove_votes``). The decrement only applies while
+    the tally is above zero, so a tally that was already short can never go
+    negative. Best effort per vote. Returns how many tallies were reduced.
+
+    What the tally holds for a vote is its ``counted_option`` (see the count notes
+    in Features/daily/WYR.py; "" when nothing landed, missing on a vote from
+    before the marker, which was counted under its option). A vote deleted with a
+    move still in flight (``count_move``) is settled here, atomically on the
+    question: writing the move's id as void succeeds only if the move has NOT
+    landed, and then it never can, so the tally still holds the counted option.
+    If the id is already there the move landed, and the tally holds its target.
+    Either way only this vote's own count is taken back.
     """
     reduced = 0
     for vote in votes or []:
         question_id = vote.get("question_id")
-        option = vote.get("option")
-        if question_id is None or not option:
+        if question_id is None:
+            continue
+        try:
+            option = vote["counted_option"] if "counted_option" in vote else vote.get("option")
+            move = vote.get("count_move")
+            if move and move.get("id"):
+                mark = f"vote_moves.{move['id']}"
+                voided = await questions.update_one(
+                    {"_id": question_id, mark: {"$exists": False}},
+                    {"$set": {mark: {"void_at": datetime.now(timezone.utc)}}},
+                )
+                if not voided:
+                    option = move.get("to")
+        except Exception as e:
+            logger.error(f"Could not settle a vote's count move on question {question_id}: {e}", exc_info=True)
+            continue
+        if not option:
             continue
         path = f"guilds.{guild_id}.vote_counts.{option}"
         try:
@@ -97,6 +122,25 @@ async def release_vote_tallies(questions, guild_id: str, votes) -> int:
                 f"in guild {guild_id}: {e}", exc_info=True,
             )
     return reduced
+
+
+async def remove_votes(votes_manager, scope: dict) -> list:
+    """Delete every vote matching ``scope``, each captured as it is deleted.
+
+    Each vote is removed with one find-and-delete, so the copy returned is its
+    state at the moment it went: a click that changed or counted it a moment
+    earlier is in that copy, and no click can change it after. Reading all the
+    votes first and deleting them afterwards left a gap where a click could move
+    a count the release then took back from the wrong option. Runs until nothing
+    matches, so a vote cast during the removal goes too. Returns the removed
+    votes, for ``release_vote_tallies``.
+    """
+    removed: list = []
+    while True:
+        gone = await votes_manager.collection.find_one_and_delete(dict(scope))
+        if gone is None:
+            return removed
+        removed.append(gone)
 
 
 class WYRQuestionActions:
@@ -273,13 +317,12 @@ class WYRQuestionActions:
             )
 
         try:
-            # Read the votes first: the per-question tallies that /wyr results and
+            # Capture each vote as it is removed: the per-question tallies that /wyr results and
             # Show Results read are a separate counter, and deleting the vote rows
             # alone left the reset votes counted - and counted a second time when
             # the member voted on the same question again.
-            cast = await db_manager.daily_wyr_votes.find_many(dict(scope))
-            votes = await db_manager.daily_wyr_votes.delete_many(dict(scope))
-            removed = removed or bool(votes)
+            cast = await remove_votes(db_manager.daily_wyr_votes, scope)
+            removed = removed or bool(cast)
             await release_vote_tallies(db_manager.daily_wyr, gid, cast)
         except Exception as e:
             logger.error(

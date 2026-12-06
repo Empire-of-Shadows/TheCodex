@@ -322,6 +322,11 @@ export default function PrivacyPage() {
               <li>Your notification preferences</li>
               <li>Your member profile snapshots</li>
               <li>Your boost history</li>
+              <li>
+                How many times the bot messaged you about joining with an account that is
+                too new, if a server removed you for that
+              </li>
+              <li>Embeds you made that you can still edit, for an hour after making them</li>
               <li>Your whitelist entry, if staff added one</li>
               <li>Admin audit entries, if you have taken admin actions</li>
             </ul>
@@ -344,8 +349,9 @@ export default function PrivacyPage() {
             <p className="ov-body">
               Permanently removes your Would You Rather votes and question submissions,
               your suggestions and suggestion votes, your notification preferences, your
-              member profile snapshots and your boost history in {scopeLabel}. This cannot
-              be undone.
+              member profile snapshots, your boost history, the count of new-account
+              messages the bot sent you and your right to edit embeds you just made in{" "}
+              {scopeLabel}. This cannot be undone.
             </p>
 
             <Rule />
@@ -510,7 +516,9 @@ function DeleteConfirm({
         <p id="privacy-delete-message" className="confirm-message">
           This removes your Would You Rather votes and question submissions, your
           suggestions and suggestion votes, your notification preferences, your member
-          profile snapshots and your boost history in {scopeLabel}. Your whitelist entry,
+          profile snapshots, your boost history, the count of new-account messages the
+          bot sent you and your right to edit embeds you just made in {scopeLabel}. Your
+          whitelist entry,
           admin audit entries, anonymous suggestions and your data collection choices
           stay. This cannot be undone.
         </p>

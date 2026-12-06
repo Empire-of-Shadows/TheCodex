@@ -1,5 +1,4 @@
 # python
-import asyncio
 from datetime import datetime, timezone
 from typing import Dict, Optional, List
 
@@ -9,9 +8,11 @@ from discord.ext import commands
 from storage.log import get_logger, PerformanceLogger, log_context
 from storage.settings.config_manager import get_config
 from storage.settings.collections import db_manager
-from dotenv import load_dotenv
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
+from utils.env import load_project_env
 
-load_dotenv()
+load_project_env()
 
 logger = get_logger("UpdatesDrops.DropsStatsCog")
 
@@ -28,8 +29,12 @@ class DropsStatsCog(commands.Cog):
 	def __init__(self, bot: commands.Bot):
 		self.bot = bot
 
-		# Simple lock to serialize writes if desired (Mongo ops are atomic, but this can reduce interleaving)
-		self._op_lock = asyncio.Lock()
+		# No lock. Every write in _process_event_async is a single atomic Mongo
+		# operation that decides from its own result (the new-month check reads
+		# the upsert's pre-image; the average is written only while the totals it
+		# was computed from are still current), so events from any number of
+		# guilds, and the global totals they all share, stay correct without
+		# queueing every post in every server behind one another.
 
 		logger.info("DropsStatsCog created using DatabaseManager (multi-guild)")
 
@@ -162,20 +167,15 @@ class DropsStatsCog(commands.Cog):
 				len(getattr(message, "content", "") or "")
 			)
 
-			# Perform DB updates
-			logger.debug("Attempting to acquire operation lock for message %s...", message.id)
-			async with self._op_lock:
-				logger.debug("Operation lock acquired for message %s", message.id)
-				try:
-					await self._process_event_dual(coll_name, event_dt, message.guild.id)
-					logger.debug("Message %s processed successfully for '%s'", message.id, coll_name)
-				except Exception as e:
-					logger.error(
-						"Failed processing message %s in channel %s: %s",
-						message.id, message.channel.id, e, exc_info=True
-					)
-				finally:
-					logger.debug("Releasing operation lock for message %s", message.id)
+			# Perform DB updates (each one atomic; see __init__ for why no lock)
+			try:
+				await self._process_event_dual(coll_name, event_dt, message.guild.id)
+				logger.debug("Message %s processed successfully for '%s'", message.id, coll_name)
+			except Exception as e:
+				logger.error(
+					"Failed processing message %s in channel %s: %s",
+					message.id, message.channel.id, e, exc_info=True
+				)
 
 	@commands.Cog.listener("on_message_edit")
 	async def handle_message_edit(self, before: discord.Message, after: discord.Message):
@@ -219,19 +219,14 @@ class DropsStatsCog(commands.Cog):
 				len(before.embeds or []), len(after.embeds or [])
 			)
 
-			logger.debug("Attempting to acquire operation lock for edit %s...", after.id)
-			async with self._op_lock:
-				logger.debug("Operation lock acquired for edit %s", after.id)
-				try:
-					await self._process_event_dual(coll_name, event_dt, after.guild.id)
-					logger.debug("Edit for message %s processed successfully for '%s'", after.id, coll_name)
-				except Exception as e:
-					logger.error(
-						"Failed processing edit for message %s in channel %s: %s",
-						after.id, after.channel.id, e, exc_info=True
-					)
-				finally:
-					logger.debug("Releasing operation lock for edit %s", after.id)
+			try:
+				await self._process_event_dual(coll_name, event_dt, after.guild.id)
+				logger.debug("Edit for message %s processed successfully for '%s'", after.id, coll_name)
+			except Exception as e:
+				logger.error(
+					"Failed processing edit for message %s in channel %s: %s",
+					after.id, after.channel.id, e, exc_info=True
+				)
 
 	# ---------------------------
 	# Async DB logic using DatabaseManager
@@ -286,20 +281,31 @@ class DropsStatsCog(commands.Cog):
 			logger.debug("Monthly doc _id=%s", monthly_id)
 
 			with PerformanceLogger(logger, f"monthly_increment::{coll_name}::{year}-{month:02d}::{scope_label}"):
-				# Check if document exists before update to determine if it's a new month
-				existing_monthly = await monthly_manager.find_one({"_id": monthly_id})
-				new_month_started = existing_monthly is None
-
-				# Upsert monthly document
-				await monthly_manager.update_one(
-					{"_id": monthly_id},
-					{
-						"$inc": {"count": 1},
-						"$setOnInsert": {"first_event_at": now},
-						"$set": {"updated_at": now},
-					},
-					upsert=True
-				)
+				# Count and learn whether this write CREATED the month, in one
+				# atomic upsert: the pre-image is None exactly once per month,
+				# for whichever event got there first. A separate find before
+				# the upsert let two events both see "no month yet" unless
+				# every write in the bot queued behind one lock.
+				before_monthly = None
+				for attempt in (1, 2):
+					try:
+						before_monthly = await monthly_manager.collection.find_one_and_update(
+							{"_id": monthly_id},
+							{
+								"$inc": {"count": 1},
+								"$setOnInsert": {"first_event_at": now},
+								"$set": {"updated_at": now},
+							},
+							upsert=True,
+							return_document=ReturnDocument.BEFORE,
+						)
+						break
+					except DuplicateKeyError:
+						# Two first events of the month raced to create it; the
+						# loser retries once and lands as an increment.
+						if attempt == 2:
+							raise
+				new_month_started = before_monthly is None
 
 			logger.debug(
 				"Monthly stats update completed for %s (new_month=%s)",
@@ -332,24 +338,27 @@ class DropsStatsCog(commands.Cog):
 			logger.debug("Totals increment payload: %s", totals_inc)
 
 			with PerformanceLogger(logger, f"totals_update::{coll_name}::{scope_label}"):
-				await totals_manager.update_one(
-					{"_id": totals_id},
-					{
-						"$inc": totals_inc,
-						"$set": {"updated_at": now},
-					},
-					upsert=True
-				)
+				# The increment hands back the totals it produced, so the
+				# average is computed from exactly those numbers.
+				totals_doc = None
+				for attempt in (1, 2):
+					try:
+						totals_doc = await totals_manager.collection.find_one_and_update(
+							{"_id": totals_id},
+							{
+								"$inc": totals_inc,
+								"$set": {"updated_at": now},
+							},
+							upsert=True,
+							return_document=ReturnDocument.AFTER,
+							projection={"total_count": 1, "months_with_data": 1},
+						)
+						break
+					except DuplicateKeyError:
+						if attempt == 2:
+							raise
 
-			logger.debug("Totals update completed for '%s' (%s)", coll_name, scope_label)
-
-			# Fetch totals document to compute average
-			logger.debug("Fetching totals document for '%s' (%s) to compute average...", coll_name, scope_label)
-			totals_doc = await totals_manager.find_one(
-				{"_id": totals_id},
-				projection={"total_count": 1, "months_with_data": 1}
-			)
-			logger.debug("Totals doc fetched: %s", totals_doc)
+			logger.debug("Totals update completed for '%s' (%s): %s", coll_name, scope_label, totals_doc)
 
 			if totals_doc:
 				total = int(totals_doc.get("total_count", 0))
@@ -357,8 +366,20 @@ class DropsStatsCog(commands.Cog):
 				avg = round((total / months), 2) if months > 0 else 0.0
 				logger.debug("Computed average_per_month=%.2f from total=%d and months=%d", avg, total, months)
 
+				# Written only while the totals are still the ones it was
+				# computed from. If another event counted in between, this
+				# write matches nothing and that event's own write (computed
+				# from the newer totals) sets the average instead, so the
+				# stored average always belongs to the stored totals.
+				# A totals document from before months were counted has no
+				# months_with_data at all; match it as missing (None matches a
+				# missing field), not as 0, or its average would never be written.
 				await totals_manager.update_one(
-					{"_id": totals_id},
+					{
+						"_id": totals_id,
+						"total_count": total,
+						"months_with_data": months if "months_with_data" in totals_doc else None,
+					},
 					{"$set": {"average_per_month": avg, "updated_at": now}}
 				)
 

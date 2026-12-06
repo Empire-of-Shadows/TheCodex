@@ -6,6 +6,9 @@ import discord
 from discord import app_commands, Interaction
 from discord.ext import commands, tasks
 
+import functools
+
+from Features.ce_utilities.embed_edit_rights import EDIT_WINDOW_SECONDS, edit_rights
 from Features.ce_utilities.helpers.embed_config_loader import EmbedConfigLoader
 from Features.ce_utilities.helpers.embed import EditEmbedModal
 from Features.ce_utilities.helpers.embed_config_loader import EMBED_FEATURES
@@ -29,12 +32,17 @@ logger = get_logger("CreateEmbed")
 # Global embed config loader - initialized on cog load (no db_manager needed)
 embed_config: Optional[EmbedConfigLoader] = None
 
-# Authorization cache (message_id -> {"user_id": int, "expires": float})
-authorization_cache: Dict[int, Dict[str, int | float]] = {}
+# Who may edit an embed they just created, for CACHE_DURATION seconds. Stored in
+# Mongo (Settings.EmbedEditRights) so a restart does not take the right away
+# early; it used to be a process dict that every restart emptied.
+CACHE_DURATION = EDIT_WINDOW_SECONDS
 
-# Hardcoded cache constants
-MAX_CACHE_ENTRIES = 2000
-CACHE_DURATION = 3600
+#: What /embed create answers when an admin switched embeds off (an expected
+#: refusal, so no support line).
+EMBEDS_SWITCHED_OFF_NOTICE = (
+    "Embed creation is switched off on this server. An admin can switch it back on "
+    "in /admin panel -> Embed Settings."
+)
 
 
 async def is_admin_check(interaction: Interaction) -> bool:
@@ -280,33 +288,36 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
 
     @tasks.loop(minutes=10)
     async def cleanup_cache(self):
-        """Periodically remove expired entries from the authorization cache."""
-        now = time.time()
-        expired_keys = [key for key, data in authorization_cache.items() if data["expires"] <= now]
+        """Periodically remove expired embed edit rights.
 
-        for key in expired_keys:
-            del authorization_cache[key]
-
-        if expired_keys:
-            logger.info(f"Cleaned up {len(expired_keys)} expired entries in the authorization cache")
+        The collection's TTL index clears them as well, but TTL runs late; this
+        keeps the stored set close to what is actually live. Every read checks
+        the expiry itself, so neither is needed for correctness.
+        """
+        try:
+            removed = await edit_rights.purge_expired()
+        except Exception as e:
+            logger.error(f"Could not clean up expired embed edit rights: {e}")
+            return
+        if removed:
+            logger.info(f"Cleaned up {removed} expired embed edit rights")
 
     @cleanup_cache.before_loop
     async def _before_cleanup_cache(self):
         await self.bot.wait_until_ready()
 
-    async def update_cache(self, user_id: int, message_id: int):
+    async def update_cache(self, user_id: int, message_id: int, guild_id: Optional[int] = None):
         """
-        Add message ownership to the cache and enforce a soft cap to avoid unbounded growth.
-        """
-        if len(authorization_cache) >= MAX_CACHE_ENTRIES:
-            oldest = sorted(authorization_cache.items(), key=lambda kv: kv[1]["expires"])[:50]
-            for mid, _ in oldest:
-                authorization_cache.pop(mid, None)
+        Record that ``user_id`` may edit the embed they just posted, for one hour.
 
-        authorization_cache[message_id] = {
-            "user_id": user_id,
-            "expires": time.time() + CACHE_DURATION,
-        }
+        Stored, not cached in memory, so the right outlives a restart. A failed
+        write is logged and not raised: the embed is already posted, and the
+        worst case is that its maker has to ask an admin to edit it.
+        """
+        try:
+            await edit_rights.grant(message_id, user_id, guild_id)
+        except Exception as e:
+            logger.error(f"Could not store edit rights for embed {message_id}: {e}", exc_info=True)
 
     # /embed create
     @app_commands.command(
@@ -327,6 +338,14 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
             try:
                 _embed_config = await get_config(guild_id)
                 if not _embed_config.embed.get("enabled", False):
+                    # Tiers mapped but off means an admin used the Embed Settings
+                    # switch: that is a choice, not missing setup, so the setup
+                    # notice (which points at Role Tier Mapping) would be untrue.
+                    if _embed_config.embed.get("role_tier"):
+                        await interaction.response.send_message(
+                            EMBEDS_SWITCHED_OFF_NOTICE, ephemeral=True
+                        )
+                        return
                     await send_setup_notice(
                         interaction,
                         what="embed creation",
@@ -438,20 +457,31 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
                 pass
             else:
                 now = time.time()
-                if parsed_message_id not in authorization_cache:
+                try:
+                    data = await edit_rights.get(parsed_message_id)
+                except Exception as e:
+                    logger.error(f"Could not read edit rights for embed {parsed_message_id}: {e}", exc_info=True)
+                    await interaction.response.send_message(
+                        f"❌ Could not check whether you can edit this embed. Please try again.\n\n{SUPPORT_LINE}",
+                        ephemeral=True,
+                    )
+                    return
+                if data is None:
                     await interaction.response.send_message(
                         "❌ You cannot edit this embed because the session has expired. Please recreate it using `/embed create`.",
                         ephemeral=True,
                     )
                     return
 
-                data = authorization_cache[parsed_message_id]
-                if data["user_id"] != interaction.user.id:
+                if str(data.get("user_id")) != str(interaction.user.id):
                     await interaction.response.send_message("❌ You are not authorized to edit this embed.",
                                                             ephemeral=True)
                     return
-                if data["expires"] <= now:
-                    del authorization_cache[parsed_message_id]
+                if int(data.get("expires_at") or 0) <= now:
+                    try:
+                        await edit_rights.revoke(parsed_message_id)
+                    except Exception as e:
+                        logger.warning(f"Could not remove expired edit rights for embed {parsed_message_id}: {e}")
                     await interaction.response.send_message("❌ Your authorization session has expired.", ephemeral=True)
                     return
 
@@ -520,7 +550,8 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
                 default_color=default_color,
                 color_sets=color_sets,
                 free_color_access=free_color_access,
-                cache_update_callback=self.update_cache,
+                # Bound to this server so the stored edit right is guild-scoped.
+                cache_update_callback=functools.partial(self.update_cache, guild_id=guild_id),
             )
             await interaction.response.send_modal(modal)
         except Exception as e:

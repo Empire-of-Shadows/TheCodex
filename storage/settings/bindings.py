@@ -50,9 +50,22 @@ def build_cache() -> CacheBackend:
 
 
 # ── Change-stream coherency (ENGINE CONTRACT: WATCHED_COLLECTIONS) ──────────────
-# Empty = TTL-only coherency (no replica set required); matches the pre-migration behavior
-# where db_manager was created with no watched list.
-WATCHED_COLLECTIONS: List[str] = []
+# Registry keys of the collections the dashboard (its own process) writes and the bot
+# serves from a cache, so a dashboard save reaches the running bot at once:
+#   settings_guild_config  the server settings. GuildConfigManager reads them through the
+#                          engine GuildConfigStore (30 s TTL), so the engine cache drop is
+#                          all it takes there. The setup gates (admin/settings/
+#                          setup_gatekeeper.py, 120 s) cache answers derived from it; their
+#                          change listener drops that server's gates.
+#   settings_user_privacy  members' opt-outs, cached 60 s by bot.privacy_prefs (a
+#                          UserPreferenceCache the engine cannot see); startup/sync.py
+#                          registers the listener that empties it.
+# Not watched: guide_content (the guide checks the stored updated_at on every read already),
+# board_content (read uncached), and everything the bot writes constantly itself (WYR votes,
+# suggestions, snapshots). Change streams need a replica set. Without one (or without the
+# changeStream privilege) the engine logs one warning, keeps retrying in the background,
+# and these caches refresh on their TTLs as before.
+WATCHED_COLLECTIONS: List[str] = ["settings_guild_config", "settings_user_privacy"]
 
 
 # ── Audit hook (ENGINE CONTRACT: audit_storage_event) - OPTIONAL ────────────────
