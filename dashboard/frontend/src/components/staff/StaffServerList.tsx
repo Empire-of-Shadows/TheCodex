@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from "react";
 import type { StaffServer, StaffServerList as StaffServerListData } from "../../api/types";
 import { formatCount, formatDate } from "../../_engine/format";
 import { SectionUnavailable, Tile } from "../../_engine/components/overview/Tile";
+import { featureGroupLabel } from "./featureLabels";
 import ServerIcon, { serverLabel } from "./ServerIcon";
 
 /*
@@ -56,6 +57,8 @@ interface StaffServerListProps {
   loading: boolean;
   failed: boolean;
   selectedId: string | null;
+  selectedFeature: string | null;
+  onSelectFeature: (feature: string | null) => void;
   onSelect: (server: StaffServer | null) => void;
 }
 
@@ -64,23 +67,31 @@ export default function StaffServerList({
   loading,
   failed,
   selectedId,
+  selectedFeature,
+  onSelectFeature,
   onSelect,
 }: StaffServerListProps) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("usage");
   const searchId = useId();
   const sortId = useId();
+  const featureId = useId();
+
+  const availableFeatures = data?.available_features ?? [];
 
   const rows = useMemo(() => {
     const servers = data?.servers ?? [];
     const q = query.trim().toLowerCase();
-    const filtered = q
+    let filtered = q
       ? servers.filter(
           (s) => (s.name ?? "").toLowerCase().includes(q) || s.guild_id.includes(q),
         )
       : servers;
+    if (selectedFeature) {
+      filtered = filtered.filter((s) => (s.features_30d?.[selectedFeature] ?? 0) > 0);
+    }
     return sortServers(filtered, sort);
-  }, [data, query, sort]);
+  }, [data, query, sort, selectedFeature]);
 
   const total = data?.servers.length ?? 0;
 
@@ -123,6 +134,26 @@ export default function StaffServerList({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
+            {availableFeatures.length > 0 && (
+              <span className="staff-tools__sort">
+                <label className="staff-tools__label" htmlFor={featureId}>
+                  Feature
+                </label>
+                <select
+                  id={featureId}
+                  className="staff-input staff-input--select"
+                  value={selectedFeature ?? ""}
+                  onChange={(e) => onSelectFeature(e.target.value || null)}
+                >
+                  <option value="">All features</option>
+                  {availableFeatures.map((key) => (
+                    <option key={key} value={key}>
+                      {featureGroupLabel(key)}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            )}
             <span className="staff-tools__sort">
               <label className="staff-tools__label" htmlFor={sortId}>
                 Sort
@@ -145,7 +176,9 @@ export default function StaffServerList({
 
           {rows.length === 0 ? (
             <p className="ov-muted" role="status">
-              No server matches "{query.trim()}".
+              {selectedFeature && !query.trim()
+                ? `No server used ${featureGroupLabel(selectedFeature)} in the last 30 days.`
+                : `No server matches "${query.trim()}".`}
             </p>
           ) : (
             <div className="staff-table-wrap">
@@ -156,6 +189,7 @@ export default function StaffServerList({
                 <thead>
                   <tr>
                     <th scope="col">Server</th>
+                    <th scope="col">Features, 30 days</th>
                     <th scope="col" className="num">Members</th>
                     <th scope="col" className="num">Uses, 30 days</th>
                   </tr>
@@ -164,6 +198,9 @@ export default function StaffServerList({
                   {rows.map((server) => {
                     const name = serverLabel(server.name, server.guild_id);
                     const selected = server.guild_id === selectedId;
+                    const activeFeats = Object.entries(server.features_30d ?? {})
+                      .filter(([, count]) => count > 0)
+                      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
                     return (
                       <tr key={server.guild_id} className={selected ? "is-selected" : undefined}>
                         <th scope="row">
@@ -182,6 +219,27 @@ export default function StaffServerList({
                             <span className="staff-server__name">{name}</span>
                           </button>
                         </th>
+                        <td data-label="Features, 30 days">
+                          {activeFeats.length === 0 ? (
+                            <span className="staff-unknown">none yet</span>
+                          ) : (
+                            <div className="staff-badges">
+                              {activeFeats.map(([key, count]) => (
+                                <span
+                                  key={key}
+                                  className={
+                                    key === selectedFeature
+                                      ? "staff-badge staff-badge--active"
+                                      : "staff-badge"
+                                  }
+                                  title={`${featureGroupLabel(key)}: ${formatCount(count)} uses`}
+                                >
+                                  {featureGroupLabel(key)}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </td>
                         <td className="num" data-label="Members">
                           <Figure value={server.member_count} />
                         </td>

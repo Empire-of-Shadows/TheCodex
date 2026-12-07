@@ -696,6 +696,8 @@ class GuildEventHandler:
                 greeting_components, member, member_number, analytics=analytics
             )
             await channel.send(view=layout_view)
+            from Features.usage_tracking import record_feature
+            record_feature(self.bot, member.guild.id, "greeting", "sent")
 
             self.logger.info(f"\n{s}[GREETING] Successfully sent greeting message for {member}\n")
             return True

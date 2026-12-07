@@ -137,6 +137,8 @@ class HelpListener(commands.Cog):
 
 		async def _post(layout):
 			await post_guide(message.channel, layout, guild_id=guild_id, owner_id=user_id, path=path)
+			from Features.usage_tracking import record_feature
+			record_feature(self.bot, guild_id, "guide", "mention")
 
 		if not clean:
 			# Just a mention with no query - show how-to-use instructions and tips

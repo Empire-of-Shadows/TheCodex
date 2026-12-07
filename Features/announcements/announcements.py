@@ -97,6 +97,8 @@ class AnnouncementThreadCog(commands.Cog):
             )
 
             logger.info(f"Successfully created PUBLIC thread '{thread_name}' (ID: {thread.id}) for announcement")
+            from Features.usage_tracking import record_feature
+            record_feature(self.bot, message.guild.id, "announcements", "thread_created")
 
             # Send an initial message in the thread
             await self.send_initial_thread_message(thread, message, config.announcement["thread_welcome_message"])

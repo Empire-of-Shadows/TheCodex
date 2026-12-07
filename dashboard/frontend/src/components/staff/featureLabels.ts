@@ -83,6 +83,66 @@ const COMPONENT_LABELS: Record<string, string> = {
   "codex:help:close": "Help close button",
 };
 
+const FEATURE_GROUP_LABELS: Record<string, string> = {
+  guide: "Guide",
+  greeting: "Greetings",
+  board: "Info Board",
+  wyr: "Would You Rather",
+  suggestions: "Suggestions",
+  drops: "Drops",
+  embeds: "Embeds",
+  announcements: "Announcements",
+  admin: "Admin Panel",
+  privacy: "Privacy",
+  help: "Help",
+};
+
+const FEATURE_METRIC_LABELS: Record<string, string> = {
+  nav: "Page navigation",
+  search: "Searches",
+  action: "Button actions",
+  mention: "Bot mention Q&A",
+  sent: "Greetings sent",
+  button: "Greeting buttons",
+  house_join: "House joins (IPC)",
+  vote: "Votes",
+  results: "Results viewed",
+  notify: "Notification toggles",
+  submit: "Submissions",
+  review: "Submission reviews",
+  stats: "Stats & leaderboards",
+  posted: "Daily questions posted",
+  submitted: "Suggestions submitted",
+  view: "Views",
+  browse: "Drops browsed",
+  create: "Embeds created",
+  edit: "Embeds edited",
+  clone: "Embeds cloned",
+  utility: "Embed utilities",
+  thread_created: "Threads created",
+  panel_open: "Panel opened",
+  panel_action: "Panel actions",
+  interact: "Menu interactions",
+  command: "Other commands",
+  use: "Uses",
+};
+
+/** Readable label for a top-level feature key. */
+export function featureGroupLabel(key: string): string {
+  const known = FEATURE_GROUP_LABELS[key];
+  if (known) return known;
+  const cleaned = words(key);
+  return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : key;
+}
+
+/** Readable label for a feature sub-metric. */
+export function featureMetricLabel(metric: string): string {
+  const known = FEATURE_METRIC_LABELS[metric];
+  if (known) return known;
+  const cleaned = words(metric);
+  return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : metric;
+}
+
 /** "panel_roles" -> "panel roles". */
 function words(part: string): string {
   return part.replace(/[_-]+/g, " ").trim();

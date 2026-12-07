@@ -137,6 +137,14 @@ async def attach_databases():
             (success_logs if is_success else failed_logs).append(result)
         except Exception as config_error:
             failed_logs.append(f"{s}❌ guild_config_manager / storage_config_manager → Error: {config_error}\n")
+
+        try:
+            from storage.usage import UsageCounter
+            usage_counter = UsageCounter(db_manager.get_collection_manager("usage_daily"))
+            result, is_success = await attach_attribute(bot, "usage_counter", usage_counter)
+            (success_logs if is_success else failed_logs).append(result)
+        except Exception as usage_error:
+            failed_logs.append(f"{s}❌ usage_counter → Error: {usage_error}\n")
     except Exception as e:
         failed_logs.append(f"{s}❌ Encountered a critical error during database attachment → {e}\n")
 

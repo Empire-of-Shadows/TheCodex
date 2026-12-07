@@ -1272,6 +1272,8 @@ class WYR(commands.Cog):
                 await thread.send(_format_wyr_string(starter_msg, question, now))
 
                 await self.increment_used_count(question["_id"], guild_id)
+                from Features.usage_tracking import record_feature
+                record_feature(self.bot, guild_id, "wyr", "posted")
                 logger.info(f"Posted WYR question {question['_id']} in guild {guild_id}, channel {guild_config.wyr['channel_id']}")
                 return POST_SENT
 
@@ -1351,6 +1353,8 @@ class WYR(commands.Cog):
         # A manual post counts toward the rotation exactly like a scheduled one,
         # or the same question could come back the next morning.
         await self.increment_used_count(question["_id"], guild.id)
+        from Features.usage_tracking import record_feature
+        record_feature(self.bot, guild.id, "wyr", "posted")
         logger.info(f"Posted WYR question {question.get('id')} on demand in guild {guild.id}")
         return True, (
             f"Posted question **#{question.get('id')}** in {channel.mention}.\n"
