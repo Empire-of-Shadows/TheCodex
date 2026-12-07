@@ -9,10 +9,13 @@ import type {
   SettingsPatch,
   SettingsResponse,
   SettingsSection,
+  User,
 } from "../api/types";
 import AdminNav, { useAdminHref } from "../components/AdminNav";
 import AppHeader from "../components/AppHeader";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { DashHero } from "../_engine/components/DashHero";
+import { useGuilds } from "../_engine/components/overview/GuildContext";
 import { formatError } from "../_engine/api/formatError";
 import { PickerStatusProvider } from "../_engine/components/settings/fields";
 import {
@@ -270,6 +273,9 @@ export default function AdminSettingsPage() {
   const { guildId = "" } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const adminHref = useAdminHref();
+  const { guilds } = useGuilds();
+  const guildName = guilds.find((g) => g.id === guildId)?.name;
+  const [user, setUser] = useState<User | null>(null);
   const [resp, setResp] = useState<SettingsResponse | null>(null);
   const [draft, setDraft] = useState<GuildSettings | null>(null);
   const [channels, setChannels] = useState<Channel[]>([]);
@@ -290,6 +296,10 @@ export default function AdminSettingsPage() {
   >(null);
 
   const slug = parseSlug(searchParams.get("s"));
+
+  useEffect(() => {
+    api.me().then(setUser).catch(() => {});
+  }, []);
 
   useEffect(() => {
     setMessage(null);
@@ -353,8 +363,13 @@ export default function AdminSettingsPage() {
   if (loadError) {
     return (
       <div className="app-layout admin-settings-page">
-        <AppHeader title="Server Settings" />
+        <AppHeader user={user} />
         <div className="page">
+          <DashHero
+            eyebrow={guildName ?? "Server"}
+            title="Server Settings"
+            sub="Configure screening, knowledge base, and permissions for this server."
+          />
           <AdminNav guildId={guildId} />
           <div className="alert danger" role="alert" style={{ marginTop: 16 }}>
             {loadError}
@@ -366,8 +381,13 @@ export default function AdminSettingsPage() {
   if (!resp || !draft) {
     return (
       <div className="app-layout admin-settings-page">
-        <AppHeader title="Server Settings" />
+        <AppHeader user={user} />
         <div className="page">
+          <DashHero
+            eyebrow={guildName ?? "Server"}
+            title="Server Settings"
+            sub="Configure screening, knowledge base, and permissions for this server."
+          />
           <AdminNav guildId={guildId} />
           <p className="muted" style={{ marginTop: 16 }}>
             Loading settings...
@@ -491,9 +511,14 @@ export default function AdminSettingsPage() {
       {/* No back button in the header: AdminNav underneath already leads back
           to the server list, and two competing "go back" controls a few pixels
           apart landed in different places. */}
-      <AppHeader title="Server Settings" />
+      <AppHeader user={user} />
 
       <div className="page">
+        <DashHero
+          eyebrow={guildName ?? "Server"}
+          title="Server Settings"
+          sub="Configure screening, knowledge base, and permissions for this server."
+        />
         <AdminNav guildId={guildId} />
 
         {message && (

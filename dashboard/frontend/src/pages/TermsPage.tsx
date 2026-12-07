@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { User } from "../api/types";
 import AppHeader from "../components/AppHeader";
+import { DashHero } from "../_engine/components/DashHero";
 
 const EFFECTIVE_DATE = "May 25, 2026";
 
@@ -16,17 +17,14 @@ export default function TermsPage() {
     <div className="app-layout">
       <AppHeader user={user} />
 
-      <section className="dash-hero">
-        <div className="dash-hero__orb" />
-        <img className="dash-hero__sigil" src="/brand/logo-mark.png" alt="" />
-        <div className="dash-hero__copy">
-          <span className="dash-hero__eyebrow">Legal</span>
-          <h1 className="dash-hero__title">Terms of Service</h1>
-          <p className="dash-hero__sub">Effective {EFFECTIVE_DATE}</p>
-        </div>
-      </section>
+      <div className="page">
+        <DashHero
+          eyebrow="Legal"
+          title="Terms of Service"
+          sub={`Effective ${EFFECTIVE_DATE}`}
+        />
 
-      <div className="legal-doc">
+        <div className="legal-doc">
         <section className="section card">
           <h2 className="section-title" style={{ marginTop: 0 }}>1. Acceptance and eligibility</h2>
           <p>
@@ -124,6 +122,7 @@ export default function TermsPage() {
             <a href="mailto:support@eosofficial.club"> support@eosofficial.club</a>.
           </p>
         </section>
+      </div>
       </div>
     </div>
   );

@@ -5,6 +5,7 @@ import type { Guild, User, UserActivity } from "../api/types";
 import AppHeader from "../components/AppHeader";
 import MemberOverview from "../components/overview/MemberOverview";
 import { memberSignals } from "../components/overview/signals";
+import { DashHero } from "../_engine/components/DashHero";
 import ServerPicker, { pickerMeta } from "../_engine/components/overview/ServerPicker";
 import SignalStrip from "../_engine/components/overview/SignalStrip";
 import { formatError } from "../_engine/api/formatError";
@@ -117,11 +118,18 @@ export default function DashboardPage() {
 
   if (!user) return null;
 
+  const displayName = user.global_name || user.username;
+
   if (guilds.length === 0) {
     return (
       <div className="app-layout">
         <AppHeader user={user} />
         <div className="page">
+          <DashHero
+            eyebrow="Empire Overview"
+            title={`Welcome back, ${displayName}.`}
+            sub="Guides, polls, and profiles across every server you share with TheCodex."
+          />
           <div className="ov-grid">
             <section className="ov-card ov-card--quiet s12">
               <div className="ov-card__head">
@@ -138,24 +146,16 @@ export default function DashboardPage() {
     );
   }
 
-  const displayName = user.global_name || user.username;
-
   return (
     <div className="app-layout">
       <AppHeader user={user} />
 
       <div className="page">
-        <section className="dash-hero">
-          <div className="dash-hero__orb" />
-          <img className="dash-hero__sigil" src="/brand/bot-avatar.svg" alt="" />
-          <div className="dash-hero__copy">
-            <span className="dash-hero__eyebrow">Empire Overview</span>
-            <h1 className="dash-hero__title">Welcome back, {displayName}.</h1>
-            <p className="dash-hero__sub">
-              Guides, polls, and profiles across every server you share with TheCodex.
-            </p>
-          </div>
-        </section>
+        <DashHero
+          eyebrow="Empire Overview"
+          title={`Welcome back, ${displayName}.`}
+          sub="Guides, polls, and profiles across every server you share with TheCodex."
+        />
 
         <div className="ov-command">
           <ServerPicker

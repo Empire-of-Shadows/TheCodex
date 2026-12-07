@@ -4,6 +4,7 @@ import { api, type PrivacyFeatures } from "../api/client";
 import type { User } from "../api/types";
 import type { Guild as PickerGuild } from "../_engine/api/types";
 import AppHeader from "../components/AppHeader";
+import { DashHero } from "../_engine/components/DashHero";
 import ServerPicker from "../_engine/components/overview/ServerPicker";
 import { Rule, Tile } from "../_engine/components/overview/Tile";
 import { ToggleField } from "../_engine/components/settings/fields";
@@ -188,20 +189,13 @@ export default function PrivacyPage() {
     <div className="app-layout">
       <AppHeader user={user} />
 
-      <section className="dash-hero">
-        <div className="dash-hero__orb" />
-        <img className="dash-hero__sigil" src="/brand/logo-mark.png" alt="" />
-        <div className="dash-hero__copy">
-          <span className="dash-hero__eyebrow">Account Control</span>
-          <h1 className="dash-hero__title">Privacy &amp; Data</h1>
-          <p className="dash-hero__sub">
-            Choose what Codex records about you, download a copy of what it already has,
-            or delete it.
-          </p>
-        </div>
-      </section>
-
       <div className="page">
+        <DashHero
+          eyebrow="Account Control"
+          title="Privacy & Data"
+          sub="Choose what Codex records about you, download a copy of what it already has, or delete it."
+        />
+
         <h2 className="section-title" style={{ margin: "24px 0 12px" }}>
           Data collection
         </h2>

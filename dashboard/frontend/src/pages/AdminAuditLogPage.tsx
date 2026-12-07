@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
-import type { AuditLogEntry, AuditLogSummary } from "../api/types";
+import type { AuditLogEntry, AuditLogSummary, User } from "../api/types";
 import AdminNav from "../components/AdminNav";
 import AppHeader from "../components/AppHeader";
+import { DashHero } from "../_engine/components/DashHero";
+import { useGuilds } from "../_engine/components/overview/GuildContext";
 import BarChart, { type BarChartSeries } from "../_engine/components/charts/BarChart";
 import {
   Rule,
@@ -104,8 +106,15 @@ function formatTs(iso: string): string {
 export default function AdminAuditLogPage() {
   const { guildId = "" } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { guilds } = useGuilds();
+  const guildName = guilds.find((g) => g.id === guildId)?.name;
+  const [user, setUser] = useState<User | null>(null);
   const sectionFilter = searchParams.get("section") ?? "";
   const actorFilter = searchParams.get("actor") ?? "";
+
+  useEffect(() => {
+    api.me().then(setUser).catch(() => {});
+  }, []);
 
   const updateParam = (key: string, value: string) => {
     setSearchParams(
@@ -216,9 +225,14 @@ export default function AdminAuditLogPage() {
       {/* No back button in the header: AdminNav underneath already carries a
           Settings tab and a way out to the server list, and two competing
           controls a few pixels apart landed in different places. */}
-      <AppHeader title="Change history" />
+      <AppHeader user={user} />
 
       <div className="page">
+        <DashHero
+          eyebrow={guildName ?? "Server"}
+          title="Change History"
+          sub="Review recent configuration and content updates in this server."
+        />
         <AdminNav guildId={guildId} />
 
         {error && (

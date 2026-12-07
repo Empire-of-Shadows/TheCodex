@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { User } from "../api/types";
 import AppHeader from "../components/AppHeader";
+import { DashHero } from "../_engine/components/DashHero";
 
 // Bumped 2026-11-23: the "what we collect" list gained open-guide records
 // (who a guide is for, deleted when it closes). The rule this fleet follows is
@@ -22,17 +23,14 @@ export default function PrivacyPolicyPage() {
     <div className="app-layout">
       <AppHeader user={user} />
 
-      <section className="dash-hero">
-        <div className="dash-hero__orb" />
-        <img className="dash-hero__sigil" src="/brand/logo-mark.png" alt="" />
-        <div className="dash-hero__copy">
-          <span className="dash-hero__eyebrow">Legal</span>
-          <h1 className="dash-hero__title">Privacy Policy</h1>
-          <p className="dash-hero__sub">Effective {EFFECTIVE_DATE}</p>
-        </div>
-      </section>
+      <div className="page">
+        <DashHero
+          eyebrow="Legal"
+          title="Privacy Policy"
+          sub={`Effective ${EFFECTIVE_DATE}`}
+        />
 
-      <div className="legal-doc">
+        <div className="legal-doc">
         <section className="section card">
           <h2 className="section-title" style={{ marginTop: 0 }}>1. Overview</h2>
           <p>
@@ -248,6 +246,7 @@ export default function PrivacyPolicyPage() {
             <a href="mailto:support@eosofficial.club"> support@eosofficial.club</a>.
           </p>
         </section>
+      </div>
       </div>
     </div>
   );

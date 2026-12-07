@@ -14,6 +14,7 @@ import AdminOverview from "../components/overview/AdminOverview";
 import MemberOverview from "../components/overview/MemberOverview";
 import MemberEntitlements from "../components/overview/MemberEntitlements";
 import { adminSignals, memberSignals } from "../components/overview/signals";
+import { DashHero } from "../_engine/components/DashHero";
 import SignalStrip, { type Signal } from "../_engine/components/overview/SignalStrip";
 import { formatError } from "../_engine/api/formatError";
 
@@ -194,17 +195,11 @@ export default function OverviewPage() {
       <AppHeader user={user} />
 
       <div className="page">
-        <section className="dash-hero" style={{ padding: "4px 0 8px" }}>
-          <div className="dash-hero__orb" />
-          <img className="dash-hero__sigil" src="/brand/bot-avatar.svg" alt="" />
-          <div className="dash-hero__copy">
-            <span className="dash-hero__eyebrow">{guild?.name ?? "Server"}</span>
-            <h1 className="dash-hero__title">Overview</h1>
-            <p className="dash-hero__sub">
-              Where you stand in this server, and what it lets you use.
-            </p>
-          </div>
-        </section>
+        <DashHero
+          eyebrow={guild?.name ?? "Server"}
+          title="Overview"
+          sub="Where you stand in this server, and what it lets you use."
+        />
 
         <GuildNav
           guildId={guildId}
