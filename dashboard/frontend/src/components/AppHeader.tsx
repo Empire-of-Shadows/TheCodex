@@ -35,7 +35,7 @@ export default function AppHeader({
       right={right}
       brand={
         <h1>
-          <img src="/brand/logo-mark.png" alt="" />
+          <img src="/brand/bot-avatar.svg" alt="" />
           <span className="app-header__title-text">{title}</span>
         </h1>
       }

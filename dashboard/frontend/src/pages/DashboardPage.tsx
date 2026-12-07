@@ -138,11 +138,25 @@ export default function DashboardPage() {
     );
   }
 
+  const displayName = user.global_name || user.username;
+
   return (
     <div className="app-layout">
       <AppHeader user={user} />
 
       <div className="page">
+        <section className="dash-hero">
+          <div className="dash-hero__orb" />
+          <img className="dash-hero__sigil" src="/brand/bot-avatar.svg" alt="" />
+          <div className="dash-hero__copy">
+            <span className="dash-hero__eyebrow">Empire Overview</span>
+            <h1 className="dash-hero__title">Welcome back, {displayName}.</h1>
+            <p className="dash-hero__sub">
+              Guides, polls, and profiles across every server you share with TheCodex.
+            </p>
+          </div>
+        </section>
+
         <div className="ov-command">
           <ServerPicker
             guilds={guilds}

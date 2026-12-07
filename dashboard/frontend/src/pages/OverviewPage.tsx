@@ -201,6 +201,8 @@ export default function OverviewPage() {
         />
 
         <section className="dash-hero" style={{ padding: "4px 0 8px" }}>
+          <div className="dash-hero__orb" />
+          <img className="dash-hero__sigil" src="/brand/bot-avatar.svg" alt="" />
           <div className="dash-hero__copy">
             <span className="dash-hero__eyebrow">{guild?.name ?? "Server"}</span>
             <h1 className="dash-hero__title">Overview</h1>
