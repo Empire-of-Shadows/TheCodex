@@ -194,12 +194,6 @@ export default function OverviewPage() {
       <AppHeader user={user} />
 
       <div className="page">
-        <GuildNav
-          guildId={guildId}
-          panelRole={guild?.panel_role}
-          setupRequired={guild?.setup_required ?? false}
-        />
-
         <section className="dash-hero" style={{ padding: "4px 0 8px" }}>
           <div className="dash-hero__orb" />
           <img className="dash-hero__sigil" src="/brand/bot-avatar.svg" alt="" />
@@ -211,6 +205,12 @@ export default function OverviewPage() {
             </p>
           </div>
         </section>
+
+        <GuildNav
+          guildId={guildId}
+          panelRole={guild?.panel_role}
+          setupRequired={guild?.setup_required ?? false}
+        />
 
         <div className="ov-command">
           <SignalStrip signals={signalsFor(pane)} />
