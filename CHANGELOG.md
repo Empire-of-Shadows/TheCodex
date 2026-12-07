@@ -3,6 +3,9 @@
 ## [Unreleased] - 2026-12-06 (privacy controls in Discord)
 
 ### Added
+- **The server selector stays on screen across pages.** The server picker now remains visible
+  on every per-server overview and settings page and keeps you on the same section when you
+  switch servers, replacing the old `← Servers` back button.
 - **Manage your privacy and data from `/privacy`.** Run `/privacy` in any server to see what
   TheCodex stores, flip your data-collection switches directly in Discord, or delete your data
   for this server or all servers (confirmed by typing `DELETE`).

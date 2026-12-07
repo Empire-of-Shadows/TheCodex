@@ -63,13 +63,13 @@ class PrivacyCog(commands.Cog):
         self.bot = bot
 
     def _build_config(self) -> PrivacyPanelConfig:
-        async def _get_toggles(user_id: int, _guild_id: int) -> dict[str, bool]:
-            return await get_privacy_flags(self.bot, user_id)
+        async def _get_toggles(user_id: int, guild_id: int | None) -> dict[str, bool]:
+            return await get_privacy_flags(self.bot, user_id, guild_id)
 
         async def _set_toggle(
-            user_id: int, _guild_id: int, key: str, value: bool
+            user_id: int, guild_id: int | None, key: str, value: bool
         ) -> dict[str, bool]:
-            return await set_privacy_flag(self.bot, user_id, key, value)
+            return await set_privacy_flag(self.bot, user_id, guild_id, key, value)
 
         async def _delete_data(
             user_id: int, guild_id: int | None
@@ -127,7 +127,8 @@ class PrivacyCog(commands.Cog):
             ),
             toggles=_TOGGLES,
             toggles_intro=(
-                "Switches apply across **all servers** using Codex and only stop future collection."
+                "Use the scope button below to choose **this server** or **all servers**. "
+                "Switches only stop future collection."
             ),
             delete_summary=(
                 "- Would You Rather votes, leaderboard rows, submissions, and notification preferences\n"

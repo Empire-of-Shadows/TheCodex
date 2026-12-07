@@ -36,8 +36,10 @@ def _normalize_features(stored: dict | None) -> dict[str, bool]:
     return {name: bool(stored.get(name, False)) for name in PRIVACY_FEATURES}
 
 
-async def get_privacy_flags(bot: commands.Bot, user_id: int) -> dict[str, bool]:
-    """Load the member's account-wide opt-out flags from Settings.UserPrivacy."""
+async def get_privacy_flags(
+    bot: commands.Bot, user_id: int, guild_id: int | None = None
+) -> dict[str, bool]:
+    """Load the member's opt-out flags (account-wide or per-server) from Settings.UserPrivacy."""
     db_manager = getattr(bot, "db_manager", None)
     if not db_manager:
         return _default_features()
@@ -45,14 +47,16 @@ async def get_privacy_flags(bot: commands.Bot, user_id: int) -> dict[str, bool]:
     doc = await mgr.find_one({"user_id": str(user_id)})
     if not doc:
         return _default_features()
-    return _normalize_features(doc.get("features"))
+    if guild_id is None:
+        return _normalize_features(doc.get("features"))
+    return _normalize_features((doc.get("guilds") or {}).get(str(guild_id)))
 
 
 async def set_privacy_flag(
-    bot: commands.Bot, user_id: int, key: str, value: bool
+    bot: commands.Bot, user_id: int, guild_id: int | None, key: str, value: bool
 ) -> dict[str, bool]:
-    """Persist one opt-out flag and invalidate bot.privacy_prefs immediately."""
-    current = await get_privacy_flags(bot, user_id)
+    """Persist one opt-out flag (account-wide or per-server) and invalidate bot.privacy_prefs."""
+    current = await get_privacy_flags(bot, user_id, guild_id)
     if key not in current:
         return current
     current[key] = bool(value)
@@ -61,10 +65,11 @@ async def set_privacy_flag(
     if db_manager:
         mgr = db_manager.get_collection_manager("settings_user_privacy")
         now = int(time.time())
+        target_field = "features" if guild_id is None else f"guilds.{guild_id}"
         await mgr.collection.update_one(
             {"user_id": str(user_id)},
             {
-                "$set": {"features": current, "updated_at": now},
+                "$set": {target_field: current, "updated_at": now},
                 "$setOnInsert": {"user_id": str(user_id), "created_at": now},
             },
             upsert=True,
