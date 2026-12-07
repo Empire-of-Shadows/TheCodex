@@ -9,7 +9,7 @@ import AppHeader from "../components/AppHeader";
 // that the date moves only when the TEXT actually changed - a date bumped for a
 // markup edit claims terms changed on a day they did not. This one is a real
 // change, so it moves.
-const EFFECTIVE_DATE = "December 5, 2026";
+const EFFECTIVE_DATE = "December 7, 2026";
 
 export default function PrivacyPolicyPage() {
   const [user, setUser] = useState<User | null>(null);
@@ -115,6 +115,15 @@ export default function PrivacyPolicyPage() {
               <strong>deleted automatically after one hour</strong>.
             </li>
             <li><strong>A session cookie</strong> that keeps you signed in to the dashboard.</li>
+            <li>
+              <strong>Feature counts:</strong> for each server, the bot counts how many times each
+              of its commands and buttons is used per day. It does not record who used them. These
+              counts are kept for about 13 months and then deleted automatically.
+            </li>
+            <li>
+              <strong>Server details:</strong> the bot keeps each server's name, icon and member
+              count, and updates them while it is in that server.
+            </li>
           </ul>
           <p className="eos-muted">
             Tag-tracker status is read live from your Discord roles and is not stored. The bot reads
@@ -131,6 +140,13 @@ export default function PrivacyPolicyPage() {
             We use this data to run the bot's features, power your dashboard, and gate admin
             features to the right people. We do not sell your data and we do not show
             advertising.
+          </p>
+          <p>
+            Feature counts and server details help us see which parts of the bot are used and look
+            after it. A small number of Empire of Shadows staff, given permission to do so, can see
+            these server-level figures for every server the bot is in: the list of servers with
+            their names and member counts, and how often each command and button is used. They
+            cannot see what any individual member does.
           </p>
         </section>
 

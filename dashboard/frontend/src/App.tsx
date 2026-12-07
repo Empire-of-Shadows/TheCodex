@@ -21,6 +21,7 @@ const AdminAuditLogPage = lazy(() => import("./pages/AdminAuditLogPage"));
 const AdminSettingsPage = lazy(() => import("./pages/AdminSettingsPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
+const StaffPage = lazy(() => import("./pages/StaffPage"));
 const TermsPage = lazy(() => import("./pages/TermsPage"));
 const PrivacyPolicyPage = lazy(() => import("./pages/PrivacyPolicyPage"));
 
@@ -58,6 +59,9 @@ export default function App() {
           <Route path="/settings/guilds/:guildId/settings" element={<AdminSettingsPage />} />
           <Route path="/settings/guilds/:guildId/audit-log" element={<AdminAuditLogPage />} />
           <Route path="/settings/guilds/:guildId/builder" element={<BuilderPage />} />
+
+          {/* Fleet staff dashboard - server-gated on codex.* staff permissions. */}
+          <Route path="/staff" element={<StaffPage />} />
 
           {/* Back-compat. The home page was /dashboard and one server's admin
               pages were /settings/<id> and /builder/<id>, so all of those are

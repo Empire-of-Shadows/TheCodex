@@ -106,6 +106,15 @@ def oauth_states():
     return _get_shared_client()["WebSessions"]["OAuthStates"]
 
 
+def staff_registry():
+    """WebSessions.Staff - the fleet staff registry (one document per staff member).
+
+    Shared by every dashboard and written only by the main site's owner-only staff page;
+    this dashboard only reads it, through ``_engine/auth/staff.py``. ``user_id`` is a STRING.
+    """
+    return _get_shared_client()["WebSessions"]["Staff"]
+
+
 def wyr_leaderboard():
     """Daily.WYR_Leaderboard - WYR voting stats per user."""
     return _get_client()["Daily"]["WYR_Leaderboard"]
@@ -176,6 +185,22 @@ def serverdata_feature_usage():
     id is stored, by design, so nothing here is personal data.
     """
     return _get_client()["ServerData"]["FeatureUsage"]
+
+
+def usage_daily():
+    """ServerData.UsageDaily - per server per UTC day, how often each command and button was
+    used, with no record of who (``guild_id`` is a STRING). Written by the bot
+    (``Features/usage_tracking.py``); read here only for staff holding ``codex.stats``
+    (``services/staff.py``)."""
+    return _get_client()["ServerData"]["UsageDaily"]
+
+
+def guild_directory():
+    """ServerData.GuildDirectory - one document per server the bot is or was in: name, icon
+    hash, member count, present (``guild_id`` is a STRING). Written by the bot
+    (``Features/usage_tracking.py``); read here only for the staff dashboard
+    (``services/staff.py``)."""
+    return _get_client()["ServerData"]["GuildDirectory"]
 
 
 def serverdata_boost_events():

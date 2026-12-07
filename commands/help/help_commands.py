@@ -13,6 +13,7 @@ avatar. The attachment branch is kept so dropping a file into the bot-root
 """
 
 from pathlib import Path
+import secrets
 
 import discord
 from discord import ui, app_commands
@@ -111,7 +112,9 @@ class CodexHelpView(SupportAwareViewMixin, ui.LayoutView):
             container.add_item(ui.TextDisplay(MISSING_ATTACH_NOTE))
         self.add_item(container)
 
+        nonce = secrets.token_hex(4)
         select = ui.Select(
+            custom_id=f"codex:help:category:{nonce}",
             placeholder="Pick a help category...",
             options=[
                 discord.SelectOption(
@@ -131,7 +134,11 @@ class CodexHelpView(SupportAwareViewMixin, ui.LayoutView):
         # This bot's own invite, so joining through it gives the member this bot's role.
         support_btn = ui.Button(label="Support Server", url=SUPPORT_INVITE_URL)
         wiki_btn = ui.Button(label="Wiki", url=WIKI_URL)
-        close_btn = ui.Button(label="Close", style=discord.ButtonStyle.secondary)
+        close_btn = ui.Button(
+            label="Close",
+            style=discord.ButtonStyle.secondary,
+            custom_id=f"codex:help:close:{nonce}",
+        )
         close_btn.callback = self._on_close
         self.add_item(ui.ActionRow(dashboard_btn, wiki_btn, support_btn, close_btn))
 

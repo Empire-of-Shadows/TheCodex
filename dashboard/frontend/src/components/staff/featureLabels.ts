@@ -1,0 +1,102 @@
+/*
+ * The ONE place a recorded feature name becomes words a person reads.
+ *
+ * The bot records each slash command by its qualified name ("wyr stats") and
+ * each button or menu by a stable prefix of its id ("g:nav", "wyr:option1");
+ * the API hands those raw names over unchanged. Anything not listed here is
+ * shown as its raw name, so a feature the bot starts counting tomorrow still
+ * appears, just without a friendly label until one is added below.
+ */
+
+const COMMAND_LABELS: Record<string, string> = {
+  help: "/help",
+  privacy: "/privacy",
+  drop: "/drop",
+  suggest: "/suggest",
+  suggestions: "/suggestions",
+  whitelist: "/whitelist",
+  "admin panel": "/admin panel",
+  "embed create": "/embed create",
+  "embed edit": "/embed edit",
+  "embed colors": "/embed colors",
+  "embed features": "/embed features",
+  "Clone Embed": "Clone Embed (message menu)",
+  "wyr submit": "/wyr submit",
+  "wyr stats": "/wyr stats",
+  "wyr notify": "/wyr notify",
+  "wyr results": "/wyr results",
+  "wyr leaderboard": "/wyr leaderboard",
+  "wyrbank review": "/wyrbank review",
+  "wyrbank add": "/wyrbank add",
+  "wyrbank stats": "/wyrbank stats",
+  "status set": "/status set",
+  "status save": "/status save",
+  "status list": "/status list",
+  "status clear": "/status clear",
+};
+
+const COMPONENT_LABELS: Record<string, string> = {
+  // Guide
+  "g:nav": "Guide: open page",
+  "g:channel": "Guide: channel button",
+  "g:role": "Guide: role button",
+  "g:back": "Guide: Back button",
+  "g:home": "Guide: Home button",
+  "g:search": "Guide: Search button",
+  "g:_select": "Guide: page dropdown",
+  "g:_uselect": "Guide: custom dropdown",
+  "g:_sections": "Guide: section dropdown",
+  // Greeting
+  "gr:open_guide": "Greeting: open guide",
+  "gr:server_info": "Greeting: server info",
+  "gr:channel_list": "Greeting: channel list",
+  "gr:getting_started": "Greeting: getting started",
+  "gr:suggest": "Greeting: suggest",
+  "gr:browse_drops": "Greeting: browse drops",
+  "gr:server_rules": "Greeting: server rules",
+  "gr:role_info": "Greeting: role info",
+  "gr:_select": "Greeting: dropdown",
+  // Info Board
+  "b:r": "Info Board: private reply",
+  "b:channel": "Info Board: channel button",
+  "b:role": "Info Board: role button",
+  "b:house": "Info Board: join house",
+  "b:_select": "Info Board: dropdown",
+  // Would-You-Rather
+  "wyr:option1": "WYR: vote option 1",
+  "wyr:option2": "WYR: vote option 2",
+  "wyr:option3": "WYR: vote option 3",
+  "wyr:option4": "WYR: vote option 4",
+  "wyr:option5": "WYR: vote option 5",
+  "wyr:results": "WYR: Show Results",
+  "wyr:notify": "WYR: notification toggle",
+  "wyr:sub:approve": "WYR submission: Approve",
+  "wyr:sub:reject": "WYR submission: Reject",
+  "wyr:sub:nsfw": "WYR submission: Mark NSFW",
+  // Suggestions
+  upvote: "Suggestion: Upvote",
+  downvote: "Suggestion: Downvote",
+  love: "Suggestion: Love",
+  thinking: "Suggestion: Thinking",
+  // /help
+  "codex:help:category": "Help topic menu",
+  "codex:help:close": "Help close button",
+};
+
+/** "panel_roles" -> "panel roles". */
+function words(part: string): string {
+  return part.replace(/[_-]+/g, " ").trim();
+}
+
+/** A readable label for a recorded command or button name; the raw name when unknown. */
+export function featureLabel(name: string): string {
+  const known = COMMAND_LABELS[name] ?? COMPONENT_LABELS[name];
+  if (known) return known;
+  // The admin panel and /privacy panel's own buttons: eos:<module>:<action>.
+  const panel = /^eos:([^:]+):([^:]+)$/.exec(name);
+  if (panel) {
+    const label = `${words(panel[1])} ${words(panel[2])}`.trim();
+    return label ? `Admin panel: ${label}` : name;
+  }
+  return name;
+}
