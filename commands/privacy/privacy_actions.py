@@ -1,0 +1,207 @@
+"""
+Privacy Actions for TheCodex - opt-out toggles and user data erasure.
+
+Mirrors dashboard/services/user_data.py directly over the bot's db_manager so
+toggles invalidate bot.privacy_prefs immediately and erasure matches the
+dashboard across every collection (including atomic WYR vote tally release).
+"""
+
+from __future__ import annotations
+
+import time
+from datetime import datetime, timezone
+from typing import Any
+
+from discord.ext import commands
+
+from storage.log import get_logger
+
+logger = get_logger("PrivacyActions")
+
+PRIVACY_FEATURES: tuple[str, ...] = (
+    "all",
+    "wyr",
+    "suggestions",
+    "boosts",
+    "member_snapshot",
+)
+
+
+def _default_features() -> dict[str, bool]:
+    return {name: False for name in PRIVACY_FEATURES}
+
+
+def _normalize_features(stored: dict | None) -> dict[str, bool]:
+    stored = stored or {}
+    return {name: bool(stored.get(name, False)) for name in PRIVACY_FEATURES}
+
+
+async def get_privacy_flags(bot: commands.Bot, user_id: int) -> dict[str, bool]:
+    """Load the member's account-wide opt-out flags from Settings.UserPrivacy."""
+    db_manager = getattr(bot, "db_manager", None)
+    if not db_manager:
+        return _default_features()
+    mgr = db_manager.get_collection_manager("settings_user_privacy")
+    doc = await mgr.find_one({"user_id": str(user_id)})
+    if not doc:
+        return _default_features()
+    return _normalize_features(doc.get("features"))
+
+
+async def set_privacy_flag(
+    bot: commands.Bot, user_id: int, key: str, value: bool
+) -> dict[str, bool]:
+    """Persist one opt-out flag and invalidate bot.privacy_prefs immediately."""
+    current = await get_privacy_flags(bot, user_id)
+    if key not in current:
+        return current
+    current[key] = bool(value)
+
+    db_manager = getattr(bot, "db_manager", None)
+    if db_manager:
+        mgr = db_manager.get_collection_manager("settings_user_privacy")
+        now = int(time.time())
+        await mgr.collection.update_one(
+            {"user_id": str(user_id)},
+            {
+                "$set": {"features": current, "updated_at": now},
+                "$setOnInsert": {"user_id": str(user_id), "created_at": now},
+            },
+            upsert=True,
+        )
+
+    privacy_prefs = getattr(bot, "privacy_prefs", None)
+    if privacy_prefs is not None:
+        try:
+            privacy_prefs.invalidate(str(user_id))
+        except Exception:
+            pass
+    return current
+
+
+async def _erase_votes(db_manager: Any, match: dict) -> list[dict]:
+    votes_col = db_manager.get_collection_manager("daily_wyr_votes").collection
+    removed: list[dict] = []
+    while True:
+        gone = await votes_col.find_one_and_delete(match)
+        if gone is None:
+            return removed
+        removed.append(gone)
+
+
+async def _release_vote_tallies(db_manager: Any, votes: list[dict]) -> None:
+    wyr_col = db_manager.get_collection_manager("daily_wyr").collection
+    for vote in votes:
+        question_id = vote.get("question_id")
+        gid = vote.get("guild_id")
+        if question_id is None or not gid:
+            continue
+        try:
+            option = vote["counted_option"] if "counted_option" in vote else vote.get("option")
+            move = vote.get("count_move")
+            if move and move.get("id"):
+                mark = f"vote_moves.{move['id']}"
+                voided = await wyr_col.update_one(
+                    {"_id": question_id, mark: {"$exists": False}},
+                    {"$set": {mark: {"void_at": datetime.now(timezone.utc)}}},
+                )
+                if not getattr(voided, "modified_count", 0):
+                    option = move.get("to")
+        except Exception:
+            logger.warning("Could not settle a WYR vote's count move during erasure", exc_info=True)
+            continue
+        if not option:
+            continue
+        path = f"guilds.{gid}.vote_counts.{option}"
+        try:
+            await wyr_col.update_one(
+                {"_id": question_id, path: {"$gt": 0}}, {"$inc": {path: -1}}
+            )
+        except Exception:
+            logger.warning("Could not reduce a WYR tally during erasure", exc_info=True)
+
+
+async def delete_user_data(
+    bot: commands.Bot, user_id: int, guild_id: int | None
+) -> dict[str, int]:
+    """Erase the member's Codex data in one server or across all servers."""
+    db_manager = getattr(bot, "db_manager", None)
+    if not db_manager:
+        logger.error("db_manager not available for user data deletion")
+        return {}
+
+    uid = str(user_id)
+    gid = str(guild_id) if guild_id is not None else None
+
+    def _scoped(field: str = "user_id") -> dict[str, Any]:
+        q: dict[str, Any] = {field: uid}
+        if gid is not None:
+            q["guild_id"] = gid
+        return q
+
+    sugg_vote_match: dict[str, Any] = {"user_id": uid}
+    sugg_notif_match: dict[str, Any] = {"user_id": uid}
+    if gid is not None:
+        sugg_col = db_manager.get_collection_manager("suggestions_suggestions").collection
+        scoped_ids = await sugg_col.distinct("suggestion_id", {"guild_id": gid})
+        sugg_vote_match["suggestion_id"] = {"$in": scoped_ids}
+        sugg_notif_match["suggestion_id"] = {"$in": scoped_ids}
+
+    deleted: dict[str, int] = {}
+    deleted["wyr_leaderboard"] = await db_manager.get_collection_manager(
+        "daily_wyr_leaderboard"
+    ).delete_many(_scoped())
+
+    erased_votes = await _erase_votes(db_manager, _scoped())
+    deleted["wyr_votes"] = len(erased_votes)
+    await _release_vote_tallies(db_manager, erased_votes)
+
+    deleted["wyr_submissions"] = await db_manager.get_collection_manager(
+        "daily_wyr_submissions"
+    ).delete_many(_scoped())
+    deleted["wyr_notify_prefs"] = await db_manager.get_collection_manager(
+        "daily_wyr_notify_prefs"
+    ).delete_many(_scoped())
+
+    wyr_q_match: dict[str, Any] = {"submitted_by": uid}
+    if gid is not None:
+        wyr_q_match["$or"] = [{"guild_id": gid}, {"origin_guild_id": gid}]
+    deleted["wyr_questions_unattributed"] = await db_manager.get_collection_manager(
+        "daily_wyr"
+    ).update_many(wyr_q_match, {"$unset": {"submitted_by": ""}})
+
+    deleted["suggestion_votes"] = await db_manager.get_collection_manager(
+        "suggestions_votes"
+    ).delete_many(sugg_vote_match)
+    deleted["suggestion_notifications"] = await db_manager.get_collection_manager(
+        "suggestions_notification_queue"
+    ).delete_many(sugg_notif_match)
+    deleted["suggestions"] = await db_manager.get_collection_manager(
+        "suggestions_suggestions"
+    ).delete_many(_scoped())
+
+    deleted["boosts"] = await db_manager.get_collection_manager(
+        "serverdata_boosts"
+    ).delete_many(_scoped())
+    deleted["boost_events"] = await db_manager.get_collection_manager(
+        "serverdata_boost_events"
+    ).delete_many(_scoped())
+    deleted["member_snapshots"] = await db_manager.get_collection_manager(
+        "serverdata_members"
+    ).delete_many(_scoped("id"))
+    deleted["dm_limit_records"] = await db_manager.get_collection_manager(
+        "serverdata_dm_limits"
+    ).delete_many(_scoped())
+    deleted["embed_edit_rights"] = await db_manager.get_collection_manager(
+        "embed_edit_rights"
+    ).delete_many(_scoped())
+
+    if guild_id is None:
+        deleted["suggestion_stats"] = await db_manager.get_collection_manager(
+            "suggestions_userstats"
+        ).delete_many({"user_id": uid})
+
+    logger.info(
+        f"User data deletion complete for user {uid} (guild={guild_id}): {deleted}"
+    )
+    return deleted
