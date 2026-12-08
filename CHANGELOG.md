@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased] - 2026-12-08 (new /help and in-bot artwork)
+
+### Changed
+- **Refreshed the `/help` menu artwork.** Every `/help` category now displays custom Empire of
+  Shadows arcane crest art, including animated thumbnails on the Overview and Guide & Info Board
+  pages, alongside matching artwork for suggestions, Would You Rather, guides, drops, boosts,
+  and privacy.
+
 ## [Unreleased] - 2026-12-07 (steady dashboard layout)
 
 ### Changed
