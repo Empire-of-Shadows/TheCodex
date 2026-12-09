@@ -13,6 +13,7 @@ from storage.log import get_logger
 from Features.role_safety import is_blocked
 from Features.NewMembers.dm_rate_limits import DmRateLimitStore
 from Features.NewMembers.pending_wipes import PendingWipeStore, aware as pending_wipe_aware
+from storage.settings.production_app import owns_stored_data
 
 
 # How long to wait after the bot is removed from a guild before wiping that
@@ -36,6 +37,9 @@ WIPE_NOT_DUE = "not_due"
 # that found the bot added back after the stamp landed (nothing deleted).
 PASS_FAILED = "pass_failed"
 WIPE_REJOINED = "rejoined"
+# This process is not the production application (storage/settings/production_app.py):
+# nothing is read, written or deleted, and the record stays for the production bot.
+WIPE_REFUSED = "refused"
 # The shortest wait before asking again whether a not-yet-due wipe is due.
 NOT_DUE_MIN_WAIT_SECONDS = 1.0
 
@@ -46,6 +50,24 @@ NOT_DUE_MIN_WAIT_SECONDS = 1.0
 STARTED_WIPE_RETRY_SECONDS = 60
 STARTED_WIPE_FAST_RETRIES = 3
 
+# A server the bot is not in but still holds stored data for: removed while the
+# bot was offline (no on_guild_remove ever arrived), or left over from a removal
+# whose wipe never ran or missed something. reconcile_departed_guilds finds it by
+# comparing what is stored against the servers the bot is in, and gives it a wipe
+# record due this long after it was found. Never an immediate delete, whatever the
+# live rule is, so one bad startup cannot delete anything: the wipe asks Discord
+# again when it falls due.
+RECONCILED_WIPE_GRACE_SECONDS = 48 * 60 * 60  # 48 hours
+# How often stored data is compared against the servers the bot is in.
+RECONCILE_INTERVAL_SECONDS = 6 * 60 * 60
+# At most this many new wipe records per comparison; the rest wait for the next one.
+RECONCILE_MAX_NEW_PER_RUN = 100
+# The collections whose guild ids say a server owns stored data. Each read is a
+# distinct over an index on guild_id, so a comparison never scans member data.
+RECONCILE_SOURCES = ("settings_guild_config", "guild_directory", "usage_daily")
+# How often the comparison loop checks whether the startup phases have finished.
+RECONCILE_STARTUP_POLL_SECONDS = 5
+
 # Where the bot stands with a guild, asked right before deleting anything.
 MEMBER_IN = "in"
 MEMBER_GONE = "gone"
@@ -54,6 +76,31 @@ MEMBER_UNKNOWN = "unknown"
 # How long a new-account join may wait on the stored DM limit before the bot
 # gives up on the DM and kicks. The kick must never wait on the database.
 DM_LIMIT_TIMEOUT_SECONDS = 1.5
+
+
+def stored_guild_id(raw) -> Optional[int]:
+    """The server a stored guild id names, or None when it names no real server.
+
+    Ids are stored as strings of ASCII digits (ints are accepted too). None, an
+    empty, padded, non-numeric or zero-led string, a bool, zero or a negative
+    number, and anything past a 64-bit snowflake are refused, so a bad row can
+    never reach a delete filter.
+    """
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        value = raw
+    elif isinstance(raw, str):
+        if not (raw.isascii() and raw.isdigit()):
+            return None
+        value = int(raw)
+        if str(value) != raw:
+            return None
+    else:
+        return None
+    if value <= 0 or value >= 2 ** 64:
+        return None
+    return value
 
 
 class GuildEventHandler:
@@ -131,6 +178,9 @@ class GuildEventHandler:
         # The startup task that re-arms stored schedules (held so it is not
         # garbage collected mid-flight; see setup()).
         self._restore_task: Optional[asyncio.Task] = None
+        # The loop that compares stored data against the servers the bot is in
+        # (see reconcile_forever), held for the same reason.
+        self._reconcile_task: Optional[asyncio.Task] = None
         # guild_id -> the delete phase of a wipe that has STARTED. It runs as its
         # own task so cancelling the timer cannot stop it half way.
         self._wipes_running: Dict[int, asyncio.Task] = {}
@@ -785,7 +835,17 @@ class GuildEventHandler:
         irreversibly delete the guild's config and history. The due time is
         stored (Settings.PendingGuildWipes) so a restart neither forgets the
         wipe nor runs it early; restore_pending_cleanups picks it up at startup.
+
+        Only the production application schedules one. Another application (a
+        development bot) can be invited to a production server and removed from
+        it while the production bot stays: its removal says nothing about
+        production's data, so it writes no record and arms no timer.
         """
+        if not owns_stored_data(self.bot):
+            self.logger.info(
+                f"Guild {guild_id}: not the production application, so no data cleanup is scheduled"
+            )
+            return
         existing = self._pending_cleanups.get(guild_id)
         if existing and not existing.done():
             return  # already scheduled
@@ -817,7 +877,13 @@ class GuildEventHandler:
         No further pass runs: the wipe checks membership before every retry and
         stops when the bot is back. A started wipe on file that is not running
         here (cut off by a restart) is dropped, not resumed.
+
+        Only the production application cancels anything: a development bot
+        invited to a server production has LEFT would otherwise cancel
+        production's wipe of it.
         """
+        if not owns_stored_data(self.bot):
+            return
         self._last_joined[guild_id] = datetime.now(timezone.utc)
         task = self._pending_cleanups.pop(guild_id, None)
         if task and not task.done():
@@ -1008,6 +1074,37 @@ class GuildEventHandler:
         if guild is not None:
             await self.setup_joined_guild(guild)
 
+    async def _stop_started_wipe_and_set_up(self, guild_id: int) -> None:
+        """The departed-server check found the bot in a server whose wipe has started.
+
+        The join path's answer, for a rejoin no on_guild_join reported (one inside a
+        gateway disconnect): stop the timer, let the delete pass in flight finish
+        (stopping it between two deletes helps nobody), delete nothing more, drop the
+        record and set the server up once. The wipe's own retry loop, sleeping between
+        passes, is stopped here rather than left to find the bot back at its next
+        wake-up (up to an hour away), so the server is not left part-wiped and not set
+        up in the meantime.
+
+        The pass is taken BEFORE the loop is cancelled: the loop's own bookkeeping
+        forgets the pass when the loop stops, and setting the server up while that
+        pass still deletes would delete the fresh setup.
+        """
+        await self.cancel_pending_cleanup(guild_id)
+        running = self._wipes_running.get(guild_id)
+        if running is not None and not running.done():
+            in_flight = self._wipe_passes.get(guild_id)
+            running.cancel()
+            await asyncio.wait({running})
+            if in_flight is not None and not in_flight.done():
+                self.logger.info(f"Waiting for the data cleanup pass of guild {guild_id} to finish")
+                try:
+                    await asyncio.shield(in_flight)
+                except Exception as e:
+                    self.logger.error(f"Data cleanup pass of guild {guild_id} ended with an error: {e}")
+            self._wipe_failed_step.pop(guild_id, None)
+        await self.wait_for_running_wipe(guild_id)
+        await self._drop_wipe_and_set_up(guild_id)
+
     async def _finish_wipe(self, guild_id: int, guild_name: str) -> str:
         """The delete phase, under the rule that outranks finishing it.
 
@@ -1028,8 +1125,11 @@ class GuildEventHandler:
         * A few retries come quickly, then hourly, so a step that always fails
           does not spin.
         Returns WIPE_DONE, WIPE_KEPT, WIPE_NOT_DUE or WIPE_RETRY (could not
-        stamp or read the record).
+        stamp or read the record), or WIPE_REFUSED with nothing touched when this
+        process is not the production application.
         """
+        if not owns_stored_data(self.bot):
+            return WIPE_REFUSED
         outcome = await self._wipe_pass(guild_id, guild_name, first=True)
         if outcome == WIPE_REJOINED:
             guild = self.bot.get_guild(guild_id)
@@ -1076,8 +1176,11 @@ class GuildEventHandler:
         No answer: nothing is deleted and the question is asked again hourly.
         A wipe that could not be stamped or read (WIPE_RETRY) is tried again
         hourly too, membership first, so a database hiccup at startup never
-        leaves it waiting for the next restart.
+        leaves it waiting for the next restart. Only the production application
+        resumes one; any other process leaves the record as it is.
         """
+        if not owns_stored_data(self.bot):
+            return
         while True:
             where = await self._guild_membership(guild_id)
             if where == MEMBER_GONE:
@@ -1121,8 +1224,13 @@ class GuildEventHandler:
         in the server (the cache, then Discord); if the bot is back, the record
         is dropped and the server set up, since data is never deleted from a
         server the bot is in (see _resume_started_wipe).
+
+        Only the production application re-arms anything: a development bot on the
+        same database is in none of these servers, and would wipe every one of them.
         """
         await self.bot.wait_until_ready()
+        if not owns_stored_data(self.bot):
+            return 0
         try:
             records = await self.pending_wipes.all()
         except Exception as e:
@@ -1130,9 +1238,8 @@ class GuildEventHandler:
             return 0
         armed = 0
         for record in records:
-            try:
-                guild_id = int(record["guild_id"])
-            except (KeyError, TypeError, ValueError):
+            guild_id = stored_guild_id(record.get("guild_id"))
+            if guild_id is None:
                 self.logger.error(f"Skipping a malformed stored data cleanup: {record!r}")
                 continue
             if record.get("started_at"):
@@ -1159,6 +1266,174 @@ class GuildEventHandler:
             armed += 1
             self.logger.info(f"Re-armed data cleanup for guild {guild_id}, due {due_at.isoformat()}")
         return armed
+
+    def _fully_started(self) -> bool:
+        """The gateway is ready AND on_ready's startup phases have all run."""
+        bot = self.bot
+        try:
+            ready = bool(bot.is_ready())
+        except Exception:
+            return False
+        return ready and bool(getattr(bot, "_init_done", False))
+
+    async def _stored_guild_name(self, guild_id: int) -> str:
+        """The name the server directory holds for a departed server, for the logs."""
+        try:
+            doc = await db_manager.get_collection_manager("guild_directory").find_one(
+                {"guild_id": str(guild_id)})
+        except Exception:
+            return ""
+        name = (doc or {}).get("name")
+        return name if isinstance(name, str) else ""
+
+    async def reconcile_departed_guilds(self, *, now: Optional[datetime] = None) -> int:
+        """Give every server the bot is not in, but still holds data for, a wipe record.
+
+        Covers what on_guild_remove never sees: a server that removed the bot while
+        it was offline, and leftovers of a removal whose wipe never ran or missed
+        something. Every server id that owns stored data (RECONCILE_SOURCES: the
+        config, the server directory including servers already marked left, the
+        usage counts) is compared with the servers the bot is in. One the bot is
+        not in, with no wipe record on file, gets a record due
+        RECONCILED_WIPE_GRACE_SECONDS from now and a timer; the wipe itself runs
+        through the usual path (_run_due_wipe: the record, the cache, then
+        Discord, where only "unknown guild" or "no access" counts as gone), so a
+        rejoin inside the window keeps everything.
+
+        Fails safe: nothing runs before the gateway is ready and the startup
+        phases are done, a bot that reports no servers judges nothing gone, an
+        unavailable server (a Discord outage) is a server the bot is in, an id
+        that names no real server is skipped, and one failing server does not
+        stop the rest. Returns how many new records were written. Only the production
+        application writes any (storage/settings/production_app.py).
+        """
+        bot = self.bot
+        if not self._fully_started():
+            self.logger.info("Departed-server check skipped: the bot has not finished starting")
+            return 0
+        if not owns_stored_data(bot):
+            return 0
+        # bot.guilds holds unavailable servers too (marked unavailable, never removed).
+        present = {g.id for g in list(bot.guilds or [])}
+        if not present:
+            self.logger.warning(
+                "Departed-server check skipped: the bot reports no servers, so none is judged gone"
+            )
+            return 0
+        try:
+            records = await self.pending_wipes.all()
+        except Exception as e:
+            self.logger.error(
+                f"Departed-server check skipped: could not read the stored data cleanups "
+                f"({type(e).__name__})"
+            )
+            return 0
+        on_file = {stored_guild_id(r.get("guild_id")) for r in records}
+        started = {stored_guild_id(r.get("guild_id")) for r in records if r.get("started_at")}
+
+        # A record for a server the bot IS in is cancelled whenever it is seen, not only
+        # when it falls due: the timer and the stored record (an unavailable server
+        # counts as in). One whose delete phase has started (here or before a restart)
+        # may have deleted part of the server already, so it ends the way a join does:
+        # the pass in flight finishes, nothing more is deleted, and the server is set up
+        # again (a rejoin during a gateway disconnect fires no on_guild_join).
+        for guild_id in sorted(g for g in on_file if g is not None and g in present):
+            try:
+                if guild_id in started or self._wipe_in_progress(guild_id):
+                    await self._stop_started_wipe_and_set_up(guild_id)
+                    self.logger.info(
+                        f"Guild {guild_id} has the bot in it; its started data cleanup is stopped "
+                        f"and the server is set up again"
+                    )
+                    continue
+                await self.cancel_pending_cleanup(guild_id)
+                self.logger.info(f"Guild {guild_id} has the bot in it; its stored data cleanup is cancelled")
+            except Exception as e:
+                self.logger.error(
+                    f"Could not cancel the data cleanup of guild {guild_id} ({type(e).__name__})"
+                )
+
+        stored: set = set()
+        skipped_ids = 0
+        for key in RECONCILE_SOURCES:
+            try:
+                raw_ids = await db_manager.get_collection_manager(key).collection.distinct("guild_id")
+            except Exception as e:
+                self.logger.error(f"Departed-server check could not read {key} ({type(e).__name__})")
+                continue
+            for raw in raw_ids:
+                guild_id = stored_guild_id(raw)
+                if guild_id is None:
+                    skipped_ids += 1
+                    continue
+                stored.add(guild_id)
+        if skipped_ids:
+            self.logger.warning(f"Departed-server check skipped {skipped_ids} stored id(s) that name no server")
+
+        departed = sorted(
+            gid for gid in stored
+            if gid not in present and gid not in on_file
+            and gid not in self._pending_cleanups and not self._wipe_in_progress(gid)
+        )
+        if not departed:
+            return 0
+        now = now or datetime.now(timezone.utc)
+        due_at = now + timedelta(seconds=RECONCILED_WIPE_GRACE_SECONDS)
+        written = 0
+        for guild_id in departed[:RECONCILE_MAX_NEW_PER_RUN]:
+            try:
+                name = await self._stored_guild_name(guild_id)
+                # Read with no await before the write: a server that came back
+                # while this ran is in the cache before on_guild_join fires.
+                if bot.get_guild(guild_id) is not None:
+                    continue
+                on_file_due = await self.pending_wipes.schedule(guild_id, name, due_at, now=now)
+            except Exception as e:
+                self.logger.error(
+                    f"Could not store the data cleanup of departed guild {guild_id} ({type(e).__name__})"
+                )
+                continue
+            written += 1
+            existing = self._pending_cleanups.get(guild_id)
+            if existing is None or existing.done():
+                self._pending_cleanups[guild_id] = asyncio.create_task(
+                    self._delayed_cleanup(guild_id, name, due_at=on_file_due)
+                )
+            self.logger.info(
+                f"Guild {name} ({guild_id}) holds stored data but the bot is not in it; "
+                f"its data cleanup is due {on_file_due.isoformat()} unless the bot is added back"
+            )
+        if len(departed) > RECONCILE_MAX_NEW_PER_RUN:
+            self.logger.info(
+                f"Departed-server check: {len(departed) - RECONCILE_MAX_NEW_PER_RUN} more server(s) "
+                f"wait for the next check"
+            )
+        return written
+
+    async def reconcile_forever(self) -> None:
+        """Run reconcile_departed_guilds after startup, then every RECONCILE_INTERVAL_SECONDS.
+
+        Starts only once the gateway is ready and on_ready's startup phases have
+        run (bot._init_done), and after the stored wipes were re-armed, so the
+        comparison sees every record on file.
+        """
+        await self.bot.wait_until_ready()
+        while not self._fully_started():
+            await asyncio.sleep(RECONCILE_STARTUP_POLL_SECONDS)
+        restore = self._restore_task
+        if restore is not None and not restore.done():
+            try:
+                await asyncio.shield(restore)
+            except Exception:
+                pass  # restore logs its own errors
+        while True:
+            try:
+                written = await self.reconcile_departed_guilds()
+                if written:
+                    self.logger.info(f"Departed-server check stored {written} new data cleanup(s)")
+            except Exception as e:
+                self.logger.error(f"Departed-server check failed ({type(e).__name__})", exc_info=True)
+            await asyncio.sleep(RECONCILE_INTERVAL_SECONDS)
 
     async def _delayed_cleanup(self, guild_id: int, guild_name: str, *,
                                due_at: datetime = None, persist: bool = False) -> None:
@@ -1237,7 +1512,12 @@ class GuildEventHandler:
         that pass finish (a few seconds), then is set up fresh by the join path,
         which waits for that pass; if the pass did not finish, nothing more is
         deleted and the data it had not reached yet is kept.
+
+        Only the production application goes further than this first check
+        (WIPE_REFUSED: nothing read, written or deleted, the record left for it).
         """
+        if not owns_stored_data(self.bot):
+            return WIPE_REFUSED
         try:
             if await self.pending_wipes.get(guild_id) is None:
                 self.logger.info(f"Data cleanup for guild {guild_id} was cancelled; keeping its data")
@@ -1295,6 +1575,10 @@ class GuildEventHandler:
         #   the bot leaves.  If the guild opted in, skip the relevant collections or mark
         #   them as archived instead of deleting.
         """
+        if stored_guild_id(guild_id) is None:
+            # Never reaches a filter: an empty or zero id would match the wrong rows.
+            self.logger.error(f"Refusing a data cleanup for an id that names no server: {guild_id!r}")
+            return False
         self.logger.info(f"Starting data cleanup for guild {guild_name} ({guild_id})")
         totals: dict[str, int] = {}
         # Which step is running, so a failed pass can say where it stopped.
@@ -1619,3 +1903,9 @@ async def setup(bot):
     # the task cannot be garbage collected.
     if guild_handler._restore_task is None or guild_handler._restore_task.done():
         guild_handler._restore_task = asyncio.create_task(guild_handler.restore_pending_cleanups())
+    # Find servers the bot is no longer in that still hold data (removed while
+    # the bot was offline, or left over from an earlier removal): after startup,
+    # then every few hours. Each gets a 48 hour wipe record (see
+    # reconcile_departed_guilds).
+    if guild_handler._reconcile_task is None or guild_handler._reconcile_task.done():
+        guild_handler._reconcile_task = asyncio.create_task(guild_handler.reconcile_forever())

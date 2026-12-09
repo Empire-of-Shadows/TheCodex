@@ -10,7 +10,13 @@ import { DashHero } from "../_engine/components/DashHero";
 // that the date moves only when the TEXT actually changed - a date bumped for a
 // markup edit claims terms changed on a day they did not. This one is a real
 // change, so it moves.
-const EFFECTIVE_DATE = "December 7, 2026";
+//
+// Bumped 2026-12-09: section 6 said a removed server's data goes "after a short
+// grace period". It now says exactly when (24 hours after a removal the bot sees,
+// 48 hours after it finds one that happened while it was offline, or a leftover),
+// that re-adding the bot inside that time keeps everything, and what is kept
+// (the audit log and members' own privacy choices).
+const EFFECTIVE_DATE = "December 9, 2026";
 
 export default function PrivacyPolicyPage() {
   const [user, setUser] = useState<User | null>(null);
@@ -175,8 +181,19 @@ export default function PrivacyPolicyPage() {
             entries, which are written by staff and also control your access to the server, and
             the admin audit log, which expires on its own after one year. Turning data collection
             off stops new records from being written but does not remove existing ones. Login
-            sessions expire automatically. If the bot is removed from a server, the data it
-            stored for that server is deleted after a short grace period.
+            sessions expire automatically.
+          </p>
+          <p>
+            <strong>If the bot is removed from a server,</strong> everything it stored for that
+            server is deleted 24 hours later, including the server's settings, guides and info board, Would
+            You Rather votes, scores, questions and submissions, suggestions and their votes, boost
+            and drop records, the whitelist, its color sets, the member, role and channel records,
+            its daily feature counts, and its name, icon and member count. If the bot was removed
+            while it was offline, or something from an earlier removal was left behind, the bot
+            finds it after it starts up (and checks again every few hours) and deletes it 48 hours
+            after it finds it. Adding the bot back within that time keeps everything. Two things
+            are kept: the admin audit log, which expires on its own after one year, and your own
+            privacy choices, which stay so that the bot keeps respecting them if it is added back.
           </p>
         </section>
 

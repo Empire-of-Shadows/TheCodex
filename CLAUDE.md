@@ -169,6 +169,53 @@ TheHost's; unset means every house press reads as unavailable.
   older than the last join, so every removal gets a full 24 h. No cross-process wipe lease is
   needed (checked 2026-12-05 in `docker/codex.sh`): the deploy script stops the old container before starting
   the new one, so two bot processes never overlap.
+- **Removals the bot never saw, and leftovers, get a 48 h wipe record** (owner decisions
+  2026-12-09). `reconcile_departed_guilds` (joining.py; `reconcile_forever` runs it once the
+  gateway is ready AND `bot._init_done`, after the restore, then every 6 h) takes the distinct
+  `guild_id`s of `settings_guild_config`, `guild_directory` (left rows included) and
+  `usage_daily` (`RECONCILE_SOURCES`, all indexed), and gives each server the bot is not in
+  (`bot.guilds`, unavailable servers counted as in) and with no `PendingGuildWipes` record a
+  record due `RECONCILED_WIPE_GRACE_SECONDS` (48 h) from detection, plus a timer. Never an
+  immediate delete; the wipe itself is the usual `_run_due_wipe` (record, cache, then Discord).
+  A bot reporting no servers judges nothing gone; at most `RECONCILE_MAX_NEW_PER_RUN` (100) new
+  records per run; an existing record (a live removal's 24 h) is never moved. Every stored id
+  goes through `stored_guild_id` (ASCII digits, no zero/negative/padding/leading zero) before
+  any filter, in the restore and in `_cleanup_guild_data` too. Kept on a wipe, by design:
+  `settings_audit_log` (its 365-day TTL) and `settings_user_privacy`, including its per-server
+  `guilds.<id>` choices (a member's opt-out, deleting it would opt them back in on a re-invite).
+  Pinned by `test_departed_server_reconcile.py`.
+- **Only the production application records, re-arms or wipes** (addendum 2026-12-09). "The
+  bot left" comes from the guild cache and `fetch_guild`, which answer for whichever
+  application is logged in; a development bot pointed at the production database is in none
+  of its servers, so it would give every community a record and wipe it 48 h later, and its
+  restore would re-arm every stored record. `storage/settings/production_app.py` holds
+  `PRODUCTION_APPLICATION_ID` (a CONSTANT, the `client_id` of the README invite, never env)
+  and `owns_stored_data(bot)` (True only when `bot.application_id` equals it; None anywhere
+  refuses; one warning per process). Gated in `joining.py`: `reconcile_departed_guilds`,
+  `restore_pending_cleanups`, `_run_due_wipe` (every timer's wipe), `_resume_started_wipe`
+  and `_finish_wipe` (the delete phase, the only way into `_cleanup_guild_data`); a refusal
+  is `WIPE_REFUSED` and touches nothing, the record stays for the production bot. The LIVE
+  paths are gated too (final review 2026-12-09): a development bot can be invited to a
+  production server and removed from it while the production bot stays, so
+  `schedule_guild_cleanup` (the live `on_guild_remove`) writes no record and arms no timer,
+  and `cancel_pending_cleanup` (the join, and the restore) cancels nothing in a
+  non-production process (a dev bot joining a server production has LEFT would cancel
+  production's wipe). The production bot's own removal and join behave as before, so a
+  development bot never wipes anything, not even its own test server. Each comparison
+  (`reconcile_departed_guilds`) also cancels, timer and record, every record of a server the
+  bot IS in, due or not. One whose wipe has STARTED (`started_at` on file, or a wipe running
+  here) may have deleted part of the server, so it ends like a join that no
+  `on_guild_join` reported (`_stop_started_wipe_and_set_up`): the timer and the wipe's
+  retry loop are stopped, the pass in flight finishes (it is taken before the loop is
+  cancelled, because the loop forgets it when stopped), nothing more is deleted, the record
+  is dropped and the server is set up once. The bot constructor must not pass `application_id=`: discord.py
+  would then report that value instead of the logged-in application's. Test fakes carry the
+  production id; `test_departed_server_reconcile.py` pins the refusals. The same guard
+  covers every `guild_directory` write in `Features/usage_tracking.py` (2026-12-09): the
+  ready sync and the hourly refresh both mark every server missing from this application's
+  list as left, so another process skips them (the refresh fetches nothing), and the join,
+  rename and leave writes too; its directory stays empty. Usage counts are recorded by any
+  application.
 - **New stored state goes in the wipe AND the privacy paths in the same pass.** A TTL is no
   reason to keep a departed server's or an erasing member's data a minute longer.
   `_cleanup_guild_data` deletes the four collections above, `PendingGuildWipes` LAST (a failed

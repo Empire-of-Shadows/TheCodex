@@ -22,6 +22,14 @@ return. When, and only when, the fetch ran to the end without an error and retur
 one server, every directory server missing from it is marked as left (while unavailable
 outage servers stay present).
 
+Only the production application writes the server directory (``storage/settings/
+production_app.py``, 2026-12-09): a development app invited to a production server, or
+pointed at the production database, is in none of production's other servers, so its sync
+and its hourly refresh would mark every one of them as left, and its join and leave events
+would mark a production server present or left by what happened to the development app. In
+any other process every directory write (sync, member counts, join, rename, leave) is
+skipped, and the hourly refresh fetches nothing; usage counts are not affected.
+
 The listeners never respond to an interaction and never raise; the error handler keeps
 ``bot.tree.on_error``.
 """
@@ -35,6 +43,7 @@ import discord
 from discord.ext import commands
 
 from storage.log import get_logger
+from storage.settings.production_app import owns_stored_data
 from storage.usage import (
     KIND_COMMAND,
     KIND_COMPONENT,
@@ -323,7 +332,14 @@ class UsageTracking(commands.Cog):
 
     # -- server directory ------------------------------------------------------
 
+    def _owns_directory(self) -> bool:
+        """Only the production application writes the server directory (see the module
+        docstring). A refusal is logged once per process by ``owns_stored_data``."""
+        return owns_stored_data(self.bot)
+
     async def sync_directory(self) -> Optional[Dict[str, Any]]:
+        if not self._owns_directory():
+            return None
         try:
             result = await self.directory.sync(list(self.bot.guilds), ready=self.bot.is_ready())
         except Exception as exc:
@@ -339,7 +355,10 @@ class UsageTracking(commands.Cog):
     async def refresh_member_counts(self) -> int:
         """One hourly refresh: store member counts, then mark as left every directory server
         missing from a COMPLETE, non-empty fetch (never from a failed or partial one). Any
-        error is logged and the loop carries on."""
+        error is logged and the loop carries on. A process that is not the production
+        application fetches nothing, writes nothing and returns 0."""
+        if not self._owns_directory():
+            return 0
         try:
             snapshot = await fetch_member_counts(self.bot)
             written = await self.directory.set_member_counts(snapshot.counts)
@@ -376,11 +395,15 @@ class UsageTracking(commands.Cog):
 
     @commands.Cog.listener()
     async def on_guild_join(self, guild: discord.Guild) -> None:
+        if not self._owns_directory():
+            return
         await self._directory_call("join", guild.id, self.directory.upsert(guild))
 
     @commands.Cog.listener()
     async def on_guild_update(self, before: discord.Guild, after: discord.Guild) -> None:
         if before.name == after.name and before.icon == after.icon:
+            return
+        if not self._owns_directory():
             return
         await self._directory_call(
             "update", after.id, self.directory.upsert(after, with_member_count=False)
@@ -388,6 +411,8 @@ class UsageTracking(commands.Cog):
 
     @commands.Cog.listener()
     async def on_guild_remove(self, guild: discord.Guild) -> None:
+        if not self._owns_directory():
+            return
         await self._directory_call("leave", guild.id, self.directory.mark_left(guild.id))
 
 

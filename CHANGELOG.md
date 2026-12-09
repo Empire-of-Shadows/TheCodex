@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased] - 2026-12-09 (servers removed while the bot was offline)
+
+### Fixed
+- **A server that removes the bot while the bot is offline now has its data deleted too.**
+  Before, the bot only noticed a removal that happened while it was running, so a server
+  that removed it during a restart kept its data forever. The bot now notices after it
+  starts up (and checks again every few hours), and deletes that server's data 48 hours
+  after it noticed. Adding the bot back within that time keeps everything. A removal the
+  bot sees as it happens still deletes the data after 24 hours, as before.
+- **Data left behind by servers that removed the bot earlier is now cleaned up.** Anything
+  an earlier removal left behind, such as a server's daily feature counts and its stored
+  name and member count, is now found by the same check and deleted 48 hours later.
+
 ## [Unreleased] - 2026-12-08 (new /help and in-bot artwork)
 
 ### Changed

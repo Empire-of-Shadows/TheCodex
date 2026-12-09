@@ -8,6 +8,11 @@ kept forever. It is now one document per guild in
 
     {guild_id, guild_name, removed_at, due_at, started_at?}
 
+A server the bot was removed from while it was offline, or one left over from
+an earlier removal, gets the same record with a 48 hour due time from the moment
+it is found (``GuildEventHandler.reconcile_departed_guilds``); ``removed_at`` is
+then when it was found.
+
 The document is the promise to wipe. It is written when the bot leaves, read
 back at startup (an overdue wipe then runs promptly), deleted when the bot
 rejoins BEFORE the wipe starts, and deleted by the wipe itself as its last
