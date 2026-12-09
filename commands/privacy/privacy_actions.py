@@ -66,11 +66,15 @@ async def set_privacy_flag(
         mgr = db_manager.get_collection_manager("settings_user_privacy")
         now = int(time.time())
         target_field = "features" if guild_id is None else f"guilds.{guild_id}"
+        # Write only the switch that changed: writing the whole map would undo a
+        # dashboard save to another switch that landed after the read above. A new
+        # document still gets the full map, with the other switches off.
+        siblings = {f"{target_field}.{name}": False for name in current if name != key}
         await mgr.collection.update_one(
             {"user_id": str(user_id)},
             {
-                "$set": {target_field: current, "updated_at": now},
-                "$setOnInsert": {"user_id": str(user_id), "created_at": now},
+                "$set": {f"{target_field}.{key}": current[key], "updated_at": now},
+                "$setOnInsert": {"user_id": str(user_id), "created_at": now, **siblings},
             },
             upsert=True,
         )

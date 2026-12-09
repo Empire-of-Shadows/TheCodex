@@ -9,11 +9,17 @@
   and privacy.
 
 ### Fixed
+- **Switching servers on the dashboard now loads the new server's page fresh.** A page could
+  keep showing the previous server's settings while the new one loaded, or after it failed to
+  load, and saving could copy those old values onto the server you had just picked.
 - **Privacy choices made for one server now work.** In `/privacy` you can turn off Would You
   Rather, suggestions, boost tracking or the member record for just the server you are in.
   Those choices were saved but not applied: only the All Servers choice had any effect. Now a
   switch set for one server is respected in that server and nothing new is stored about you
   there for that feature. Other servers are unaffected.
+- **Flipping one privacy switch no longer undoes another.** If you changed a privacy setting
+  on the dashboard while `/privacy` was open, flipping a different switch in `/privacy` could
+  quietly put the dashboard change back. Each switch now saves on its own.
 
 ## [Unreleased] - 2026-12-07 (steady dashboard layout)
 

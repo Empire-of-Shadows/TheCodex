@@ -10,6 +10,7 @@ import {
 import LoginPage from "./pages/LoginPage";
 import DashboardPage from "./pages/DashboardPage";
 import PageSkeleton from "./components/PageSkeleton";
+import { PerGuild } from "./components/PerGuild";
 import { AppFooter } from "./_engine/components/AppFooter";
 import { GuildProvider } from "./_engine/components/overview/GuildContext";
 import { api } from "./api/client";
@@ -47,7 +48,7 @@ export default function App() {
           <Route path="/me" element={<MeOrRedirect />} />
           {/* One server's own page. Everything the home used to draw inline for
               a picked server lives here, beside that server's other pages. */}
-          <Route path="/me/guilds/:guildId/overview" element={<OverviewPage />} />
+          <Route path="/me/guilds/:guildId/overview" element={<PerGuild><OverviewPage /></PerGuild>} />
           <Route path="/me/privacy" element={<PrivacyPage />} />
 
           {/* Admin config lives under /settings: the hub, then one server's
@@ -56,9 +57,18 @@ export default function App() {
               segments deep where the legacy forms are two and three, so the
               parameterised redirects cannot swallow them. */}
           <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/settings/guilds/:guildId/settings" element={<AdminSettingsPage />} />
-          <Route path="/settings/guilds/:guildId/audit-log" element={<AdminAuditLogPage />} />
-          <Route path="/settings/guilds/:guildId/builder" element={<BuilderPage />} />
+          <Route
+            path="/settings/guilds/:guildId/settings"
+            element={<PerGuild><AdminSettingsPage /></PerGuild>}
+          />
+          <Route
+            path="/settings/guilds/:guildId/audit-log"
+            element={<PerGuild><AdminAuditLogPage /></PerGuild>}
+          />
+          <Route
+            path="/settings/guilds/:guildId/builder"
+            element={<PerGuild><BuilderPage /></PerGuild>}
+          />
 
           {/* Fleet staff dashboard - server-gated on codex.* staff permissions. */}
           <Route path="/staff" element={<StaffPage />} />
