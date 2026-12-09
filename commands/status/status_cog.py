@@ -123,6 +123,8 @@ class SetStatusModal(SupportAwareModalMixin, discord.ui.Modal, title="Set Bot St
             )
             return
 
+        from Features.usage_tracking import record_success
+        record_success(interaction, "admin", "status_set")
         logger.info(f"{interaction.user} set status: {atype}: {name}")
         await interaction.response.send_message(
             f"✅ Status set - **{atype}**: `{name}`", ephemeral=True
@@ -184,6 +186,8 @@ class SavePresetModal(SupportAwareModalMixin, discord.ui.Modal, title="Save Stat
             )
             return
 
+        from Features.usage_tracking import record_success
+        record_success(interaction, "admin", "status_saved")
         msg = f"✅ Saved preset **{pname}** - {atype}: `{name}`"
         if self._apply_now:
             try:

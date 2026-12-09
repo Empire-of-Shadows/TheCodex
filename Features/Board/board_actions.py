@@ -75,6 +75,10 @@ _NOT_RUN = frozenset({
 # TheHost refusing THIS BOT (a wiring fault, worded for a log, not a member).
 _REFUSED_CALLER = "not_allowed"
 
+# TheHost's successful answer that changed nothing: the member is already in
+# that house. Only the usage count reads it.
+_HOUSE_NO_CHANGE = "already_in_house"
+
 CUSTOM_ID_SELECT = f"{_PREFIX}:_select"
 
 
@@ -196,6 +200,10 @@ async def _handle_reply(interaction: discord.Interaction, response_id: str) -> N
         response, board_data, guild=interaction.guild, member=interaction.user
     )
     await interaction.response.send_message(view=layout, ephemeral=True)
+    # Counted only once the reply is shown: a board that is gone or an option that no
+    # longer exists is not a use.
+    from Features.usage_tracking import record_success
+    record_success(interaction, "board", "action")
 
 
 async def _handle_channel(interaction: discord.Interaction, channel_id: str) -> None:
@@ -225,9 +233,11 @@ async def _handle_role(interaction: discord.Interaction, role_id: str) -> None:
         )
         return
 
+    from Features.usage_tracking import record_success
     try:
         if role in member.roles:
             await member.remove_roles(role, reason="Info board role toggle")
+            record_success(interaction, "board", "role_removed")
             await interaction.response.send_message(
                 f"Removed **{role.name}** from you.", ephemeral=True
             )
@@ -236,6 +246,7 @@ async def _handle_role(interaction: discord.Interaction, role_id: str) -> None:
                 await interaction.response.send_message(blocked_role_reason(role), ephemeral=True)
                 return
             await member.add_roles(role, reason="Info board role toggle")
+            record_success(interaction, "board", "role_added")
             await interaction.response.send_message(
                 f"Gave you **{role.name}**!", ephemeral=True
             )
@@ -280,6 +291,11 @@ async def _handle_house(interaction: discord.Interaction, role_id: str) -> None:
 
     if result.ok:
         text = str(result.data.get("message") or "") or "You are in that house now."
+        # Counted once TheHost has made the change. Its "already in that house"
+        # answer changed nothing, so it is not. A success carries its code in data.
+        if str(result.data.get("code") or "") != _HOUSE_NO_CHANGE:
+            from Features.usage_tracking import record_success
+            record_success(interaction, "board", "house_join")
     elif (
         result.answered
         and result.reason

@@ -134,6 +134,8 @@ async def clone_embed(interaction: discord.Interaction, message: discord.Message
         view=view,
         ephemeral=True,
     )
+    from Features.usage_tracking import record_success
+    record_success(interaction, "embeds", "clone_opened")
     # Stored so the view can clear itself on timeout.
     view._interaction = interaction
 

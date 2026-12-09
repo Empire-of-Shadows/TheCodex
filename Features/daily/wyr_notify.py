@@ -297,15 +297,18 @@ async def apply_subscription(interaction: discord.Interaction, *, subscribe: boo
         await _reply(interaction, blocked_role_reason(role), None)
         return
 
+    from Features.usage_tracking import record_success
     try:
         if subscribe and not already_has:
             await member.add_roles(role, reason="WYR notifications: member opted in")
+            record_success(interaction, "wyr", "pings_on")
             logger.info(f"Gave WYR ping role to {member} ({member.id}) in guild {guild.id}")
             # Opting in clears any earlier "not interested" so the prompt works
             # normally again if they later opt back out and change their mind.
             await set_dismissed(guild.id, member.id, False)
         elif not subscribe and already_has:
             await member.remove_roles(role, reason="WYR notifications: member opted out")
+            record_success(interaction, "wyr", "pings_off")
             logger.info(f"Removed WYR ping role from {member} ({member.id}) in guild {guild.id}")
             # An explicit opt-out is an answer, not an accident - stop offering.
             await set_dismissed(guild.id, member.id, True)

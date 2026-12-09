@@ -585,15 +585,18 @@ async def _handle_role_action(interaction: discord.Interaction, role_id: str, re
 		await reply(interaction, "That role no longer exists.")
 		return
 
+	from Features.usage_tracking import record_success
 	try:
 		if role in member.roles:
 			await member.remove_roles(role, reason="Guide role toggle")
+			record_success(interaction, "guide", "role_removed")
 			await reply(interaction, f"Removed **{role.name}** from you.")
 		else:
 			if is_blocked(role, where="guide"):
 				await reply(interaction, blocked_role_reason(role))
 				return
 			await member.add_roles(role, reason="Guide role toggle")
+			record_success(interaction, "guide", "role_added")
 			await reply(interaction, f"Gave you **{role.name}**!")
 	except discord.Forbidden:
 		await reply(interaction, "I don't have permission to manage that role.")
@@ -776,11 +779,26 @@ async def close_expired_guides(client: Any) -> int:
 # Interaction Dispatch
 # ─────────────────────────────────────────────────────────────────────────────
 
+#: Usage metric of a guide click that was answered, by the clicked component's name
+#: (``g:<action>``); every other guide component counts as ``nav``. The same metrics the
+#: press used to record before 2026-12-09, when a closed guide or a click on someone else's
+#: guide counted too.
+_PRESS_METRICS = {"g:search": "search", "g:channel": "action"}
+
+
+def _press_metric(custom_id: str) -> str:
+	return _PRESS_METRICS.get(":".join(custom_id.split(":")[:2]), "nav")
+
+
 async def _dispatch_action(
 	interaction: discord.Interaction, action: str, target: str | None,
-	guild_id: int, session: Dict[str, Any],
+	guild_id: int, session: Dict[str, Any], *, metric: str,
 ):
-	"""Route a decoded action to the appropriate handler."""
+	"""Route a decoded action to the appropriate handler.
+
+	``metric`` is the usage metric counted once the click was answered; a role toggle
+	counts its own (``role_added`` / ``role_removed``) where it succeeds."""
+	from Features.usage_tracking import record_success
 	message_id = interaction.message.id
 	path = list(session.get("path") or [])
 
@@ -788,20 +806,24 @@ async def _dispatch_action(
 		layout = await guide_manager.get_page_view(guild_id, path, target, interaction=interaction)
 		await interaction.response.edit_message(view=layout)
 		await _after_edit(interaction, session, message_id, path)
+		record_success(interaction, "guide", metric)
 
 	elif action == "back":
 		layout = await guide_manager.handle_back(guild_id, path, interaction=interaction)
 		await interaction.response.edit_message(view=layout)
 		await _after_edit(interaction, session, message_id, path)
+		record_success(interaction, "guide", metric)
 
 	elif action == "home":
 		layout = await guide_manager.get_home_view(guild_id, path, interaction=interaction)
 		await interaction.response.edit_message(view=layout)
 		await _after_edit(interaction, session, message_id, path)
+		record_success(interaction, "guide", metric)
 
 	elif action == "search":
 		modal = GuideSearchModal(guild_id, session)
 		await interaction.response.send_modal(modal)
+		record_success(interaction, "guide", metric)
 
 	elif action in ("channel", "role"):
 		handler = _handle_channel_action if action == "channel" else _handle_role_action
@@ -809,6 +831,8 @@ async def _dispatch_action(
 			await handler(interaction, target, reply=_reply_beside_private_guide(message_id))
 		else:
 			await handler(interaction, target)
+		if action == "channel":
+			record_success(interaction, "guide", metric)
 
 
 async def dispatch_guide_interaction(interaction: discord.Interaction) -> bool:
@@ -868,9 +892,14 @@ async def dispatch_guide_interaction(interaction: discord.Interaction) -> bool:
 				layout = await guide_manager.get_page_view(guild_id, path, page_id, interaction=interaction)
 				await interaction.response.edit_message(view=layout)
 				await _after_edit(interaction, session, interaction.message.id, path)
+				# Counted only once the page is shown: a closed guide or someone
+				# else's (answered by _open_session above) is not a use.
+				from Features.usage_tracking import record_success
+				record_success(interaction, "guide", "nav")
 				return True
 
-			await _dispatch_action(interaction, action, target, guild_id, session)
+			metric = _press_metric(custom_id)
+			await _dispatch_action(interaction, action, target, guild_id, session, metric=metric)
 			return True
 
 	except Exception as e:

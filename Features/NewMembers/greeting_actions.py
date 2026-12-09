@@ -10,6 +10,14 @@ from utils.component_builders import strip_duplicate_suffix
 
 logger = get_logger("GreetingActions")
 
+
+def _answered(interaction) -> None:
+    """Count one greeting button or menu pick once its answer was shown (owner rulings
+    2026-12-09): a refusal ("not available", "no rules channel") and an error count nothing.
+    The metric is the one the press had before, ``greeting:button``."""
+    from Features.usage_tracking import record_success
+    record_success(interaction, "greeting", "button")
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Action Registry
 # ─────────────────────────────────────────────────────────────────────────────
@@ -63,6 +71,7 @@ def decode_custom_id(raw: str) -> tuple[str | None, dict]:
 async def _handle_open_guide(interaction, params: dict):
     from Features.Guide.guide import open_private_guide
     await open_private_guide(interaction)
+    _answered(interaction)
 
 
 async def _handle_server_info(interaction, params: dict):
@@ -102,6 +111,7 @@ async def _handle_server_info(interaction, params: dict):
     embed.set_footer(text="Welcome to our community!")
     embed.timestamp = discord.utils.utcnow()
     await interaction.response.send_message(embed=embed, ephemeral=True)
+    _answered(interaction)
 
 
 async def _handle_channel_list(interaction, params: dict):
@@ -140,6 +150,7 @@ async def _handle_channel_list(interaction, params: dict):
 
     embed.set_footer(text="Explore all our channels!")
     await interaction.response.send_message(embed=embed, ephemeral=True)
+    _answered(interaction)
 
 
 async def _handle_getting_started(interaction, params: dict):
@@ -191,11 +202,13 @@ async def _handle_getting_started(interaction, params: dict):
 
     embed.set_footer(text="Welcome to the community!")
     await interaction.response.send_message(embed=embed, ephemeral=True)
+    _answered(interaction)
 
 
 async def _handle_suggest(interaction, params: dict):
     from Features.suggestion.suggest import SuggestionModal
     await interaction.response.send_modal(SuggestionModal("Bot Feature"))
+    _answered(interaction)
 
 
 async def _handle_browse_drops(interaction, params: dict):
@@ -216,14 +229,18 @@ async def _handle_browse_drops(interaction, params: dict):
             sort=[("expires", 1)],
         )
     except Exception:
-        drops = []
+        drops = None
 
     if not drops:
         await interaction.response.send_message("No free gaming drops available right now. Check back later!", ephemeral=True)
+        # An empty list is an answer; a failed read shown the same way is not a use.
+        if drops is not None:
+            _answered(interaction)
         return
 
     embeds = cog._create_drop_embeds(drops, "Free Gaming Drops")
     await interaction.response.send_message(embed=embeds[0], ephemeral=True)
+    _answered(interaction)
 
 
 async def _handle_server_rules(interaction, params: dict):
@@ -245,6 +262,7 @@ async def _handle_server_rules(interaction, params: dict):
     )
     embed.set_footer(text="Following the rules keeps our community safe!")
     await interaction.response.send_message(embed=embed, ephemeral=True)
+    _answered(interaction)
 
 
 async def _handle_role_info(interaction, params: dict):
@@ -255,6 +273,7 @@ async def _handle_role_info(interaction, params: dict):
 
     if not roles:
         await interaction.response.send_message("No roles to display.", ephemeral=True)
+        _answered(interaction)   # an empty overview is still the overview
         return
 
     # Cap at 20 to avoid embed limits
@@ -269,6 +288,7 @@ async def _handle_role_info(interaction, params: dict):
     if len(roles) > 20:
         embed.set_footer(text=f"Showing top 20 of {len(roles)} roles")
     await interaction.response.send_message(embed=embed, ephemeral=True)
+    _answered(interaction)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

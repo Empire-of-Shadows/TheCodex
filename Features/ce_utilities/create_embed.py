@@ -528,6 +528,8 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
                         free_color_access=free_colors,
                     )
                 )
+                from Features.usage_tracking import record_success
+                record_success(interaction, "embeds", "edit_opened")
             except Exception as e:
                 logger.error(f"Failed to send edit modal: {e}", exc_info=True)
                 if not interaction.response.is_done():
@@ -554,6 +556,8 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
                 cache_update_callback=functools.partial(self.update_cache, guild_id=guild_id),
             )
             await interaction.response.send_modal(modal)
+            from Features.usage_tracking import record_success
+            record_success(interaction, "embeds", "create_opened")
         except Exception as e:
             logger.error(f"Error opening create modal for {interaction.user}: {e}", exc_info=True)
             if not interaction.response.is_done():

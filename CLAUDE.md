@@ -216,6 +216,31 @@ TheHost's; unset means every house press reads as unavailable.
   list as left, so another process skips them (the refresh fetches nothing), and the join,
   rename and leave writes too; its directory stays empty. Usage counts are recorded by any
   application.
+- **A direct action's usage count is recorded where it SUCCEEDED, never on the press** (owner
+  rulings 2026-12-09). `Features/usage_tracking.py`'s maps hold only views and navigation; a
+  role, house, vote, ping, review switch, form opening or bank add calls
+  `record_success(interaction, feature, metric)` after the change landed, so a refused press
+  and one that changed nothing count nothing, and an undo has its own metric (`role_added` /
+  `role_removed`, `vote_cast` / `vote_changed` / `vote_removed`, `pings_on` / `pings_off`,
+  `review_marked_nsfw` / `review_unmarked_nsfw`). Such a custom id goes in
+  `SUCCESS_COUNTED_COMPONENTS` (or a select value in `SUCCESS_COUNTED_SELECT_ACTIONS`) or the
+  `g:` / `b:` fallbacks count the press again. A command that sends a refusal, setup notice or
+  error from inside its own body completes like a success, so it cannot stay on
+  `COMMAND_FEATURE_MAP` either: it goes in `SUCCESS_COUNTED_COMMANDS` and calls
+  `record_success` once its answer was shown (`/whitelist`, `/suggestions`, `/wyr stats`,
+  `leaderboard`, `notify`, `results`, `/wyrbank review`, each under its old metric). Only a
+  refusal through an `app_commands` check (the `/status` and `/wyrbank` owner checks, the
+  embed and whitelist permission checks) never reaches the completion event. The same holds
+  for a button whose handler answers a refusal itself: the WYR Show Results button, every
+  guide click (a closed guide and someone else's guide are answered in `_open_session`), a
+  board reply and every greeting button or menu pick (`greeting_actions._answered`) are
+  counted where they were answered, under the metric the press had. `record_success` sets `event` only when the
+  click itself is not already counted, so the headline stays one per click; a plain
+  `record_feature` reached from a counted command or click passes `event=False` the same way
+  (WYR approval, `/suggest`'s builder, `/suggest <text>`'s stored suggestion). Admin panel,
+  privacy panel and `/help` presses stay raw press counts. Every new metric needs a label in
+  `dashboard/frontend/src/components/staff/featureLabels.ts`, looked up by metric alone across
+  features. Pinned by `test_usage_success_counts.py`.
 - **New stored state goes in the wipe AND the privacy paths in the same pass.** A TTL is no
   reason to keep a departed server's or an erasing member's data a minute longer.
   `_cleanup_guild_data` deletes the four collections above, `PendingGuildWipes` LAST (a failed

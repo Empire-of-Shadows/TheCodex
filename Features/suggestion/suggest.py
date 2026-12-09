@@ -57,6 +57,17 @@ OPTED_OUT_VOTE_NOTICE = (
     "the privacy page of the dashboard."
 )
 
+#: What ``add_vote`` did, in its result's ``outcome``. Each is counted as its own
+#: usage metric once stored (see ``SuggestionView._handle_vote``).
+VOTE_ADDED = "added"
+VOTE_CHANGED = "changed"
+VOTE_REMOVED = "removed"
+_VOTE_OUTCOME_METRICS = {
+    VOTE_ADDED: "vote_cast",
+    VOTE_CHANGED: "vote_changed",
+    VOTE_REMOVED: "vote_removed",
+}
+
 
 async def write_anonymous_author_audit(*, guild_id, suggestion_id: str, author) -> bool:
     """Record who wrote a forced-anonymous suggestion, for staff to look up.
@@ -179,6 +190,10 @@ class SuggestionView(SupportAwareViewMixin, discord.ui.View):
 
                 if result["success"]:
                     logger.info(f"Vote processed successfully: {result['message']}")
+                    metric = _VOTE_OUTCOME_METRICS.get(result.get("outcome"))
+                    if metric:
+                        from Features.usage_tracking import record_success
+                        record_success(interaction, "suggestions", metric)
                     vote_counts = await self.db_manager.get_vote_counts(suggestion_id)
                     embed = interaction.message.embeds[0] if interaction.message.embeds else None
 
@@ -911,7 +926,8 @@ class SuggestionDatabaseManager:
                     # 1. Same type on file: this click takes it back.
                     if await votes.delete_one({**key, "vote_type": vote_type}):
                         logger.info(f"Removed {vote_type} vote from user {user_id} for suggestion {suggestion_id}")
-                        return {"success": True, "message": f"Removed your {vote_type} vote"}
+                        return {"success": True, "message": f"Removed your {vote_type} vote",
+                                "outcome": VOTE_REMOVED}
 
                     # 2. Another type on file: switch it.
                     if await votes.update_one(
@@ -920,7 +936,8 @@ class SuggestionDatabaseManager:
                     ):
                         logger.info(
                             f"Changed vote to {vote_type} for user {user_id} on suggestion {suggestion_id}")
-                        return {"success": True, "message": f"Changed vote to {vote_type}"}
+                        return {"success": True, "message": f"Changed vote to {vote_type}",
+                                "outcome": VOTE_CHANGED}
 
                     # 3. No vote on file: add one.
                     try:
@@ -931,7 +948,8 @@ class SuggestionDatabaseManager:
                         continue
                     await self._update_user_stats(user_id, "votes_cast")
                     logger.info(f"Added new {vote_type} vote from user {user_id} for suggestion {suggestion_id}")
-                    return {"success": True, "message": f"Added {vote_type} vote"}
+                    return {"success": True, "message": f"Added {vote_type} vote",
+                            "outcome": VOTE_ADDED}
 
                 logger.warning(f"Vote by user {user_id} on suggestion {suggestion_id} kept changing under it")
                 return {"success": False, "message": "Failed to process vote"}
@@ -1311,8 +1329,10 @@ class SuggestionCog(commands.Cog):
                 initial_anonymous=anonymous,
             )
             await interaction.response.send_message(view=view, ephemeral=True)
+            # Not an event: /suggest itself is the counted use, so not a second one.
             from Features.usage_tracking import record_feature
-            record_feature(getattr(self, "bot", None), interaction.guild_id, "suggestions", "submit_opened")
+            record_feature(getattr(self, "bot", None), interaction.guild_id, "suggestions",
+                           "submit_opened", event=False)
 
     @app_commands.command(name="suggestions", description="Browse and search this server's suggestions")
     @app_commands.guild_only()
@@ -1388,6 +1408,9 @@ class SuggestionCog(commands.Cog):
         logger.info(
             f"Suggestions browser sent to user {interaction.user.id}: {view.total} total results")
         await interaction.followup.send(view=view, ephemeral=True)
+        # Counted only once the browser is shown, never for the setup notice above.
+        from Features.usage_tracking import record_success
+        record_success(interaction, "suggestions", "view")
 
     def cog_unload(self):
         logger.info("Unloading SuggestionCog")
@@ -1556,8 +1579,11 @@ class SuggestionCog(commands.Cog):
                 suggestion_id = await self.db_manager.create_suggestion(
                     user.id, suggestion_text, anonymous, category, guild_id=interaction.guild.id
                 )
-                from Features.usage_tracking import record_feature
-                record_feature(getattr(self, "bot", None), interaction.guild.id, "suggestions", "submitted")
+                # A use of its own from the builder's Submit (no counted id), but not
+                # from `/suggest <text>`, which is already counted as the command.
+                from Features.usage_tracking import counts_as_interaction, record_feature
+                record_feature(getattr(self, "bot", None), interaction.guild.id, "suggestions",
+                               "submitted", event=not counts_as_interaction(interaction))
 
                 # Prepare embeds
                 status_colors = {

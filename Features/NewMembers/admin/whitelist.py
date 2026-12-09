@@ -917,6 +917,9 @@ class WhitelistGroup(commands.Cog):
             f"in guild {guild.name}"
         )
         await interaction.response.send_message(view=card, ephemeral=True)
+        # Counted only once the card is shown: "User Not Found" and an error are not a use.
+        from Features.usage_tracking import record_success
+        record_success(interaction, "admin", "command")
 
 
 async def setup(bot: commands.Bot):

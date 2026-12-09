@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased] - 2026-12-09 (feature counts on the staff page)
+
+### Changed
+- **The staff page's feature counts now count only what actually happened.** A button press
+  or command that was refused, hit a setup notice or an error, or changed nothing is no
+  longer counted, and undoing something (taking a
+  role back off, turning question pings off, taking back a vote) is shown on its own line
+  instead of being added to the same number.
+
 ## [Unreleased] - 2026-12-09 (servers removed while the bot was offline)
 
 ### Fixed

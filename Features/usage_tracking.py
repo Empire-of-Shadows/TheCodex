@@ -57,101 +57,196 @@ from utils.component_builders import strip_duplicate_suffix
 logger = get_logger("UsageTracking")
 
 
-def record_feature(bot: Any, guild_id: Any, feature: str, metric: str = "use", *, count: int = 1) -> bool:
-    """Record a per-feature, per-server domain event without raising."""
+def record_feature(bot: Any, guild_id: Any, feature: str, metric: str = "use", *, count: int = 1,
+                   event: bool = True) -> bool:
+    """Record a per-feature, per-server domain event without raising.
+
+    ``event`` is passed to ``UsageCounter.record_feature``: leave it True for a feature with
+    no counted interaction of its own; ``record_success`` decides it for an action."""
     counter = getattr(bot, "usage_counter", None)
     if counter is None:
         return False
     try:
-        return bool(counter.record_feature(guild_id, feature, metric, count=count))
+        return bool(counter.record_feature(guild_id, feature, metric, count=count, event=event))
     except Exception:
         return False
 
 
-#: A command that only opens a form, builder or picker is counted as ``<action>_opened``:
-#: discord.py reports it complete when the form opens. The finished action is recorded
-#: where it succeeds: ``embeds:create`` (``EmbedConfirmView._on_post``), ``embeds:edit``
-#: (``EditEmbedModal.on_submit``), ``embeds:clone`` (``_CloneDestinationView._clone_to``),
-#: ``wyr:submit`` (``WYR.process_submission``), ``suggestions:submitted``
-#: (``SuggestionCog._create_suggestion_post``). ``suggest`` is not listed: run with text it
-#: submits straight away, so ``suggest_command`` records ``submit_opened`` itself, only
-#: when it opens the builder.
+def counts_as_interaction(interaction: Any) -> bool:
+    """Whether this cog counts the interaction itself in ``total``: a slash command or
+    context menu (counted when it completes), or a component or form submit whose id
+    ``USAGE_RULES`` names. Never raises."""
+    try:
+        if getattr(interaction, "type", None) == discord.InteractionType.application_command:
+            return True
+        return interaction_usage(interaction) is not None
+    except Exception:
+        return False
+
+
+def record_success(interaction: Any, feature: str, metric: str) -> bool:
+    """Count one member action that actually happened (owner rulings 2026-12-09).
+
+    Called on the line after the action succeeded, never on a refusal or a press that
+    changed nothing. When the interaction is already counted in ``total`` this is the
+    filtered mirror of that click, so it is not an event (``event=False``, as a mapped
+    press used to be) and the staff headline ``total + event_total`` stays one count per
+    click; an interaction this cog does not count (a button with a random id, an
+    unnamed form) is an event. Never raises."""
+    return record_feature(
+        getattr(interaction, "client", None),
+        getattr(interaction, "guild_id", None),
+        feature,
+        metric,
+        event=not counts_as_interaction(interaction),
+    )
+
+
+#: Map-derived feature counts are recorded when the command completes or the component
+#: is pressed, so they suit only views and navigation, where pressing IS the use. Every
+#: direct action is counted where it succeeds instead (owner rulings 2026-12-09): a
+#: refusal, a cooldown, a failed check or a press that changed nothing records nothing,
+#: and an undo has its own metric. Those hooks, each one ``record_success``:
+#:
+#: - ``embeds:create_opened`` / ``edit_opened`` (``EmbedGroup._open_create_modal`` /
+#:   ``EmbedGroup.edit``), ``embeds:clone_opened`` (``clone_embed``),
+#:   ``wyr:submit_opened`` (``WYRCommandGroup.wyr_submit``) and ``wyr:reject_opened``
+#:   (``WYR.handle_submission_reject``, review post only): once the form, builder or
+#:   picker is actually shown. The finished actions were already counted where they
+#:   succeed: ``embeds:create`` (``EmbedConfirmView._on_post``), ``embeds:edit``
+#:   (``EditEmbedModal.on_submit``), ``embeds:clone`` (``_CloneDestinationView._clone_to``),
+#:   ``wyr:submit`` (``WYR.process_submission``), ``wyr:review`` (approve / reject),
+#:   ``suggestions:submitted`` (``SuggestionCog._create_suggestion_post``), and
+#:   ``suggestions:submit_opened`` (``suggest_command``, only when it opens the builder).
+#: - ``wyr:vote_cast`` / ``vote_changed`` (``WYR.record_vote``; a repeat of the same vote
+#:   is not counted), ``wyr:pings_on`` / ``pings_off`` (``wyr_notify.apply_subscription``),
+#:   ``wyr:review_marked_nsfw`` / ``review_unmarked_nsfw``
+#:   (``WYR.handle_submission_nsfw_toggle``), ``wyr:bank_added`` (``/wyrbank add``'s form),
+#:   ``wyr:results`` (``WYRView.show_results_button``, once the results are shown; its
+#:   unknown-question, unreadable-results, open-ended and error answers are not counted).
+#: - ``suggestions:vote_cast`` / ``vote_changed`` / ``vote_removed``
+#:   (``SuggestionView._handle_vote``).
+#: - ``guide:role_added`` / ``role_removed`` (``guide._handle_role_action``),
+#:   ``board:role_added`` / ``role_removed`` (``board_actions._handle_role``),
+#:   ``board:house_join`` (``board_actions._handle_house``, a join or switch TheHost
+#:   made; its refusals, "already in that house" and no answer are not counted).
+#: - Every guide click (``guide._dispatch_action`` and the page dropdowns in
+#:   ``guide.dispatch_guide_interaction``): ``guide:nav`` / ``search`` / ``action`` under
+#:   the metric its press had, once the guide answered it. A click on a closed guide or on
+#:   someone else's (``guide._open_session``) is not counted.
+#: - ``board:action`` for a board reply (``board_actions._handle_reply``, the ``b:r``
+#:   button and a reply picked from ``b:_select``), once it is shown; "no longer set up"
+#:   and "no longer available" are not counted. A channel link never refuses and stays
+#:   on the press.
+#: - ``greeting:button`` for every greeting button and menu pick
+#:   (``greeting_actions._answered``, called by each handler once its answer is shown);
+#:   "Drops feature is not currently available.", "No rules channel found in this
+#:   server.", a failed drops read and an error are not counted.
+#: - ``admin:status_set`` / ``status_saved`` (the ``/status set`` and ``/status save``
+#:   forms).
+#: - Commands that answer a refusal or an error from inside their own body (not through an
+#:   ``app_commands`` check, which stops the completion event): ``SUCCESS_COUNTED_COMMANDS``
+#:   below, each counted under its old metric once the answer was actually shown.
+#:
+#: Each ``/wyrbank`` subcommand has its own metric (they all read ``wyr:review`` until
+#: 2026-12-09). The admin panel, the privacy panel and /help stay raw press counts. Every
+#: command left in this map refuses only through a check (or not at all), so its
+#: completion is its success.
 COMMAND_FEATURE_MAP: Dict[str, Tuple[str, str]] = {
     "help": ("help", "view"),
     "privacy": ("privacy", "panel_open"),
     "drop": ("drops", "browse"),
-    "suggestions": ("suggestions", "view"),
-    "whitelist": ("admin", "command"),
     "admin panel": ("admin", "panel_open"),
-    "embed create": ("embeds", "create_opened"),
-    "embed edit": ("embeds", "edit_opened"),
     "embed colors": ("embeds", "utility"),
     "embed features": ("embeds", "utility"),
-    "Clone Embed": ("embeds", "clone_opened"),
-    "wyr submit": ("wyr", "submit_opened"),
-    "wyr stats": ("wyr", "stats"),
-    "wyr notify": ("wyr", "notify"),
-    "wyr results": ("wyr", "results"),
-    "wyr leaderboard": ("wyr", "stats"),
-    "wyrbank review": ("wyr", "review"),
-    "wyrbank add": ("wyr", "review"),
-    "wyrbank stats": ("wyr", "review"),
-    "status set": ("admin", "command"),
-    "status save": ("admin", "command"),
-    "status list": ("admin", "command"),
-    "status clear": ("admin", "command"),
+    "wyrbank add": ("wyr", "bank_add_opened"),
+    "wyrbank stats": ("wyr", "bank_stats"),
+    "status set": ("admin", "status_set_opened"),
+    "status save": ("admin", "status_save_opened"),
+    "status list": ("admin", "status_list"),
+    "status clear": ("admin", "status_cleared"),
 }
 
+#: Commands counted where their answer was shown (review follow-up 2026-12-09), each under
+#: the metric it had in the map: a refusal, a setup notice, an error or a bad argument they
+#: answer themselves records no feature.
+#:
+#: - ``whitelist`` -> ``admin:command``: the card was sent (not "User Not Found", not an error).
+#: - ``suggestions`` -> ``suggestions:view``: the browser was sent (not the setup notice).
+#: - ``wyr stats`` / ``wyr leaderboard`` -> ``wyr:stats``: the stats or the leaderboard was
+#:   sent ("No voting data available yet!" is an answer; the setup notice and errors are not).
+#: - ``wyr notify`` -> ``wyr:notify_menu``: the menu with its button was sent (not "not
+#:   available here", not an error).
+#: - ``wyr results`` -> ``wyr:results``: the results were sent (not a missing or unknown id,
+#:   an open-ended question or an error).
+#: - ``wyrbank review`` -> ``wyr:bank_review``: the review or "nothing to review" was sent
+#:   (not "That is not a server ID.").
+SUCCESS_COUNTED_COMMANDS = frozenset({
+    "whitelist",
+    "suggestions",
+    "wyr stats",
+    "wyr leaderboard",
+    "wyr notify",
+    "wyr results",
+    "wyrbank review",
+})
+
 COMPONENT_FEATURE_MAP: Dict[str, Tuple[str, str]] = {
-    # Guide
-    "g:nav": ("guide", "nav"),
-    "g:back": ("guide", "nav"),
-    "g:home": ("guide", "nav"),
-    "g:_select": ("guide", "nav"),
-    "g:_uselect": ("guide", "nav"),
-    "g:_sections": ("guide", "nav"),
-    "g:search": ("guide", "search"),
-    "g:channel": ("guide", "action"),
-    "g:role": ("guide", "action"),
     # Info Board
-    "b:r": ("board", "action"),
     "b:channel": ("board", "action"),
-    "b:role": ("board", "action"),
     "b:_select": ("board", "action"),
-    "b:house": ("board", "house_join"),
-    # Would-You-Rather
-    "wyr:option1": ("wyr", "vote"),
-    "wyr:option2": ("wyr", "vote"),
-    "wyr:option3": ("wyr", "vote"),
-    "wyr:option4": ("wyr", "vote"),
-    "wyr:option5": ("wyr", "vote"),
-    "wyr:results": ("wyr", "results"),
-    "wyr:notify": ("wyr", "notify"),
-    # Reject only opens the reason form; a decided review (approve or reject, from the
-    # review post or the admin panel) is recorded as ``wyr:review`` by the WYR cog's
-    # handle_submission_approve / handle_submission_reject once it is stored. The
-    # age-restricted switch decides nothing, so it has its own metric.
-    "wyr:sub:reject": ("wyr", "reject_opened"),
-    "wyr:sub:nsfw": ("wyr", "review_nsfw_toggle"),
-    # Suggestions
-    "upvote": ("suggestions", "vote"),
-    "downvote": ("suggestions", "vote"),
-    "love": ("suggestions", "vote"),
-    "thinking": ("suggestions", "vote"),
     # Help
     "codex:help:category": ("help", "interact"),
     "codex:help:close": ("help", "interact"),
 }
 
+#: Components whose feature metric is recorded where the action succeeds (see above), so
+#: a press of one records no feature here. Listed so the ``g:`` and ``b:`` fallbacks
+#: below cannot pick them up. The raw component count in ``components`` is unchanged.
+SUCCESS_COUNTED_COMPONENTS = frozenset({
+    "g:nav", "g:back", "g:home", "g:search", "g:channel", "g:role",
+    "g:_select", "g:_uselect", "g:_sections",
+    "b:r", "b:role", "b:house",
+    "gr:open_guide", "gr:server_info", "gr:channel_list", "gr:getting_started",
+    "gr:suggest", "gr:browse_drops", "gr:server_rules", "gr:role_info", "gr:_select",
+    "wyr:option1", "wyr:option2", "wyr:option3", "wyr:option4", "wyr:option5",
+    "wyr:notify",
+    "wyr:results",
+    "wyr:sub:reject", "wyr:sub:nsfw",
+    "upvote", "downvote", "love", "thinking",
+})
+
+#: Dropdowns whose chosen option can be counted where it succeeds (a role toggle, a house
+#: join, a board reply): such a pick records nothing on the press, any other pick (a
+#: channel link) is counted on the press. The guide's dropdowns are not here: every guide
+#: click is counted where the guide answered it (``SUCCESS_COUNTED_COMPONENTS``).
+#: dropdown name -> the option actions counted where they succeed.
+SUCCESS_COUNTED_SELECT_ACTIONS: Dict[str, FrozenSet[str]] = {
+    "b:_select": frozenset({"role", "house", "reply"}),
+}
+
+
+def _select_picks_direct_action(interaction: Any, component_name: str) -> bool:
+    """Whether ``interaction`` picked a dropdown option that is counted where it succeeds."""
+    actions = SUCCESS_COUNTED_SELECT_ACTIONS.get(component_name)
+    if not actions:
+        return False
+    data = getattr(interaction, "data", None)
+    values = data.get("values") if isinstance(data, dict) else None
+    if not values or not isinstance(values[0], str):
+        return False
+    from Features.Board.board_actions import decode_select_value
+    return decode_select_value(values[0])[0] in actions
+
 
 def command_feature_usage(command_name: Optional[str]) -> Optional[Tuple[str, str]]:
-    if not command_name:
+    if not command_name or command_name in SUCCESS_COUNTED_COMMANDS:
         return None
     return COMMAND_FEATURE_MAP.get(command_name)
 
 
 def component_feature_usage(component_name: Optional[str]) -> Optional[Tuple[str, str]]:
-    if not component_name:
+    if not component_name or component_name in SUCCESS_COUNTED_COMPONENTS:
         return None
     mapped = COMPONENT_FEATURE_MAP.get(component_name)
     if mapped is not None:
@@ -315,7 +410,7 @@ class UsageTracking(commands.Cog):
                 return False
             recorded = self.counter.record(*usage)
             mapped = component_feature_usage(usage[2])
-            if mapped is not None:
+            if mapped is not None and not _select_picks_direct_action(interaction, usage[2]):
                 self.counter.record_feature(usage[0], mapped[0], mapped[1], event=False)
             return recorded
         except Exception:

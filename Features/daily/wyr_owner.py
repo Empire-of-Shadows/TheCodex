@@ -313,14 +313,18 @@ class WYRBankGroup(app_commands.Group):
                 {"scope": "guild"}, sort=[("id", -1)], limit=500
             )
 
+        # Counted once the review (or "nothing to review") is shown, never for a bad id.
+        from Features.usage_tracking import record_success
         if not questions:
             await interaction.followup.send(
                 "No guild-owned questions to review.", ephemeral=True
             )
+            record_success(interaction, "wyr", "bank_review")
             return
 
         view = _ReviewView(interaction.user.id, questions)
         await interaction.followup.send(embed=view.embed(), view=view, ephemeral=True)
+        record_success(interaction, "wyr", "bank_review")
 
     @app_commands.command(name="add",
                           description="Add a question to the shared bank every server draws from")
@@ -359,6 +363,8 @@ class WYRBankGroup(app_commands.Group):
                     "❌ Could not add that question.", ephemeral=True
                 )
                 return
+            from Features.usage_tracking import record_success
+            record_success(modal_interaction, "wyr", "bank_added")
             await modal_interaction.response.send_message(
                 f"✅ Added to the shared bank as **#{question['id']}**"
                 f"{' (age-restricted)' if nsfw else ''}.",

@@ -406,6 +406,8 @@ class WYRCommandGroup(app_commands.Group):
                 on_submit=self.cog.process_submission,
             )
             await interaction.response.send_message(view=view, ephemeral=True)
+            from Features.usage_tracking import record_success
+            record_success(interaction, "wyr", "submit_opened")
 
         except Exception as e:
             logger.error(f"Error opening WYR submit for {interaction.user}: {e}", exc_info=True)
@@ -491,6 +493,9 @@ class WYRCommandGroup(app_commands.Group):
 
                 embed.set_thumbnail(url=target_user.display_avatar.url)
                 await interaction.response.send_message(embed=embed)
+                # Counted only once the stats are shown, never for the error below.
+                from Features.usage_tracking import record_success
+                record_success(interaction, "wyr", "stats")
 
                 logger.info(f"WYR stats successfully displayed for {target_user} (Total votes: {stats['total_votes']})")
 
@@ -510,6 +515,11 @@ class WYRCommandGroup(app_commands.Group):
             # No view when notifications are unavailable; send_message rejects a None one.
             extra = {"view": view} if view is not None else {}
             await interaction.response.send_message(content=content, ephemeral=True, **extra)
+            # Counted only when the menu came with its button: "not available here" is a
+            # refusal, and an error below is not a use.
+            if view is not None:
+                from Features.usage_tracking import record_success
+                record_success(interaction, "wyr", "notify_menu")
         except Exception as e:
             logger.error(f"Error opening WYR notify settings for {interaction.user}: {e}", exc_info=True)
             await interaction.response.send_message(
@@ -584,6 +594,10 @@ class WYRCommandGroup(app_commands.Group):
             )
 
             await interaction.response.send_message(embed=embed)
+            # Counted only once the results are shown: a missing or unknown id, an
+            # open-ended question and an error are not a use.
+            from Features.usage_tracking import record_success
+            record_success(interaction, "wyr", "results")
             logger.info(f"Successfully showed results for question {question_id} via command")
 
         except (ValueError, discord.NotFound):
@@ -628,6 +642,10 @@ class WYRCommandGroup(app_commands.Group):
                         )
                         return
                     await interaction.response.send_message("No voting data available yet!")
+                    # An empty leaderboard is still the leaderboard; the setup notice
+                    # above is not.
+                    from Features.usage_tracking import record_success
+                    record_success(interaction, "wyr", "stats")
                     return
 
                 embed = discord.Embed(
@@ -652,6 +670,8 @@ class WYRCommandGroup(app_commands.Group):
                 embed.set_footer(text=f"Showing top {min(limit, len(top_users))} voters")
 
                 await interaction.response.send_message(embed=embed)
+                from Features.usage_tracking import record_success
+                record_success(interaction, "wyr", "stats")
                 logger.info(f"WYR leaderboard successfully generated with {len(top_users)} users")
 
         except Exception as e:
@@ -1536,6 +1556,8 @@ class WYR(commands.Cog):
             )
             return
         submission["nsfw"] = nsfw
+        from Features.usage_tracking import record_success
+        record_success(interaction, "wyr", "review_marked_nsfw" if nsfw else "review_unmarked_nsfw")
 
         warning = await WYRQuestionActions.warning_for_format(
             interaction.guild_id, submission.get("format")
@@ -1618,8 +1640,10 @@ class WYR(commands.Cog):
             await wyr_submissions.mark_approved(
                 submission_id, question["id"], interaction.user.id
             )
+            # Not an event: an approval only ever comes from a counted click (the review
+            # post's wyr:sub:approve or the admin panel's eos: button), already one use.
             from Features.usage_tracking import record_feature
-            record_feature(getattr(self, "bot", None), guild_id, "wyr", "review")
+            record_feature(getattr(self, "bot", None), guild_id, "wyr", "review", event=False)
             await self._close_review_post(
                 interaction, submission, outcome="approved",
                 question_id=question["id"], on_panel=on_panel,
@@ -1685,6 +1709,10 @@ class WYR(commands.Cog):
             logger.info(f"Submission {submission_id[:8]} declined in guild {interaction.guild_id}")
 
         await interaction.response.send_modal(RejectReasonModal(_on_reason))
+        if on_panel is None:
+            # The review post's Decline button; the admin panel's stays a panel press.
+            from Features.usage_tracking import record_success
+            record_success(interaction, "wyr", "reject_opened")
 
     async def _close_review_post(self, interaction, submission, *, outcome,
                                  question_id=None, reason="", on_panel=None):
@@ -2226,6 +2254,16 @@ class WYR(commands.Cog):
                 if is_new_vote:
                     await self.update_user_leaderboard(user_id, guild_id, option)
 
+                # The usage count likewise counts the stored vote once, here, where
+                # this click changed it: a repeat of the same vote changed nothing,
+                # and the retry after a failed tally below is such a repeat. Not an
+                # event, because a vote only ever comes from a wyr:optionN button,
+                # a counted click.
+                if previous_vote != option:
+                    from Features.usage_tracking import record_feature
+                    record_feature(getattr(self, "bot", None), guild_id, "wyr",
+                                   "vote_cast" if is_new_vote else "vote_changed", event=False)
+
                 # Bring the per-guild count on the question in line with the
                 # stored vote. A failure here is reported (VOTE_FAILED) with the
                 # owed move on file, so the member's retry, any later click of
@@ -2594,6 +2632,10 @@ class WYRView(SupportAwareViewMixin, discord.ui.View):
                     ephemeral=True,
                     **await wyr_notify.prompt_kwargs(interaction.user),
                 )
+                # Counted only once the results are shown: an unknown question,
+                # unreadable results, an open-ended question and an error are not a use.
+                from Features.usage_tracking import record_success
+                record_success(interaction, "wyr", "results")
                 logger.info(f"Successfully showed results for question {question_id} to {interaction.user}")
 
         except Exception as e:
