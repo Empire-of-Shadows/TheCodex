@@ -7,11 +7,22 @@
   Shadows arcane crest art, including animated thumbnails on the Overview and Guide & Info Board
   pages, alongside matching artwork for suggestions, Would You Rather, guides, drops, boosts,
   and privacy.
+- **A removed server's usage counts and name now go with the rest of its data.** When the bot
+  has been out of a server for 24 hours, its daily feature counts and its stored name, icon and
+  member count are deleted along with everything else. Adding the bot back within 24 hours
+  still keeps everything.
 
 ### Fixed
+- **The Privacy & Data page now shows the choices you made for one server.** Anything you set
+  for a single server with `/privacy` is listed under that server, where you can turn it off or
+  on again, and it is included in your data download. Saving the page no longer undoes a
+  `/privacy` change you made while the page was open.
 - **Switching servers on the dashboard now loads the new server's page fresh.** A page could
   keep showing the previous server's settings while the new one loaded, or after it failed to
   load, and saving could copy those old values onto the server you had just picked.
+- **The dashboard now asks before a server switch throws away unsaved changes.** If you have
+  edits you have not saved yet and pick another server from the server menu, it asks first:
+  Discard and switch, or Stay to keep working on them.
 - **Privacy choices made for one server now work.** In `/privacy` you can turn off Would You
   Rather, suggestions, boost tracking or the member record for just the server you are in.
   Those choices were saved but not applied: only the All Servers choice had any effect. Now a

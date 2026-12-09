@@ -1429,6 +1429,8 @@ class WYR(commands.Cog):
                 )
                 return
 
+            from Features.usage_tracking import record_feature
+            record_feature(getattr(self, "bot", None), guild_id, "wyr", "submit")
             await interaction.response.edit_message(
                 view=_simple_layout(
                     "✅ **Sent for review.**\n"
@@ -1616,6 +1618,8 @@ class WYR(commands.Cog):
             await wyr_submissions.mark_approved(
                 submission_id, question["id"], interaction.user.id
             )
+            from Features.usage_tracking import record_feature
+            record_feature(getattr(self, "bot", None), guild_id, "wyr", "review")
             await self._close_review_post(
                 interaction, submission, outcome="approved",
                 question_id=question["id"], on_panel=on_panel,
@@ -1669,6 +1673,8 @@ class WYR(commands.Cog):
             await wyr_submissions.mark_rejected(
                 submission_id, modal_interaction.user.id, reason
             )
+            from Features.usage_tracking import record_feature
+            record_feature(getattr(self, "bot", None), interaction.guild_id, "wyr", "review")
             await self._close_review_post(
                 modal_interaction, submission, outcome="rejected", reason=reason,
                 on_panel=on_panel,

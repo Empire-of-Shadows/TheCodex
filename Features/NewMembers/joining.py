@@ -1385,6 +1385,18 @@ class GuildEventHandler:
             totals["daily_wyr_schedule"] = await col("daily_wyr_schedule").delete_many({"guild_id": gid_str})
             totals["serverdata_dm_limits"] = await col("serverdata_dm_limits").delete_many({"guild_id": gid_str})
             totals["embed_edit_rights"] = await col("embed_edit_rights").delete_many({"guild_id": gid_str})
+
+            # --- Usage counts and server list (stored since 2026-12-06) ---
+            # The daily feature counts (their own 400 day TTL is no reason to keep
+            # them) and the server's name, icon and member count go with the rest.
+            # Unwritten counts first, or a later flush would bring a deleted day back.
+            step["name"] = "the usage counter"
+            # getattr on self: tests build the handler with __new__.
+            usage_counter = getattr(getattr(self, "bot", None), "usage_counter", None)
+            if usage_counter is not None:
+                await usage_counter.forget(gid_str)
+            totals["usage_daily"] = await col("usage_daily").delete_many({"guild_id": gid_str})
+            totals["guild_directory"] = await col("guild_directory").delete_many({"guild_id": gid_str})
             # Last: the stored promise to run this wipe. Removed only after every
             # step above succeeded, so a wipe that fails part way stays on file
             # and is retried, and a finished one leaves nothing behind.

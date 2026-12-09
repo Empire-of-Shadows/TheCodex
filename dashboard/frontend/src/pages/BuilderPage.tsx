@@ -43,6 +43,7 @@ import DocsPanel from "../components/builder/DocsPanel";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { formatError } from "../_engine/api/formatError";
 import { useToast, ToastStack } from "../_engine/components/ToastStack";
+import { useUnsavedGuard } from "../_engine/components/overview/GuildContext";
 
 // Import file-size ceilings - mirror the backend byte limits
 // (guide_schema.py _MAX_GUIDE_BYTES / greeting_schema.py _MAX_GREETING_BYTES).
@@ -1300,6 +1301,9 @@ export default function BuilderPage() {
     (currentGuideSig !== savedSigs.guide ||
       currentGreetingSig !== savedSigs.greeting ||
       currentBoardSig !== savedSigs.board);
+
+  // The server picker asks before a switch would drop these edits.
+  useUnsavedGuard(dirty);
 
   useEffect(() => {
     if (!dirty) return;

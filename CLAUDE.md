@@ -172,7 +172,9 @@ TheHost's; unset means every house press reads as unavailable.
 - **New stored state goes in the wipe AND the privacy paths in the same pass.** A TTL is no
   reason to keep a departed server's or an erasing member's data a minute longer.
   `_cleanup_guild_data` deletes the four collections above, `PendingGuildWipes` LAST (a failed
-  wipe keeps its record for the retry); m19's `FULL_WIPE` mirrors the list and
+  wipe keeps its record for the retry); since 2026-12-08 it also deletes the server's
+  `ServerData.UsageDaily` rows (otherwise kept 400 days by their TTL) and its
+  `ServerData.GuildDirectory` record; m19's `FULL_WIPE` mirrors the list and
   `test_m19_full_wipe.py` pins the parity. Per-member documents (`DmRateLimits`,
   `EmbedEditRights`) are in the dashboard's `distinct_guild_ids` / `export_all` / `delete_all`
   (`dashboard/services/user_data.py`, accessors in `dashboard/db.py`) and on the Privacy and

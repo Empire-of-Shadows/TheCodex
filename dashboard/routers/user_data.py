@@ -1,10 +1,12 @@
 """User-scoped data API: the logged-in user's privacy toggles, export and delete."""
 
 import json
+import re
+from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 
 from dashboard.auth.dependencies import get_current_user
 from dashboard.services import user_data
@@ -48,47 +50,101 @@ async def user_data_guilds(session: dict = Depends(get_current_user)):
 # ── Privacy preferences ──────────────────────────────────────────────────────
 
 
-class PrivacyFeatures(BaseModel):
-    """The five data-collection opt-out toggles. Unknown keys are rejected."""
+#: A Discord snowflake as text: ASCII digits only (``str.isdigit`` also accepts other
+#: scripts' digits, which no guild id contains).
+_SNOWFLAKE = re.compile(r"[0-9]{1,20}")
 
-    model_config = ConfigDict(extra="forbid")
 
-    all: bool = False
-    wyr: bool = False
-    suggestions: bool = False
-    boosts: bool = False
-    member_snapshot: bool = False
+def _privacy_payload(session: dict, choices: dict) -> dict:
+    """The GET/PUT answer: account-wide toggles plus one entry per server with its own.
+
+    Server names come from the session's guild list (no Discord call); a server the
+    user is no longer in reports a null name and the page shows the id.
+    """
+    names = {str(g.get("id")): g.get("name") for g in session.get("guilds", [])}
+    servers = [
+        {"id": gid, "name": names.get(gid), "features": flags}
+        for gid, flags in choices["guilds"].items()
+    ]
+    servers.sort(key=lambda s: (s["name"] is None, (s["name"] or "").casefold(), s["id"]))
+    return {"features": choices["features"], "servers": servers}
+
+
+def _toggle_changes(raw: Any, where: str) -> dict[str, bool]:
+    """One map of toggle changes: known toggle names only, true/false values only."""
+    if not isinstance(raw, dict):
+        raise HTTPException(status_code=400, detail=f"{where} must be an object of toggles.")
+    for name, value in raw.items():
+        if name not in user_data.PRIVACY_FEATURES:
+            raise HTTPException(status_code=400, detail=f"Unknown privacy toggle: {name}")
+        if not isinstance(value, bool):
+            raise HTTPException(status_code=400, detail=f"{name} must be true or false.")
+    return dict(raw)
 
 
 @router.get("/user/privacy", summary="The logged-in user's data-collection opt-outs")
 async def get_privacy(session: dict = Depends(get_current_user)):
     """Read the user's opt-out toggles.
 
-    Every toggle defaults to false when the user has never saved a preference, so
-    a first visit returns all five as false rather than 404ing.
+    ``features`` holds the account-wide toggles; ``servers`` lists each server the
+    user set toggles for with ``/privacy`` in Discord (``id``, ``name``,
+    ``features``). Every toggle defaults to false when the user has never saved a
+    preference, so a first visit returns all five as false and no servers rather
+    than 404ing.
     """
     user_id = int(session["user_data"]["id"])
-    return {"features": await user_data.get_privacy(user_id)}
+    return _privacy_payload(session, await user_data.get_privacy_choices(user_id))
 
 
 @router.put("/user/privacy", summary="Save the logged-in user's data-collection opt-outs")
 async def put_privacy(
-    features: PrivacyFeatures = Body(..., embed=True),
+    body: Any = Body(None),
     session: dict = Depends(get_current_user),
 ):
-    """Save the user's opt-out toggles and return what was stored.
+    """Save the toggles the user changed and return everything as stored afterwards.
 
-    The body is the same envelope the GET returns - ``{"features": {...}}`` - not a
-    bare toggle map, so a client can round-trip what it just read. Unknown toggles
-    inside ``features`` are rejected.
+    The body names only what changed: ``{"features": {toggle: bool}, "servers":
+    {guild id: {toggle: bool}}}``, either part optional, at least one toggle in all.
+    Each toggle is written as its own key, so a change made with ``/privacy`` in
+    Discord while the page was open is kept. Anything else is a 400: an unknown field
+    or toggle, a value that is not true/false, a guild id that is not digits, or a
+    server the user is neither in (per the session) nor already has toggles for.
+    The user is always the session's; nothing in the body can name another.
 
-    Opting out is account-wide and forward-only: it stops Codex collecting new
-    data in every server, and never deletes anything already stored. Use
-    DELETE /user/data for erasure.
+    Forward-only: a toggle stops Codex collecting new data (account-wide, or in that
+    one server) and never deletes anything already stored. Use DELETE /user/data
+    for erasure.
     """
     user_id = int(session["user_data"]["id"])
-    saved = await user_data.set_privacy(user_id, features.model_dump())
-    return {"features": saved}
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Send the changed toggles as an object.")
+    unknown = sorted(set(body) - {"features", "servers"})
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Unknown field: {unknown[0]}")
+    features = _toggle_changes(body.get("features", {}), "features")
+    raw_servers = body.get("servers", {})
+    if not isinstance(raw_servers, dict):
+        raise HTTPException(status_code=400, detail="servers must be an object keyed by server id.")
+    servers: dict[str, dict[str, bool]] = {}
+    if raw_servers:
+        member_of = {str(g.get("id")) for g in session.get("guilds", [])}
+        # A server already holding toggles stays editable after the user left it, so a
+        # choice made there can still be turned off; it only ever touches their own.
+        stored = set((await user_data.get_privacy_choices(user_id))["guilds"])
+        for gid, raw in raw_servers.items():
+            if not _SNOWFLAKE.fullmatch(gid):
+                raise HTTPException(status_code=400, detail="Invalid server id.")
+            if gid not in member_of and gid not in stored:
+                raise HTTPException(
+                    status_code=400,
+                    detail="You are not a member of that server (or your session is out of date).",
+                )
+            servers[gid] = _toggle_changes(raw, f"servers.{gid}")
+    if not features and not any(servers.values()):
+        raise HTTPException(status_code=400, detail="Nothing to save.")
+    servers = {gid: changes for gid, changes in servers.items() if changes}
+    choices = await user_data.set_privacy(user_id, features, servers)
+    return _privacy_payload(session, choices)
 
 
 # ── Export / delete ──────────────────────────────────────────────────────────

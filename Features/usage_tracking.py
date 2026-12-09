@@ -59,20 +59,27 @@ def record_feature(bot: Any, guild_id: Any, feature: str, metric: str = "use", *
         return False
 
 
+#: A command that only opens a form, builder or picker is counted as ``<action>_opened``:
+#: discord.py reports it complete when the form opens. The finished action is recorded
+#: where it succeeds: ``embeds:create`` (``EmbedConfirmView._on_post``), ``embeds:edit``
+#: (``EditEmbedModal.on_submit``), ``embeds:clone`` (``_CloneDestinationView._clone_to``),
+#: ``wyr:submit`` (``WYR.process_submission``), ``suggestions:submitted``
+#: (``SuggestionCog._create_suggestion_post``). ``suggest`` is not listed: run with text it
+#: submits straight away, so ``suggest_command`` records ``submit_opened`` itself, only
+#: when it opens the builder.
 COMMAND_FEATURE_MAP: Dict[str, Tuple[str, str]] = {
     "help": ("help", "view"),
     "privacy": ("privacy", "panel_open"),
     "drop": ("drops", "browse"),
-    "suggest": ("suggestions", "submitted"),
     "suggestions": ("suggestions", "view"),
     "whitelist": ("admin", "command"),
     "admin panel": ("admin", "panel_open"),
-    "embed create": ("embeds", "create"),
-    "embed edit": ("embeds", "edit"),
+    "embed create": ("embeds", "create_opened"),
+    "embed edit": ("embeds", "edit_opened"),
     "embed colors": ("embeds", "utility"),
     "embed features": ("embeds", "utility"),
-    "Clone Embed": ("embeds", "clone"),
-    "wyr submit": ("wyr", "submit"),
+    "Clone Embed": ("embeds", "clone_opened"),
+    "wyr submit": ("wyr", "submit_opened"),
     "wyr stats": ("wyr", "stats"),
     "wyr notify": ("wyr", "notify"),
     "wyr results": ("wyr", "results"),
@@ -111,9 +118,12 @@ COMPONENT_FEATURE_MAP: Dict[str, Tuple[str, str]] = {
     "wyr:option5": ("wyr", "vote"),
     "wyr:results": ("wyr", "results"),
     "wyr:notify": ("wyr", "notify"),
-    "wyr:sub:approve": ("wyr", "review"),
-    "wyr:sub:reject": ("wyr", "review"),
-    "wyr:sub:nsfw": ("wyr", "review"),
+    # Reject only opens the reason form; a decided review (approve or reject, from the
+    # review post or the admin panel) is recorded as ``wyr:review`` by the WYR cog's
+    # handle_submission_approve / handle_submission_reject once it is stored. The
+    # age-restricted switch decides nothing, so it has its own metric.
+    "wyr:sub:reject": ("wyr", "reject_opened"),
+    "wyr:sub:nsfw": ("wyr", "review_nsfw_toggle"),
     # Suggestions
     "upvote": ("suggestions", "vote"),
     "downvote": ("suggestions", "vote"),
@@ -284,7 +294,7 @@ class UsageTracking(commands.Cog):
             recorded = self.counter.record(guild_id, KIND_COMMAND, name)
             mapped = command_feature_usage(name)
             if mapped is not None:
-                self.counter.record_feature(guild_id, mapped[0], mapped[1])
+                self.counter.record_feature(guild_id, mapped[0], mapped[1], event=False)
             return recorded
         except Exception:
             return False
@@ -297,7 +307,7 @@ class UsageTracking(commands.Cog):
             recorded = self.counter.record(*usage)
             mapped = component_feature_usage(usage[2])
             if mapped is not None:
-                self.counter.record_feature(usage[0], mapped[0], mapped[1])
+                self.counter.record_feature(usage[0], mapped[0], mapped[1], event=False)
             return recorded
         except Exception:
             return False

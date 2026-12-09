@@ -15,7 +15,7 @@ import AdminNav, { useAdminHref } from "../components/AdminNav";
 import AppHeader from "../components/AppHeader";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { DashHero } from "../_engine/components/DashHero";
-import { useGuilds } from "../_engine/components/overview/GuildContext";
+import { useGuilds, useUnsavedGuard } from "../_engine/components/overview/GuildContext";
 import { formatError } from "../_engine/api/formatError";
 import { PickerStatusProvider } from "../_engine/components/settings/fields";
 import {
@@ -354,6 +354,19 @@ export default function AdminSettingsPage() {
       .then((a) => setAbilities(a))
       .catch(() => setAbilitiesFailed(true));
   }, [guildId]);
+
+  // Any rail entry with unsaved edits, by the same comparison as isDirty below
+  // (here because a hook cannot follow the early returns). A server switch from
+  // the picker drops the draft, so it asks first.
+  useUnsavedGuard(
+    resp !== null &&
+      draft !== null &&
+      RAIL_ITEMS.some((item) =>
+        item.saves.some(
+          (s) => JSON.stringify(draft[s.section]) !== JSON.stringify(resp.config[s.section]),
+        ),
+      ),
+  );
 
   // The loading and failure branches carry the same shell as the loaded page:
   // header, .page, and the tab bar. The tab bar is the only way off this page

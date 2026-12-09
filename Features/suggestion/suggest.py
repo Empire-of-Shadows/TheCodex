@@ -1311,6 +1311,8 @@ class SuggestionCog(commands.Cog):
                 initial_anonymous=anonymous,
             )
             await interaction.response.send_message(view=view, ephemeral=True)
+            from Features.usage_tracking import record_feature
+            record_feature(getattr(self, "bot", None), interaction.guild_id, "suggestions", "submit_opened")
 
     @app_commands.command(name="suggestions", description="Browse and search this server's suggestions")
     @app_commands.guild_only()
@@ -1554,6 +1556,8 @@ class SuggestionCog(commands.Cog):
                 suggestion_id = await self.db_manager.create_suggestion(
                     user.id, suggestion_text, anonymous, category, guild_id=interaction.guild.id
                 )
+                from Features.usage_tracking import record_feature
+                record_feature(getattr(self, "bot", None), interaction.guild.id, "suggestions", "submitted")
 
                 # Prepare embeds
                 status_colors = {

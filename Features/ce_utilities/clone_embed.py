@@ -77,6 +77,8 @@ class _CloneDestinationView(SupportAwareViewMixin, discord.ui.View):
             self.stop()
             return
 
+        from Features.usage_tracking import record_feature
+        record_feature(getattr(interaction, "client", None), interaction.guild_id, "embeds", "clone")
         n = len(self._embeds)
         logger.info(
             f"{interaction.user} ({interaction.user.id}) cloned {n} embed(s) from "

@@ -49,6 +49,26 @@ export interface PrivacyFeatures {
   member_snapshot: boolean;
 }
 
+/** A server the member set its own switches for with /privacy in Discord.
+ *  `name` is null when the session does not list the server (left it). */
+export interface PrivacyServer {
+  id: string;
+  name: string | null;
+  features: PrivacyFeatures;
+}
+
+/** GET /api/user/privacy, and what a save answers with. */
+export interface PrivacyChoices {
+  features: PrivacyFeatures;
+  servers: PrivacyServer[];
+}
+
+/** A save: only the switches that changed, account-wide and per server id. */
+export interface PrivacyChanges {
+  features?: Partial<PrivacyFeatures>;
+  servers?: Record<string, Partial<PrivacyFeatures>>;
+}
+
 export const api = {
   me: () => apiFetch<User>("/api/me", { suppressAuthHandler: true }),
   guilds: () => apiFetch<Guild[]>("/api/guilds"),
@@ -162,12 +182,13 @@ export const api = {
   auditLogSummary: (guildId: string) =>
     apiFetch<AuditLogSummary>(`/api/guilds/${guildId}/audit-log/summary`),
 
-  /** Account-wide data collection opt-outs, not scoped to a guild. */
-  getUserPrivacy: () => apiFetch<{ features: PrivacyFeatures }>("/api/user/privacy"),
-  saveUserPrivacy: (features: PrivacyFeatures) =>
-    apiFetch<{ features: PrivacyFeatures }>("/api/user/privacy", {
+  /** Data collection opt-outs: account-wide, plus any set for one server with /privacy. */
+  getUserPrivacy: () => apiFetch<PrivacyChoices>("/api/user/privacy"),
+  /** Sends only the switches that changed; answers with everything as stored after. */
+  saveUserPrivacy: (changes: PrivacyChanges) =>
+    apiFetch<PrivacyChoices>("/api/user/privacy", {
       method: "PUT",
-      body: JSON.stringify({ features }),
+      body: JSON.stringify(changes),
     }),
 
   userDataGuilds: () =>

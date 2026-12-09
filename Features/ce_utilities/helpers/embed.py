@@ -427,6 +427,8 @@ class EditEmbedModal(SupportAwareModalMixin, discord.ui.Modal, title="Edit Embed
 
 			try:
 				await self.message.edit(embed=embed)
+				from Features.usage_tracking import record_feature
+				record_feature(getattr(interaction, "client", None), interaction.guild_id, "embeds", "edit")
 				logger.info(f"Embed successfully updated by user {interaction.user.id} for message {self.message.id}")
 				if timestamp_view is None:
 					await interaction.response.send_message("✅ Embed updated successfully.", ephemeral=True)

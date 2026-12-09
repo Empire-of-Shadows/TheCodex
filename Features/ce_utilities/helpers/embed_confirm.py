@@ -270,6 +270,8 @@ class EmbedConfirmView(SupportAwareViewMixin, discord.ui.View):
             return
 
         self.posted = True
+        from Features.usage_tracking import record_feature
+        record_feature(getattr(interaction, "client", None), interaction.guild_id, "embeds", "create")
         logger.info(
             f"Embed posted by {interaction.user} ({interaction.user.id}) - message {message.id}"
         )
