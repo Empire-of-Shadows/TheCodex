@@ -62,7 +62,7 @@ class BoostTracker(commands.Cog):
         if self._reconcile_task and not self._reconcile_task.done():
             self._reconcile_task.cancel()
 
-    async def _opted_out(self, user_id) -> bool:
+    async def _opted_out(self, user_id, guild_id=None) -> bool:
         """Whether this member has turned off data collection for boosts.
 
         Fails OPEN: if the preference cache never attached (its startup wiring
@@ -80,7 +80,7 @@ class BoostTracker(commands.Cog):
         if prefs is None:
             return False
         try:
-            return await prefs.is_opted_out(str(user_id), "boosts")
+            return await prefs.is_opted_out(str(user_id), "boosts", guild_id=guild_id)
         except Exception as e:
             logger.error(
                 f"Could not read privacy preferences for {user_id}: {e}", exc_info=True
@@ -133,7 +133,7 @@ class BoostTracker(commands.Cog):
                     # Turning data collection off applies to the catch-up pass
                     # too, or a restart would quietly record what the live
                     # listener is no longer allowed to.
-                    if await self._opted_out(member.id):
+                    if await self._opted_out(member.id, guild.id):
                         continue
                     boost_start = member.premium_since or now
                     await boosts_collection.update_one(
@@ -171,7 +171,7 @@ class BoostTracker(commands.Cog):
                     # tell admins and the member's own dashboard that they are still
                     # boosting. Clear it and record nothing (ruled 2026-08-19; the
                     # matching case in on_member_update is handled the same way).
-                    if await self._opted_out(user_id):
+                    if await self._opted_out(user_id, gid):
                         await self._clear_active_booster(gid, user_id)
                         continue
                     start = as_utc(doc.get('boost_start'))
@@ -220,7 +220,7 @@ class BoostTracker(commands.Cog):
         # record that has become false is the opposite of a new record, and letting
         # a privacy switch publish a false claim indefinitely is not what it is for.
         # No boost_end event and no announcement, because those would be new writes.
-        if await self._opted_out(after.id):
+        if await self._opted_out(after.id, after.guild.id):
             if before.premium_since and not after.premium_since:
                 await self._clear_active_booster(after.guild.id, after.id)
             logger.info(

@@ -46,7 +46,7 @@ _PROMPT_COOLDOWN = timedelta(hours=20)
 SUBSCRIBE_LABEL = "🔔 Notify Me"
 UNSUBSCRIBE_LABEL = "🔕 Turn Off Pings"
 
-async def _opted_out(user_id) -> bool:
+async def _opted_out(user_id, guild_id=None) -> bool:
     """Whether this member has turned off data collection for WYR.
 
     Fails OPEN: if the preference cache never attached, prompts and preference
@@ -64,7 +64,7 @@ async def _opted_out(user_id) -> bool:
     if prefs is None:
         return False
     try:
-        return await prefs.is_opted_out(str(user_id), "wyr")
+        return await prefs.is_opted_out(str(user_id), "wyr", guild_id=guild_id)
     except Exception as e:
         logger.error(
             f"Could not read privacy preferences for {user_id}: {e}", exc_info=True
@@ -161,7 +161,7 @@ async def _write_prefs(guild_id: int, user_id: int, changes: dict) -> None:
     # Nothing about an opted-out member is stored here. This is the single gate
     # for every write to the preferences collection, so the dismissal record and
     # the "last advertised" stamp are both covered by it.
-    if await _opted_out(user_id):
+    if await _opted_out(user_id, guild_id):
         return
 
     now = datetime.now(timezone.utc)
@@ -203,7 +203,7 @@ async def _should_advertise(member: discord.Member, role: discord.Role | None) -
         return False
     # Checked before the preferences document is read or written: showing the
     # offer means stamping "last advertised" on a member we store nothing about.
-    if await _opted_out(member.id):
+    if await _opted_out(member.id, member.guild.id):
         return False
     if role in member.roles:
         # Already subscribed - never advertise something they have.

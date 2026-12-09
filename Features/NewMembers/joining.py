@@ -1461,7 +1461,7 @@ async def _log_guild_event(guild, event_type: str, **data) -> None:
         )
 
 
-async def _event_opted_out(user_id) -> bool:
+async def _event_opted_out(user_id, guild_id=None) -> bool:
     """Whether this member has turned off data collection for the member snapshot.
 
     The event trail reuses the EXISTING ``member_snapshot`` opt-out rather than
@@ -1481,7 +1481,7 @@ async def _event_opted_out(user_id) -> bool:
     if prefs is None:
         return False
     try:
-        return await prefs.is_opted_out(str(user_id), "member_snapshot")
+        return await prefs.is_opted_out(str(user_id), "member_snapshot", guild_id=guild_id)
     except Exception as e:
         guild_handler.logger.error(
             f"Could not read privacy preferences for {user_id}: {e}", exc_info=True
@@ -1495,7 +1495,7 @@ async def on_interaction(interaction: discord.Interaction):
 
 async def on_member_join(member):
     await guild_handler.handle_member_join(member)
-    if not await _event_opted_out(member.id):
+    if not await _event_opted_out(member.id, member.guild.id):
         await _log_guild_event(
             member.guild, "member_join",
             user_id=str(member.id), is_bot=bool(member.bot),
@@ -1504,7 +1504,7 @@ async def on_member_join(member):
 
 async def on_member_remove(member: discord.Member):
     await guild_handler.handle_member_remove(member)
-    if not await _event_opted_out(member.id):
+    if not await _event_opted_out(member.id, member.guild.id):
         await _log_guild_event(
             member.guild, "member_remove",
             user_id=str(member.id), is_bot=bool(member.bot),

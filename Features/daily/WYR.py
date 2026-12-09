@@ -226,7 +226,7 @@ async def _settle_vote_count(question_id, gid: str, key: dict) -> None:
     logger.warning(f"Vote count for question {question_id} in guild {gid} still settling; the next click finishes it")
 
 
-async def _opted_out(client, user_id, feature: str = "wyr") -> bool:
+async def _opted_out(client, user_id, feature: str = "wyr", guild_id=None) -> bool:
     """Whether this member has turned off data collection for ``feature``.
 
     Fails OPEN. If the preference cache never attached (its startup wiring
@@ -245,7 +245,7 @@ async def _opted_out(client, user_id, feature: str = "wyr") -> bool:
     if prefs is None:
         return False
     try:
-        return await prefs.is_opted_out(str(user_id), feature)
+        return await prefs.is_opted_out(str(user_id), feature, guild_id=guild_id)
     except Exception as e:
         logger.error(
             f"Could not read privacy preferences for {user_id}: {e}", exc_info=True
@@ -362,7 +362,7 @@ class WYRCommandGroup(app_commands.Group):
             # Refused before the builder even opens: a suggestion cannot exist
             # without the submitter's id attached to it, so there is no version
             # of this that respects the opt-out.
-            if await _opted_out(interaction.client, interaction.user.id, "wyr"):
+            if await _opted_out(interaction.client, interaction.user.id, "wyr", interaction.guild_id):
                 await interaction.response.send_message(
                     OPTED_OUT_SUBMIT_NOTICE, ephemeral=True
                 )
@@ -1376,7 +1376,7 @@ class WYR(commands.Cog):
             # Re-checked here as well as on `/wyr submit`: the builder is
             # ephemeral and long-lived, so the member may have turned data
             # collection off while it sat open.
-            if await _opted_out(interaction.client, interaction.user.id, "wyr"):
+            if await _opted_out(interaction.client, interaction.user.id, "wyr", interaction.guild_id):
                 await interaction.response.send_message(
                     OPTED_OUT_SUBMIT_NOTICE, ephemeral=True
                 )
@@ -2603,7 +2603,7 @@ class WYRView(SupportAwareViewMixin, discord.ui.View):
                 # stored without the voter's id, so an opted-out member is told
                 # plainly rather than having a vote quietly dropped: no vote
                 # document, no per-option count, no leaderboard row.
-                if await _opted_out(interaction.client, interaction.user.id, "wyr"):
+                if await _opted_out(interaction.client, interaction.user.id, "wyr", interaction.guild_id):
                     logger.info(
                         f"Vote from {interaction.user} (ID: {interaction.user.id}) not "
                         f"recorded: data collection is turned off for this member"

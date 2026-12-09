@@ -8,6 +8,13 @@
   pages, alongside matching artwork for suggestions, Would You Rather, guides, drops, boosts,
   and privacy.
 
+### Fixed
+- **Privacy choices made for one server now work.** In `/privacy` you can turn off Would You
+  Rather, suggestions, boost tracking or the member record for just the server you are in.
+  Those choices were saved but not applied: only the All Servers choice had any effect. Now a
+  switch set for one server is respected in that server and nothing new is stored about you
+  there for that feature. Other servers are unaffected.
+
 ## [Unreleased] - 2026-12-07 (steady dashboard layout)
 
 ### Changed

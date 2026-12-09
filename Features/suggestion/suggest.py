@@ -86,7 +86,7 @@ async def write_anonymous_author_audit(*, guild_id, suggestion_id: str, author) 
     )
 
 
-async def _opted_out(client, user_id) -> bool:
+async def _opted_out(client, user_id, guild_id=None) -> bool:
     """Whether this member has turned off data collection for suggestions.
 
     Fails OPEN. If the preference cache never attached (its startup wiring
@@ -103,7 +103,7 @@ async def _opted_out(client, user_id) -> bool:
     if prefs is None:
         return False
     try:
-        return await prefs.is_opted_out(str(user_id), "suggestions")
+        return await prefs.is_opted_out(str(user_id), "suggestions", guild_id=guild_id)
     except Exception as e:
         logger.error(
             f"Could not read privacy preferences for {user_id}: {e}", exc_info=True
@@ -144,7 +144,7 @@ class SuggestionView(SupportAwareViewMixin, discord.ui.View):
             # A vote is stored against the voter's id, so there is no way to
             # count one for a member who has turned data collection off. Nothing
             # is written: no vote row, no tally change, no user stats.
-            if await _opted_out(interaction.client, user_id):
+            if await _opted_out(interaction.client, user_id, interaction.guild_id):
                 logger.info(
                     f"Vote from user {user_id} not recorded: data collection is "
                     f"turned off for this member"
@@ -1420,7 +1420,7 @@ class SuggestionCog(commands.Cog):
             # the suggestion cannot carry their id, so it is forced anonymous
             # whatever they picked. Decided here, before the defer, so the post,
             # the thread and the confirmation all follow the one path.
-            forced_anonymous = await _opted_out(interaction.client, user.id)
+            forced_anonymous = await _opted_out(interaction.client, user.id, interaction.guild_id)
             if forced_anonymous:
                 anonymous = True
 
