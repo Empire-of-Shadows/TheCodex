@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Any, cast
 import uuid
 import os
+from urllib.parse import urlsplit
 from pymongo.errors import DuplicateKeyError
 
 from storage.log import get_logger, log_context, PerformanceLogger
@@ -19,7 +20,21 @@ from Features.interaction_errors import (
 )
 from commands.help.help_content import SUPPORT_LINE
 from Features.channel_scope import in_guild
+from utils.assets import (
+    ART_SUGGESTION_APPROVED,
+    ART_SUGGESTION_IMPLEMENTED,
+    ART_SUGGESTION_ON_HOLD,
+    ART_SUGGESTION_PENDING,
+    ART_SUGGESTION_REJECTED,
+    ART_SUGGESTION_UNDER_REVIEW,
+    art_filename,
+    attachment_url,
+    channel_can_attach,
+    rejected_before_anything_changed,
+    send_with_art,
+)
 from utils.env import load_project_env
+from admin.bot_specific.codex.suggestions.suggestion_actions import apply_status_to_embed
 
 logger = get_logger("Suggestion")
 
@@ -43,6 +58,72 @@ SUGGESTION_STATUSES = [
     "Rejected",
     "On Hold",
 ]
+
+# The crest each status shows as the suggestion post's thumbnail. The post goes out with
+# the Pending one; a status change made in the admin panel swaps it (the vendored
+# suggestion_actions reads this through admin/settings/bindings.py suggestion_status_crest).
+SUGGESTION_STATUS_ART = {
+    "Pending": ART_SUGGESTION_PENDING,
+    "Under Review": ART_SUGGESTION_UNDER_REVIEW,
+    "Approved": ART_SUGGESTION_APPROVED,
+    "Implemented": ART_SUGGESTION_IMPLEMENTED,
+    "Rejected": ART_SUGGESTION_REJECTED,
+    "On Hold": ART_SUGGESTION_ON_HOLD,
+}
+
+#: The attachment names a suggestion post's status crest can carry.
+_STATUS_CREST_NAMES = frozenset(art_filename(art) for art in SUGGESTION_STATUS_ART.values())
+
+
+def _crest_named_by(url) -> Optional[str]:
+    """The status crest file a thumbnail URL names (``attachment://<name>``, or a Discord
+    attachment URL whose path ends in it), or None when it names no status crest."""
+    if not url:
+        return None
+    prefix = "attachment://"
+    if url.startswith(prefix):
+        name = url[len(prefix):]
+    else:
+        name = urlsplit(url).path.rsplit("/", 1)[-1]
+    return name if name in _STATUS_CREST_NAMES else None
+
+
+def _keep_status_crest(message, embed, status: Optional[str]) -> bool:
+    """Point a re-sent suggestion embed at a status crest the post already carries.
+
+    A vote edits the post with ``embed=`` and no ``attachments=``, so Discord keeps the
+    files on the message and nothing is uploaded. The embed read back from Discord holds
+    whatever thumbnail URL Discord stored, which is not guaranteed to be the
+    ``attachment://`` reference it was sent with, so the thumbnail is reset to
+    ``attachment://<a crest file on this message>``:
+
+    * the crest of the STORED ``status`` when that file is on the message;
+    * otherwise the crest file the message does carry (the only file a vote can show
+      without an upload; the next status change replaces it);
+    * with no crest file on the message, a thumbnail that names a status crest is
+      cleared (it would point at a file the post no longer has), and any other
+      thumbnail is left as read.
+
+    A post with no crest file and no crest thumbnail (posted before the art, or without
+    Attach Files) is left exactly as it was. Returns whether the thumbnail changed."""
+    on_message = {
+        getattr(a, "filename", None) for a in getattr(message, "attachments", None) or []
+    }
+    art = SUGGESTION_STATUS_ART.get(status) if status else None
+    wanted = art_filename(art) if art else None
+    carried = sorted(n for n in on_message if n in _STATUS_CREST_NAMES)
+    if wanted is not None and wanted in on_message:
+        crest = wanted
+    elif carried:
+        crest = carried[0]
+    elif _crest_named_by(embed.thumbnail.url) is not None:
+        embed.set_thumbnail(url=None)
+        return True
+    else:
+        return False
+    embed.set_thumbnail(url=attachment_url(crest))
+    return True
+
 
 # Filter option sets for the browser view. They mirror the /suggestions slash
 # command choices exactly, "All" included, so a filter picked on the command and
@@ -167,11 +248,15 @@ class SuggestionView(SupportAwareViewMixin, discord.ui.View):
 
             # The persistent view registered on startup carries no suggestion_id,
             # so after a restart recover it from the message the buttons are on.
+            # That read already holds the stored status the post is re-rendered with.
             suggestion_id = self.suggestion_id
+            stored_status = None
             if not suggestion_id:
-                suggestion_id = await self.db_manager.get_suggestion_id_from_message(
+                found = await self.db_manager.get_suggestion_from_message(
                     interaction.message.id
                 )
+                suggestion_id = found.get("suggestion_id") if found else None
+                stored_status = found.get("status") if found else None
             if not suggestion_id:
                 logger.warning(
                     f"Could not resolve suggestion for {vote_type} vote from user "
@@ -209,7 +294,36 @@ class SuggestionView(SupportAwareViewMixin, discord.ui.View):
                         else:
                             embed.add_field(name="Votes", value=vote_display, inline=False)
 
-                        await interaction.response.edit_message(embed=embed, view=self)
+                        # The Status text and colour come from the STORED status, so a
+                        # vote landing after a status change never puts the old one back
+                        # (the message the button was on can predate that change).
+                        if self.suggestion_id:
+                            stored_status = await self.db_manager.get_suggestion_status(
+                                suggestion_id
+                            )
+                        if isinstance(stored_status, str) and stored_status:
+                            apply_status_to_embed(embed, stored_status)
+                        else:
+                            stored_status = None
+
+                        # No attachments= here: the post keeps its status crest, and a
+                        # vote uploads nothing.
+                        as_read = embed.copy()
+                        crest_changed = _keep_status_crest(interaction.message, embed, stored_status)
+                        try:
+                            await interaction.response.edit_message(embed=embed, view=self)
+                        except discord.HTTPException as e:
+                            # A 4xx changed nothing: make the edit once more with the
+                            # thumbnail exactly as read back, so the crest can never
+                            # cost the vote its update. The vote itself is already saved.
+                            if not (crest_changed and rejected_before_anything_changed(e)):
+                                raise
+                            logger.warning(
+                                f"Vote edit on suggestion {suggestion_id} rejected with the "
+                                f"status crest ({getattr(e, 'status', '?')}/"
+                                f"{getattr(e, 'code', '?')}); editing with the thumbnail as read"
+                            )
+                            await interaction.response.edit_message(embed=as_read, view=self)
                         logger.debug(f"Updated embed with new vote counts: {vote_display}")
                     else:
                         await interaction.response.send_message(f"✅ {result['message']}", ephemeral=True)
@@ -979,22 +1093,37 @@ class SuggestionDatabaseManager:
                 logger.error(f"Error getting vote counts: {e}", exc_info=True)
                 return {}
 
-    async def get_suggestion_id_from_message(self, message_id: int) -> Optional[str]:
-        """Resolve a suggestion_id from the message its buttons live on.
+    async def get_suggestion_from_message(self, message_id: int) -> Optional[Dict[str, Any]]:
+        """Resolve the suggestion document from the message its buttons live on.
 
         The persistent vote view is registered on startup without a suggestion_id,
         so after a bot restart it recovers the id from the message (mirrors the
-        WYR view's message->question fallback).
+        WYR view's message->question fallback). The whole document comes back, so
+        the vote re-renders the post with its stored status from this one read.
         """
         await self._ensure_initialized()
         try:
-            doc = await self.db_manager.suggestions_suggestions.find_one(
+            return await self.db_manager.suggestions_suggestions.find_one(
                 {"message_id": str(message_id)}
             )
-            return doc.get("suggestion_id") if doc else None
         except Exception as e:
             logger.error(
                 f"Error resolving suggestion from message {message_id}: {e}",
+                exc_info=True,
+            )
+            return None
+
+    async def get_suggestion_status(self, suggestion_id: str) -> Optional[str]:
+        """The stored status of a suggestion, or None when it cannot be read."""
+        await self._ensure_initialized()
+        try:
+            doc = await self.db_manager.suggestions_suggestions.find_one(
+                {"suggestion_id": suggestion_id}
+            )
+            return doc.get("status") if doc else None
+        except Exception as e:
+            logger.error(
+                f"Error reading the status of suggestion {suggestion_id}: {e}",
                 exc_info=True,
             )
             return None
@@ -1656,11 +1785,16 @@ class SuggestionCog(commands.Cog):
                 # Create suggestion view
                 view = SuggestionView(suggestion_id, self.db_manager)
 
-                # Send to suggestions channel
-                message = await suggestions_channel.send(
-                    content="Anonymous Suggestion:" if anonymous else f"Suggestion from {user.mention}:",
-                    embed=public_embed,
-                    view=view
+                # Send to suggestions channel, with the Pending status crest as the
+                # embed's thumbnail when the bot may attach files there.
+                message = await send_with_art(
+                    suggestions_channel.send, SUGGESTION_STATUS_ART["Pending"],
+                    lambda: {
+                        "content": "Anonymous Suggestion:" if anonymous else f"Suggestion from {user.mention}:",
+                        "embed": public_embed,
+                        "view": view,
+                    },
+                    can_attach=channel_can_attach(suggestions_channel),
                 )
                 logger.info(f"Posted suggestion {suggestion_id} to suggestions channel (message {message.id})")
 

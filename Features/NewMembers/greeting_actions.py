@@ -238,8 +238,21 @@ async def _handle_browse_drops(interaction, params: dict):
             _answered(interaction)
         return
 
+    from utils.assets import ART_DROPS, interaction_can_attach, send_with_art
+
+    # Every refusal above was answered directly. The summary is private and carries an
+    # upload, so the press is answered privately at once and the summary follows,
+    # leaving the upload out of Discord's three-second window. An error from here on
+    # reaches the member privately through the dispatcher's followup.
+    await interaction.response.defer(ephemeral=True, thinking=True)
     embeds = cog._create_drop_embeds(drops, "Free Gaming Drops")
-    await interaction.response.send_message(embed=embeds[0], ephemeral=True)
+    # The summary has no thumbnail of its own, so it carries the drops crest there
+    # (send_with_art leaves an embed that already has a thumbnail alone).
+    await send_with_art(
+        interaction.followup.send, ART_DROPS,
+        lambda: {"embed": embeds[0], "ephemeral": True},
+        can_attach=interaction_can_attach(interaction),
+    )
     _answered(interaction)
 
 

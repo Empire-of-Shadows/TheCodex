@@ -1,5 +1,29 @@
 # Changelog
 
+## [Unreleased] - 2026-12-09 (in-bot artwork)
+
+### Changed
+- **The new artwork now actually shows up in the bot.** The daily Would You Rather question,
+  its results, the Would You Rather leaderboard and the "Sent for review" note after you
+  suggest a question each carry their own crest, and so do the guide's search results, the
+  "How to Use the Server Guide" screen you get by mentioning Codex, the Free Gaming Drops
+  list, the "Server Boosted" post and the `/privacy` panel. If Codex is not allowed to attach
+  files in a channel, everything is still sent exactly as before, just without the picture.
+- **Suggestions show their status at a glance.** Every new suggestion carries a Pending crest,
+  and when staff change its status the crest changes with it (Under Review, Approved, On
+  Hold, Implemented or Rejected), so an old status picture never lingers. Older suggestions
+  pick up their crest the next time their status changes, and voting works exactly as before.
+
+### Fixed
+- **Voting on a suggestion no longer puts its old status back.** A vote cast just after staff
+  changed a suggestion's status could flip the post back to the previous status and colour.
+  Votes now always show the suggestion's current status.
+- **Pictures never make a reply time out.** The Free Gaming Drops list, guide searches, the
+  "Sent for review" note and the Would You Rather leaderboard now answer straight away and
+  then show the result with its picture, so a slow upload can no longer leave you with
+  "This interaction failed". If something goes wrong after the leaderboard starts loading,
+  only you see the error.
+
 ## [Unreleased] - 2026-12-09 (feature counts on the staff page)
 
 ### Changed
@@ -27,8 +51,7 @@
 ### Changed
 - **Refreshed the `/help` menu artwork.** Every `/help` category now displays custom Empire of
   Shadows arcane crest art, including animated thumbnails on the Overview and Guide & Info Board
-  pages, alongside matching artwork for suggestions, Would You Rather, guides, drops, boosts,
-  and privacy.
+  pages. Matching artwork for other parts of the bot followed on 2026-12-09 (see that entry).
 - **A removed server's usage counts and name now go with the rest of its data.** When the bot
   has been out of a server for 24 hours, its daily feature counts and its stored name, icon and
   member count are deleted along with everything else. Adding the bot back within 24 hours

@@ -39,8 +39,24 @@ from Features.interaction_errors import SupportAwareModalMixin, send_unexpected_
 from commands.help.help_content import SUPPORT_LINE
 from Features.role_safety import blocked_role_reason, is_blocked
 from utils.component_builders import strip_duplicate_suffix
+from utils.assets import (
+	ART_GUIDE_SEARCH,
+	channel_can_attach,
+	edit_with_art,
+	interaction_can_attach,
+	send_with_art,
+)
 
 logger = get_logger("Guide")
+
+def _no_art() -> Dict[str, Any]:
+	"""Edit arguments for every guide screen drawn WITHOUT the search crest.
+
+	The search results screen carries the crest as an attachment, and a Components v2
+	message is not trusted to drop a file on its own, so every other screen removes it
+	explicitly (a no-op on a guide that never showed search results). See utils/assets.py.
+	"""
+	return {"attachments": []}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -532,15 +548,30 @@ class GuideSearchModal(SupportAwareModalMixin, discord.ui.Modal):
 			if not await guide_sessions.touch(message_id):
 				await _respond_closed(interaction, self.guild_id, message_id)
 				return
+			# The results replace this guide message and carry an upload, so the form
+			# is acknowledged at once (a silent update: nothing new is shown) and the
+			# guide is then edited through the original response, leaving the search
+			# and the upload out of Discord's three-second window.
+			await interaction.response.defer()
 			layout = await guide_manager.handle_search(query, self.guild_id, interaction.user.id)
-			await interaction.response.edit_message(view=layout)
+			# The search crest beside the results heading where the bot may attach
+			# files, re-uploaded on every search (it replaces the message's files);
+			# otherwise drawn without it, removing any earlier crest.
+			await edit_with_art(
+				interaction.edit_original_response, ART_GUIDE_SEARCH,
+				lambda: {"view": layout},
+				can_attach=interaction_can_attach(interaction),
+				clear=True,
+			)
 			await _after_edit(interaction, self.session, message_id, path=None)
 		except Exception as e:
 			logger.error(f"Search error: {e}", exc_info=True)
-			await interaction.response.send_message(
-				f"An error occurred while searching. Please try again.\n\n{SUPPORT_LINE}",
-				ephemeral=True,
-			)
+			notice = f"An error occurred while searching. Please try again.\n\n{SUPPORT_LINE}"
+			if interaction.response.is_done():
+				# After the silent update: a private followup, the guide left as it was.
+				await interaction.followup.send(notice, ephemeral=True)
+			else:
+				await interaction.response.send_message(notice, ephemeral=True)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -635,7 +666,7 @@ async def _closed_view(guild_id: int) -> discord.ui.LayoutView:
 async def _respond_closed(interaction: discord.Interaction, guild_id: int, message_id: int) -> None:
 	"""Answer a click on a guide that has closed by turning it into the closed card."""
 	await guide_sessions.close(message_id)
-	await interaction.response.edit_message(view=await _closed_view(guild_id))
+	await interaction.response.edit_message(view=await _closed_view(guild_id), **_no_art())
 
 
 async def _open_session(
@@ -693,13 +724,22 @@ async def _after_edit(
 
 async def post_guide(
 	channel: Any, layout: Any, *, guild_id: int, owner_id: int, path: List[str],
+	art: Optional[str] = None,
 ):
 	"""Post a guide message in a channel and open its session.
 
 	``owner_id`` is the member the guide is for. A view with nothing to click
-	(the empty-guide notice) gets no session.
+	(the empty-guide notice) gets no session. ``art`` (an ``ART_*`` picture, the
+	"How to Use" screen's crest) goes beside the screen's heading when the bot may
+	attach files in the channel; every later screen of this message clears it.
 	"""
-	message = await channel.send(view=layout)
+	if art is None:
+		message = await channel.send(view=layout)
+	else:
+		message = await send_with_art(
+			channel.send, art, lambda: {"view": layout},
+			can_attach=channel_can_attach(channel),
+		)
 	if message is None or not has_interactive_items(layout):
 		return message
 	try:
@@ -749,12 +789,12 @@ async def _close_guide_message(client: Any, session: Dict[str, Any]) -> bool:
 			# Restarted since, or the token is too old. The member's next click
 			# on it gets the closed card instead.
 			return False
-		await interaction.edit_original_response(view=layout)
+		await interaction.edit_original_response(view=layout, **_no_art())
 		return True
 
 	channel_id = int(session["channel_id"])
 	channel = client.get_channel(channel_id) or await client.fetch_channel(channel_id)
-	await channel.get_partial_message(int(session["message_id"])).edit(view=layout)
+	await channel.get_partial_message(int(session["message_id"])).edit(view=layout, **_no_art())
 	return True
 
 
@@ -804,19 +844,19 @@ async def _dispatch_action(
 
 	if action == "nav":
 		layout = await guide_manager.get_page_view(guild_id, path, target, interaction=interaction)
-		await interaction.response.edit_message(view=layout)
+		await interaction.response.edit_message(view=layout, **_no_art())
 		await _after_edit(interaction, session, message_id, path)
 		record_success(interaction, "guide", metric)
 
 	elif action == "back":
 		layout = await guide_manager.handle_back(guild_id, path, interaction=interaction)
-		await interaction.response.edit_message(view=layout)
+		await interaction.response.edit_message(view=layout, **_no_art())
 		await _after_edit(interaction, session, message_id, path)
 		record_success(interaction, "guide", metric)
 
 	elif action == "home":
 		layout = await guide_manager.get_home_view(guild_id, path, interaction=interaction)
-		await interaction.response.edit_message(view=layout)
+		await interaction.response.edit_message(view=layout, **_no_art())
 		await _after_edit(interaction, session, message_id, path)
 		record_success(interaction, "guide", metric)
 
@@ -890,7 +930,7 @@ async def dispatch_guide_interaction(interaction: discord.Interaction) -> bool:
 			if page_id is not None:
 				path = list(session.get("path") or [])
 				layout = await guide_manager.get_page_view(guild_id, path, page_id, interaction=interaction)
-				await interaction.response.edit_message(view=layout)
+				await interaction.response.edit_message(view=layout, **_no_art())
 				await _after_edit(interaction, session, interaction.message.id, path)
 				# Counted only once the page is shown: a closed guide or someone
 				# else's (answered by _open_session above) is not a use.

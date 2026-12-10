@@ -7,6 +7,7 @@ from storage.settings.collections import db_manager
 from storage.settings.config_manager import get_config
 from storage.log import get_logger
 from Features.channel_scope import in_guild
+from utils.assets import ART_BOOST, channel_can_attach, send_with_art
 
 logger = get_logger("BoostTracker")
 
@@ -299,7 +300,8 @@ class BoostTracker(commands.Cog):
             f"**Action:** Started boosting the server!\n"
             f"**Total Boosts:** {member.guild.premium_subscription_count}\n"
             f"**Boost Level:** {boost_level_label(member.guild.premium_subscription_count)}\n"
-            f"**Time:** {now.strftime('%Y-%m-%d %H:%M:%S')} UTC"
+            f"**Time:** {now.strftime('%Y-%m-%d %H:%M:%S')} UTC",
+            art=ART_BOOST,
         )
 
     async def log_boost_end(self, member: discord.Member):
@@ -348,8 +350,15 @@ class BoostTracker(commands.Cog):
             f"**Time:** {now.strftime('%Y-%m-%d %H:%M:%S')} UTC"
         )
 
-    async def send_boost_log(self, guild: discord.Guild, message: str):
-        """Send boost log to designated channel from guild config."""
+    async def send_boost_log(self, guild: discord.Guild, message: str, *, art: str | None = None):
+        """Send boost log to designated channel from guild config.
+
+        ``art`` (an ``ART_*`` name from utils/assets.py) puts that crest beside the text:
+        the same text, as a Components v2 message with the crest as its accessory. It is
+        only used where the bot may attach files; otherwise, or if Discord refuses the
+        picture, the plain text goes out exactly as before. The post is never edited, so
+        it uploads once.
+        """
         config = await get_config(guild.id)
 
         channel_id = config.boost.get("channel_id")
@@ -363,7 +372,21 @@ class BoostTracker(commands.Cog):
             return
 
         try:
-            await log_channel.send(message)
+            if art is None:
+                await log_channel.send(message)
+            else:
+                def pictured() -> dict:
+                    # One TextDisplay: send_with_art turns it into the text with the
+                    # crest beside it. A mention in it pings exactly as in plain text.
+                    layout = discord.ui.LayoutView(timeout=None)
+                    layout.add_item(discord.ui.TextDisplay(message))
+                    return {"view": layout}
+
+                await send_with_art(
+                    log_channel.send, art, pictured,
+                    plain=lambda: {"content": message},
+                    can_attach=channel_can_attach(log_channel),
+                )
         except discord.Forbidden:
             logger.warning(f"No permission to send messages in {log_channel.name}")
 

@@ -158,7 +158,7 @@ login as every Empire of Shadows site.
 | View Channel, Send Messages, Embed Links | Guides, boards, questions, suggestions. |
 | Read Message History | Finding and updating its own boards, questions and embeds. |
 | Create Public Threads, Send Messages in Threads, Manage Threads | Suggestion, question and announcement threads, and cleaning them up. |
-| Attach Files | In the invite but not used today. A `/help` page with a picture would use it; `/help` still works without it. |
+| Attach Files | Optional. Puts the crest pictures on `/help`, the Would You Rather posts and replies, suggestion posts (a crest for each status), the guide's "How to Use" screen and search results, the Free Gaming Drops list, the "Server Boosted" post and the `/privacy` panel. Without it every one of those is still sent, just without the picture. |
 | Manage Roles | Self-roles from boards, the whitelist role, the server tag role, the question ping role. The bot's role must sit above them. |
 | Kick Members | Only used if you turn on auto-kick. |
 

@@ -252,6 +252,83 @@ TheHost's; unset means every house press reads as unavailable.
   (`dashboard/services/user_data.py`, accessors in `dashboard/db.py`) and on the Privacy and
   Privacy Policy pages. `WYR_Schedule` and `PendingGuildWipes` hold nothing about a member.
 
+### In-bot artwork
+
+Wired 2026-12-09. `utils/assets.py` is the one home: an `ART_*` constant per picture (path
+under `assets/`), `send_with_art` / `edit_with_art`, and `interaction_can_attach` /
+`channel_can_attach`. The crest goes where `/help` puts its own: an embed's thumbnail, or a
+Thumbnail accessory beside a Components v2 message's first text, as `attachment://<name>`.
+Shown today: the WYR daily question post and `post_question_now` (`wyr_daily`), `/wyr results`
+and the Show Results button (`wyr_results`), `/wyr leaderboard` (`wyr_leaderboard`), the "Sent
+for review" screen of a question submission (`wyr_submitted`), the guide's search results
+(`guide_search`), the "How to Use the Server Guide" screen of a bare mention (`guide_home`,
+through `post_guide(art=)`), the greeting's Free Gaming Drops summary (`drops_prime`, only
+because that embed has no thumbnail of its own), the "Server Boosted" post (`boost_celebrate`;
+the boost-ended post stays plain), the `/privacy` panel (`privacy_shield`, through
+`PrivacyPanelConfig.picture`, which the vendored engine draws), and the suggestion post's
+status crest (the six `suggestions/status_*`, table `SUGGESTION_STATUS_ART` in
+`Features/suggestion/suggest.py`).
+
+- **The art never costs a message.** No Attach Files, a DM, or a missing file sends exactly
+  what was sent before. A send or edit WITH the file that Discord answers with ANY HTTP 4xx
+  is made once more without it, after the builder's placement is undone (`restore`; the
+  guide hands back the same view object): a 4xx changed nothing, so this cannot
+  double-post, and a 400 rejecting the thumbnail or Section layout no longer loses the
+  message. 403/413/40005 are logged as info, any other 4xx as a warning with status and
+  code. A 5xx or a non-HTTP error is raised as before and never retried (the request may
+  have landed, so a retry could double-post); a failing plain attempt reaches the caller
+  as before. Attach Files stays optional and is in no channel-save permission check.
+- **An upload after database or search work is deferred first** (2026-12-09), so it never
+  eats Discord's three-second window: the Free Gaming Drops summary (private
+  `defer(ephemeral=True, thinking=True)`, then `followup.send`), the guide's search results
+  and the WYR "Sent for review" screen (a silent `defer()` update, then
+  `edit_original_response` of the guide or the builder), and `/wyr leaderboard` (a public
+  `defer(thinking=True)`, because the leaderboard is public, then `followup.send`). Every
+  refusal or setup answer is made BEFORE the defer, as a direct reply, as it always was.
+  A failure after a silent update or a private defer is an ephemeral followup; after the
+  leaderboard's public defer, `_private_error` in `WYR.py` deletes the placeholder first and
+  then sends the ephemeral followup (sent anyway if the delete fails), so an error never
+  fills the public placeholder.
+- **Edits re-upload or clear, never assume.** A Components v2 edit that shows the crest
+  passes `attachments=[fresh file]`; every other guide screen (nav, back, home, select, the
+  closed card, the sweep's close) passes `attachments=[]` (`guide._no_art()`), so the search
+  crest never stays on a later screen. The WYR question post and the boost post are never
+  edited (votes answer privately), so a vote uploads nothing. The ping offer edits the
+  ephemeral results reply without `attachments=`, which keeps the crest.
+- **The suggestion status crest crosses the engine seam.** The post goes out with the Pending
+  crest (`send_with_art`). A status change is the vendored
+  `admin/bot_specific/codex/suggestions/suggestion_actions.py` (master in
+  `EmpireSystems/admin_engine/bot_specific/codex/`, vendored to codex alone): it reads the
+  optional `suggestion_status_crest(status)` from `admin/settings/bindings.py` and edits with
+  `attachments=[fresh file]` (replaces the old crest), or clears the thumbnail and passes
+  `attachments=[]` without Attach Files or a file; any 4xx on the edit with the file is
+  retried once with the thumbnail cleared and `attachments=[]` (so the old status crest never
+  remains), a 5xx is not. Without that binding it edits `embed=` only, as it always did. A
+  binding that raises or returns something that is not a path counts as "no crest file"
+  (`_status_crest_file` never raises), so it can never stop the post edit. A vote edits with
+  `embed=` and NO `attachments=` (zero uploads; the file stays). It re-renders the Status
+  field and colour from the STORED status through the engine's `apply_status_to_embed` (the
+  same code a status change uses), because the message the button was on can predate a
+  status change: after a restart the status comes with the one read that resolves the
+  suggestion from the message (`get_suggestion_from_message`), otherwise one
+  `get_suggestion_status` read; an unreadable status leaves the text as shown.
+  `_keep_status_crest` then repoints the thumbnail at `attachment://<file>` (the URL Discord
+  hands back for a stored thumbnail is not guaranteed to be the `attachment://` it was sent
+  as): the stored status's crest when that file is on the message, else the crest file the
+  message does carry, else a thumbnail naming a crest is cleared (its file is gone) and any
+  other thumbnail is left as read. If Discord answers that vote edit with any 4xx, it is made
+  once more with the thumbnail exactly as read back (the vote is saved once either way); a
+  5xx is not retried. A post with no crest file (older, or posted without Attach Files)
+  votes as before apart from the stored status text, and gains the crest on its next status
+  change. Still unproven in the Discord client:
+  that this vote edit keeps the crest as the thumbnail (not dropped, not shown as a loose
+  image under the embed), including on a post days old.
+- **Every picture is used.** `tests/test_codex_art.py` fails on any picture under the four art
+  folders that no message outside `utils/assets.py` names, and on the return of the four the
+  owner dropped on 2026-12-09 (`board_crest`, `greeting_welcome`, `screening_shield`,
+  `tag_role`: no message of their own; the library copies under the umbrella `Assets/Core6/`
+  stay).
+
 ### Auditing dead code
 
 - **"Nothing writes it" does not mean "nothing reads it".** `roles.tiers` had no writers since

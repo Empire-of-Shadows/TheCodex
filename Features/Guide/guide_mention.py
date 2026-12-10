@@ -15,6 +15,7 @@ from discord.ext import commands
 from Features.Guide.guide import guide_manager, post_guide
 from storage.settings.config_manager import get_config
 from storage.log import get_logger
+from utils.assets import ART_GUIDE_HOME
 
 logger = get_logger("GuideMentionListener")
 
@@ -135,15 +136,15 @@ class HelpListener(commands.Cog):
 		# This guide message's own Back history; the views below fill it in.
 		path: list = []
 
-		async def _post(layout):
-			await post_guide(message.channel, layout, guild_id=guild_id, owner_id=user_id, path=path)
+		async def _post(layout, art=None):
+			await post_guide(message.channel, layout, guild_id=guild_id, owner_id=user_id, path=path, art=art)
 			from Features.usage_tracking import record_feature
 			record_feature(self.bot, guild_id, "guide", "mention")
 
 		if not clean:
 			# Just a mention with no query - show how-to-use instructions and tips
 			layout = await guide_manager.get_usage_view(guild_id, path, guild=guild, member=member)
-			await _post(layout)
+			await _post(layout, art=ART_GUIDE_HOME)
 			return
 
 		# Generic help words → guide Home page. Checked before search so a help

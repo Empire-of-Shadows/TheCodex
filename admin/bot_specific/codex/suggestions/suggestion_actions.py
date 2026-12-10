@@ -12,7 +12,8 @@ Suggestion settings live inside config.suggestions on the GuildConfig dataclass.
 """
 
 import re
-from typing import Any, Dict, Optional, Tuple
+from pathlib import Path
+from typing import Any, Callable, Dict, Optional, Tuple
 
 import discord
 
@@ -46,6 +47,130 @@ _STATUS_COLORS = {
     "Rejected": discord.Color.red(),
     "On Hold": discord.Color.purple(),
 }
+
+
+def apply_status_to_embed(embed: discord.Embed, status: str) -> None:
+    """Write ``status`` into a suggestion post's embed: its Status field (added when the
+    embed has none) and the status colour. The one place both are produced, used by a
+    status change here and by a vote's re-render in the bot (so a vote never puts an old
+    status back)."""
+    for i, field in enumerate(embed.fields):
+        if field.name == "Status":
+            embed.set_field_at(i, name="Status", value=status, inline=True)
+            break
+    else:
+        embed.add_field(name="Status", value=status, inline=True)
+    embed.color = _STATUS_COLORS.get(status, discord.Color.blue())
+
+
+# -- Status crest -----------------------------------------------------------
+# The picture shown as the suggestion post's thumbnail for its current status. The engine
+# never imports bot code: the bot hands it over through its bindings seam as an optional
+# ``suggestion_status_crest(status) -> path or None``. Without that binding a status change
+# edits the post exactly as before (``embed=`` only, attachments untouched).
+
+def _status_crest_binding() -> Optional[Callable[[str], Any]]:
+    """The bot's ``suggestion_status_crest`` from the bindings seam, or None when unset.
+
+    Read lazily (bindings imports engine modules) and never raises."""
+    try:
+        from ....settings import bindings  # lazy: optional seam value
+    except Exception:
+        return None
+    crest = getattr(bindings, "suggestion_status_crest", None)
+    return crest if callable(crest) else None
+
+
+def _can_attach(channel: Any) -> bool:
+    """Whether the bot may attach files in ``channel``. No guild (a DM) is no; a channel
+    whose permissions cannot be read is yes (a refused upload is retried without it)."""
+    guild = getattr(channel, "guild", None)
+    if guild is None:
+        return False
+    me = getattr(guild, "me", None)
+    if me is None or not hasattr(channel, "permissions_for"):
+        return True
+    try:
+        return bool(getattr(channel.permissions_for(me), "attach_files", False))
+    except Exception:
+        return True
+
+
+def _refused_for_the_file(error: discord.HTTPException) -> bool:
+    """The expected refusals of the file (no Attach Files, too large). Every 4xx is retried
+    without the crest; these are logged as info, any other 4xx as a warning."""
+    return (
+        isinstance(error, discord.Forbidden)
+        or getattr(error, "status", None) in (403, 413)
+        or getattr(error, "code", None) == 40005
+    )
+
+
+def _rejected_before_anything_changed(error: discord.HTTPException) -> bool:
+    """Any HTTP 4xx: Discord answered without changing the post, so the edit can be made
+    once more without the crest. A 5xx (the edit may have landed) is never retried."""
+    status = getattr(error, "status", None)
+    return isinstance(status, int) and 400 <= status < 500
+
+
+def _status_crest_file(crest: Callable[[str], Any], status: str) -> Optional[discord.File]:
+    """A NEW ``discord.File`` of the crest for ``status``, or None when there is none, the
+    file is missing or unreadable, or the binding misbehaves (raises, or returns something
+    that is not a path). Never raises, so a bad binding can never stop the post edit."""
+    try:
+        value = crest(status)
+        if not value:
+            return None
+        path = Path(value)
+        if not path.is_file():
+            return None
+        return discord.File(path, filename=path.name)
+    except Exception as e:
+        logger.warning(f"Suggestion status crest for {status!r} could not be used: {e}")
+        return None
+
+
+async def _edit_status_post(message: Any, embed: discord.Embed, status: str, channel: Any) -> None:
+    """Edit a suggestion post for its new status, swapping its status crest.
+
+    With the bot's crest binding, the post's thumbnail becomes the new status crest,
+    uploaded fresh with ``attachments=[file]`` so it REPLACES the old one (never stacked).
+    Without Attach Files, or with no crest file, the thumbnail is cleared and
+    ``attachments=[]`` is passed, so a stale status crest can never stay on the post. An
+    edit WITH the file that Discord answers with any 4xx (it changed nothing) is made once
+    more without it, thumbnail cleared and ``attachments=[]``, so the post never keeps the
+    old status crest; a 5xx or a non-HTTP error is raised to the caller as before, never
+    retried. Without the binding the edit is exactly the old one."""
+    crest = _status_crest_binding()
+    if crest is None:
+        await message.edit(embed=embed)
+        return
+
+    upload = _status_crest_file(crest, status) if _can_attach(channel) else None
+    if upload is None:
+        embed.set_thumbnail(url=None)
+        await message.edit(embed=embed, attachments=[])
+        return
+    try:
+        embed.set_thumbnail(url=f"attachment://{upload.filename}")
+        try:
+            await message.edit(embed=embed, attachments=[upload])
+            return
+        except discord.HTTPException as e:
+            if not _rejected_before_anything_changed(e):
+                raise
+            note = (
+                f"Suggestion status crest {upload.filename} rejected "
+                f"({getattr(e, 'status', '?')}/{getattr(e, 'code', '?')}); editing without it"
+            )
+            if _refused_for_the_file(e):
+                logger.info(note)
+            else:
+                logger.warning(note)
+        embed.set_thumbnail(url=None)
+        await message.edit(embed=embed, attachments=[])
+    finally:
+        upload.close()
 
 
 class SuggestionActions:
@@ -214,15 +339,9 @@ class SuggestionActions:
                         message = await channel.fetch_message(int(suggestion["message_id"]))
                         if message and message.embeds:
                             embed = message.embeds[0]
-                            # Update Status field
-                            for i, field in enumerate(embed.fields):
-                                if field.name == "Status":
-                                    embed.set_field_at(i, name="Status", value=status, inline=True)
-                                    break
-                            else:
-                                embed.add_field(name="Status", value=status, inline=True)
-                            embed.color = _STATUS_COLORS.get(status, discord.Color.blue())
-                            await message.edit(embed=embed)
+                            # Status field and colour
+                            apply_status_to_embed(embed, status)
+                            await _edit_status_post(message, embed, status, channel)
                 except Exception as edit_err:
                     logger.error("Failed to update suggestion embed for %s: %s", full_id, edit_err, exc_info=True)
 

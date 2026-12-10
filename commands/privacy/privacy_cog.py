@@ -23,6 +23,7 @@ from commands.privacy.privacy_actions import (
     set_privacy_flag,
 )
 from storage.log import get_logger
+from utils.assets import ART_PRIVACY, art_picture
 
 logger = get_logger("PrivacyCog")
 
@@ -143,6 +144,10 @@ class PrivacyCog(commands.Cog):
             get_toggles=_get_toggles,
             set_toggle=_set_toggle,
             delete_data=_delete_data,
+            # The privacy crest beside the panel's title. A callable, so a missing file
+            # draws the panel exactly as before; the engine owns Attach Files, refusal,
+            # re-upload and removal (admin/views/panel_views.py ScreenPicture).
+            picture=art_picture(ART_PRIVACY),
         )
 
     @app_commands.command(name="privacy", description="View and manage your stored data and privacy toggles")

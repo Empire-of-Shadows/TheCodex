@@ -65,6 +65,21 @@ SUPPORT_INVITE_URL: str = _SUPPORT_INVITE_URL
 # OVERVIEW_FOOTER / SETUP_GUIDE_TEXT are re-exported from panel_branding above.
 
 
+# ── Suggestion status crest ──────────────────────────────────────────────────────
+
+def suggestion_status_crest(status: str):
+    """The picture for a suggestion's status, or None when it has none or its file is
+    missing. The vendored ``suggestion_actions`` reads this (optional) name to swap the
+    post's status crest on a status change; it uploads, clears and falls back itself.
+    The status-to-picture table lives with the suggestion feature (imported here lazily,
+    at call time, so loading the bindings never loads the feature)."""
+    from Features.suggestion.suggest import SUGGESTION_STATUS_ART
+    from utils.assets import art_path
+
+    art = SUGGESTION_STATUS_ART.get(status)
+    return art_path(art) if art else None
+
+
 # ── Tier resolution ──────────────────────────────────────────────────────────────
 
 async def resolve_panel_role(user: discord.Member, guild_id: int) -> str:

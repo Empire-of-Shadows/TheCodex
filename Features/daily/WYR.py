@@ -39,6 +39,16 @@ from admin.setup_notice import send_setup_notice
 from Features.interaction_errors import SupportAwareViewMixin
 from commands.help.help_content import SUPPORT_LINE
 from Features.channel_scope import in_guild
+from utils.assets import (
+    ART_WYR_DAILY,
+    ART_WYR_LEADERBOARD,
+    ART_WYR_RESULTS,
+    ART_WYR_SUBMITTED,
+    channel_can_attach,
+    edit_with_art,
+    interaction_can_attach,
+    send_with_art,
+)
 from utils.env import load_project_env
 
 # Load environment variables (the bot's own env files only)
@@ -297,6 +307,24 @@ def _simple_layout(text: str) -> discord.ui.LayoutView:
     container.add_item(discord.ui.TextDisplay(text))
     view.add_item(container)
     return view
+
+
+async def _private_error(interaction: discord.Interaction, message: str) -> None:
+    """Tell the member something failed, privately, whether or not the command was
+    already answered with a public "thinking" defer.
+
+    Not yet answered: an ephemeral reply, as always. After a public defer the first
+    followup would fill the public placeholder, so the placeholder is deleted first and
+    the notice follows as an ephemeral followup; if the delete fails, the followup is
+    sent anyway (the member still learns it failed)."""
+    if not interaction.response.is_done():
+        await interaction.response.send_message(message, ephemeral=True)
+        return
+    try:
+        await interaction.delete_original_response()
+    except Exception as e:
+        logger.warning(f"Could not remove the public placeholder before an error notice: {e}")
+    await interaction.followup.send(message, ephemeral=True)
 
 
 def _thread_templates(guild_config, question: dict) -> tuple:
@@ -568,32 +596,39 @@ class WYRCommandGroup(app_commands.Group):
                 )
                 return
 
-            # Create results embed
-            embed = discord.Embed(
-                title="📊 Question Results",
-                color=discord.Color.green()
-            )
-
             # Create visual progress bars
             def create_bar(percentage, length=20):
                 filled = int(percentage / 100 * length)
                 return "█" * filled + "░" * (length - filled)
 
-            for entry in results.get("options") or []:
-                bar = create_bar(entry["percentage"])
+            def results_embed():
+                # Built fresh for each send: the art helper puts its thumbnail on it.
+                embed = discord.Embed(
+                    title="📊 Question Results",
+                    color=discord.Color.green()
+                )
+                for entry in results.get("options") or []:
+                    bar = create_bar(entry["percentage"])
+                    embed.add_field(
+                        name=f"{OPTION_EMOJI.get(entry['number'], '•')} {entry['text']}",
+                        value=f"{bar} {entry['percentage']:.1f}% ({entry['votes']} votes)",
+                        inline=False
+                    )
+
                 embed.add_field(
-                    name=f"{OPTION_EMOJI.get(entry['number'], '•')} {entry['text']}",
-                    value=f"{bar} {entry['percentage']:.1f}% ({entry['votes']} votes)",
+                    name=" Total Votes",
+                    value=f"{results['total_votes']} people have voted",
                     inline=False
                 )
+                return embed
 
-            embed.add_field(
-                name=" Total Votes",
-                value=f"{results['total_votes']} people have voted",
-                inline=False
+            # With the results crest as its thumbnail where the bot may attach files;
+            # otherwise exactly as before (utils/assets.send_with_art).
+            await send_with_art(
+                interaction.response.send_message, ART_WYR_RESULTS,
+                lambda: {"embed": results_embed()},
+                can_attach=interaction_can_attach(interaction),
             )
-
-            await interaction.response.send_message(embed=embed)
             # Counted only once the results are shown: a missing or unknown id, an
             # open-ended question and an error are not a use.
             from Features.usage_tracking import record_success
@@ -618,6 +653,7 @@ class WYRCommandGroup(app_commands.Group):
         """
         logger.info(f"WYR leaderboard requested by {interaction.user} with limit: {limit}")
 
+        shown = False
         try:
             with PerformanceLogger(logger, f"wyr_leaderboard_generation_limit_{limit}"):
                 # Get top users from leaderboard collection - filtered to current guild
@@ -648,12 +684,11 @@ class WYRCommandGroup(app_commands.Group):
                     record_success(interaction, "wyr", "stats")
                     return
 
-                embed = discord.Embed(
-                    title=" WYR Voting Leaderboard",
-                    description="Most active voters in Would You Rather questions",
-                    color=discord.Color.gold()
-                )
-
+                # Every refusal above was answered directly. The leaderboard is public
+                # and carries an upload, so the command is answered publicly at once
+                # (it shows as thinking) and the leaderboard follows, leaving the member
+                # lookups and the upload out of Discord's three-second window.
+                await interaction.response.defer(thinking=True)
                 leaderboard_text = ""
                 for i, user_data in enumerate(top_users, 1):
                     try:
@@ -666,19 +701,37 @@ class WYRCommandGroup(app_commands.Group):
                         leaderboard_text += f" **{i}.** Unknown User - {vote_count:,} votes\n"
                         logger.warning(f"Could not fetch user data for user ID {user_data.get('user_id')}")
 
-                embed.description = leaderboard_text
-                embed.set_footer(text=f"Showing top {min(limit, len(top_users))} voters")
+                def leaderboard_embed():
+                    # Built fresh for each send: the art helper puts its thumbnail on it.
+                    embed = discord.Embed(
+                        title=" WYR Voting Leaderboard",
+                        description="Most active voters in Would You Rather questions",
+                        color=discord.Color.gold()
+                    )
+                    embed.description = leaderboard_text
+                    embed.set_footer(text=f"Showing top {min(limit, len(top_users))} voters")
+                    return embed
 
-                await interaction.response.send_message(embed=embed)
+                # With the leaderboard crest as its thumbnail where the bot may attach
+                # files; otherwise exactly as before (utils/assets.send_with_art).
+                await send_with_art(
+                    interaction.followup.send, ART_WYR_LEADERBOARD,
+                    lambda: {"embed": leaderboard_embed()},
+                    can_attach=interaction_can_attach(interaction),
+                )
+                shown = True
                 from Features.usage_tracking import record_success
                 record_success(interaction, "wyr", "stats")
                 logger.info(f"WYR leaderboard successfully generated with {len(top_users)} users")
 
         except Exception as e:
             logger.error(f"Error generating WYR leaderboard: {e}", exc_info=True)
-            await interaction.response.send_message(
+            if shown:
+                # The leaderboard is up; nothing to take back or add.
+                return
+            await _private_error(
+                interaction,
                 f"❌ An error occurred while generating the leaderboard.\n\n{SUPPORT_LINE}",
-                ephemeral=True,
             )
 
 
@@ -1254,18 +1307,25 @@ class WYR(commands.Cog):
                     )
                     return POST_NO_CONTENT
 
-                embed = self.create_question_embed(question)
                 view = self.build_question_view(question)
 
                 # Build ping content if role is configured
                 ping_content = f"<@&{guild_config.wyr['ping_role_id']}>" if guild_config.wyr.get("ping_role_id") else None
                 # Explicit override: the bot's global default suppresses role pings,
                 # but the configured WYR ping role is an intentional ping.
-                message = await channel.send(
-                    content=ping_content,
-                    embed=embed,
-                    view=view,
-                    allowed_mentions=discord.AllowedMentions(roles=True),
+                # The question crest rides along as the embed's thumbnail where the bot
+                # may attach files; otherwise, or if Discord refuses it, the post goes
+                # out exactly as before (utils/assets.send_with_art). The post is never
+                # edited afterwards (a vote answers privately), so it uploads once.
+                message = await send_with_art(
+                    channel.send, ART_WYR_DAILY,
+                    lambda: {
+                        "content": ping_content,
+                        "embed": self.create_question_embed(question),
+                        "view": view,
+                        "allowed_mentions": discord.AllowedMentions(roles=True),
+                    },
+                    can_attach=channel_can_attach(channel),
                 )
 
                 # Store the message-question mapping with guild info
@@ -1344,9 +1404,15 @@ class WYR(commands.Cog):
             )
 
         try:
-            message = await channel.send(
-                embed=self.create_question_embed(question),
-                view=self.build_question_view(question),
+            view = self.build_question_view(question)
+            # Same question crest as the daily post (utils/assets.send_with_art).
+            message = await send_with_art(
+                channel.send, ART_WYR_DAILY,
+                lambda: {
+                    "embed": self.create_question_embed(question),
+                    "view": view,
+                },
+                can_attach=channel_can_attach(channel),
             )
         except (discord.Forbidden, discord.HTTPException) as e:
             logger.warning(f"Could not post a WYR question to {channel.id}: {e}")
@@ -1392,6 +1458,7 @@ class WYR(commands.Cog):
         nobody can see.
         """
         guild_id = interaction.guild_id
+        confirmed = False
         try:
             # Re-checked here as well as on `/wyr submit`: the builder is
             # ephemeral and long-lived, so the member may have turned data
@@ -1451,12 +1518,25 @@ class WYR(commands.Cog):
 
             from Features.usage_tracking import record_feature
             record_feature(getattr(self, "bot", None), guild_id, "wyr", "submit")
-            await interaction.response.edit_message(
-                view=_simple_layout(
+            # Every refusal above was answered directly. The confirmation replaces the
+            # private builder and carries an upload, so the press is acknowledged at
+            # once (a silent update: nothing new is shown) and the builder is then
+            # edited through the original response, leaving the upload out of
+            # Discord's three-second window.
+            await interaction.response.defer()
+            # The builder turns into the confirmation, with the "submitted" crest beside
+            # it where the bot may attach files; otherwise exactly as before
+            # (utils/assets.edit_with_art). The builder never carried a file, so the
+            # plain edit needs no attachments=[].
+            await edit_with_art(
+                interaction.edit_original_response, ART_WYR_SUBMITTED,
+                lambda: {"view": _simple_layout(
                     "✅ **Sent for review.**\n"
                     "A moderator will take a look. You will get a DM either way."
-                )
+                )},
+                can_attach=interaction_can_attach(interaction),
             )
+            confirmed = True
             logger.info(
                 f"Submission {submission['submission_id'][:8]} queued in guild {guild_id}"
             )
@@ -1464,11 +1544,12 @@ class WYR(commands.Cog):
         except Exception as e:
             logger.error(f"Error processing a submission in guild {guild_id}: {e}",
                          exc_info=True)
+            notice = f"❌ Something went wrong sending your suggestion.\n\n{SUPPORT_LINE}"
             if not interaction.response.is_done():
-                await interaction.response.send_message(
-                    f"❌ Something went wrong sending your suggestion.\n\n{SUPPORT_LINE}",
-                    ephemeral=True,
-                )
+                await interaction.response.send_message(notice, ephemeral=True)
+            elif not confirmed:
+                # After the silent update the builder is untouched: a private followup.
+                await interaction.followup.send(notice, ephemeral=True)
 
     async def _post_submission_for_review(self, submission, guild_id, settings) -> bool:
         """Put the review post in the review channel. False if it could not be."""
@@ -2602,35 +2683,42 @@ class WYRView(SupportAwareViewMixin, discord.ui.View):
                 # Look up which option this user voted for
                 user_vote = await cog.get_user_vote(question_id, interaction.guild_id, interaction.user.id)
 
-                embed = discord.Embed(
-                    title=" Current Results",
-                    color=discord.Color.green()
-                )
-
                 # Create visual progress bars
                 def create_bar(percentage, length=20):
                     filled = int(percentage / 100 * length)
                     return "█" * filled + "░" * (length - filled)
 
-                for entry in results.get("options") or []:
-                    bar = create_bar(entry["percentage"])
-                    pick = " **<< Your pick**" if user_vote == f"option{entry['number']}" else ""
+                def results_embed():
+                    # Built fresh for each send: the art helper puts its thumbnail on it.
+                    embed = discord.Embed(
+                        title=" Current Results",
+                        color=discord.Color.green()
+                    )
+                    for entry in results.get("options") or []:
+                        bar = create_bar(entry["percentage"])
+                        pick = " **<< Your pick**" if user_vote == f"option{entry['number']}" else ""
+                        embed.add_field(
+                            name=f"{OPTION_EMOJI.get(entry['number'], '•')} {entry['text']}",
+                            value=f"{bar} {entry['percentage']:.1f}% ({entry['votes']} votes){pick}",
+                            inline=False
+                        )
+
                     embed.add_field(
-                        name=f"{OPTION_EMOJI.get(entry['number'], '•')} {entry['text']}",
-                        value=f"{bar} {entry['percentage']:.1f}% ({entry['votes']} votes){pick}",
+                        name=" Total Votes",
+                        value=f"{results['total_votes']} people have voted",
                         inline=False
                     )
+                    return embed
 
-                embed.add_field(
-                    name=" Total Votes",
-                    value=f"{results['total_votes']} people have voted",
-                    inline=False
-                )
-
-                await interaction.response.send_message(
-                    embed=embed,
-                    ephemeral=True,
-                    **await wyr_notify.prompt_kwargs(interaction.user),
+                # Read once: it records that the member was offered the ping role.
+                prompt = await wyr_notify.prompt_kwargs(interaction.user)
+                # With the results crest where the bot may attach files; otherwise
+                # exactly as before (utils/assets.send_with_art). The offer's buttons
+                # later edit this reply without attachments=, which keeps the crest.
+                await send_with_art(
+                    interaction.response.send_message, ART_WYR_RESULTS,
+                    lambda: {"embed": results_embed(), "ephemeral": True, **prompt},
+                    can_attach=interaction_can_attach(interaction),
                 )
                 # Counted only once the results are shown: an unknown question,
                 # unreadable results, an open-ended question and an error are not a use.
