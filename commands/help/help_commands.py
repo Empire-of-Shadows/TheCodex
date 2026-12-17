@@ -7,9 +7,11 @@ navigation, a dashboard link, and a close button. Each select interaction
 builds a fresh view and edits the original message, matching the admin panel
 pattern. Category content lives in help_content.py.
 
-No page ships an asset thumbnail today, so every page falls back to the bot's
-avatar. The attachment branch is kept so dropping a file into the bot-root
-``assets/`` directory and naming it on a category is all it takes.
+Each page names its crest in help_content.py (a file in the bot-root ``assets/``
+directory), sent as an attachment; a page without one falls back to the bot's avatar.
+During a holiday the crest is that holiday's version (``assets/holidays/<holiday>/``,
+same file name), unless the server switched holiday artwork off: /help and each
+category pick ask ``utils/holiday_art.holiday_for_guild`` and hand the answer to the view.
 """
 
 from pathlib import Path
@@ -32,6 +34,8 @@ from commands.help.help_content import (
     WIKI_URL,
 )
 from Features.interaction_errors import SupportAwareViewMixin
+from utils.assets import art_path
+from utils.holiday_art import holiday_for_guild
 
 logger = get_logger("Help")
 
@@ -67,10 +71,13 @@ class CodexHelpView(SupportAwareViewMixin, ui.LayoutView):
         current_key: str = DEFAULT_CATEGORY,
         can_attach: bool = True,
         timeout: float = 300.0,
+        holiday: str | None = None,
     ):
         super().__init__(timeout=timeout)
         self.bot = bot
         self.is_admin = is_admin
+        # The holiday whose crests this server is shown (None = the standard set).
+        self.holiday = holiday
         category = CATEGORIES.get(current_key)
         if category is None or (category.admin_only and not is_admin):
             current_key = DEFAULT_CATEGORY
@@ -92,9 +99,10 @@ class CodexHelpView(SupportAwareViewMixin, ui.LayoutView):
 
         if category.thumbnail and self.can_attach:
             media = f"attachment://{category.thumbnail}"
-            self.files = [
-                discord.File(ASSETS_DIR / category.thumbnail, filename=category.thumbnail)
-            ]
+            # The holiday version when there is one (same file name), else the
+            # standard crest at the path this always used.
+            crest = art_path(category.thumbnail, self.holiday) or ASSETS_DIR / category.thumbnail
+            self.files = [discord.File(crest, filename=category.thumbnail)]
         else:
             media = str(self.bot.user.display_avatar.url)
             self.files = []
@@ -150,6 +158,7 @@ class CodexHelpView(SupportAwareViewMixin, ui.LayoutView):
             current_key=selected,
             can_attach=can_attach_files(interaction),
             timeout=self.timeout or 300.0,
+            holiday=await holiday_for_guild(interaction.guild_id),
         )
         await interaction.response.edit_message(
             view=refreshed, attachments=refreshed.files
@@ -197,7 +206,10 @@ class HelpCommands(commands.Cog):
     async def help(self, interaction: discord.Interaction):
         try:
             is_admin = await has_panel_access(interaction.user)
-            view = CodexHelpView(self.bot, is_admin, can_attach=can_attach_files(interaction))
+            view = CodexHelpView(
+                self.bot, is_admin, can_attach=can_attach_files(interaction),
+                holiday=await holiday_for_guild(interaction.guild_id),
+            )
             await interaction.response.send_message(
                 view=view, files=view.files, ephemeral=True
             )

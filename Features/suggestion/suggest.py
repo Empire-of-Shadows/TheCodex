@@ -1795,6 +1795,7 @@ class SuggestionCog(commands.Cog):
                         "view": view,
                     },
                     can_attach=channel_can_attach(suggestions_channel),
+                    guild_id=getattr(getattr(suggestions_channel, "guild", None), "id", None),
                 )
                 logger.info(f"Posted suggestion {suggestion_id} to suggestions channel (message {message.id})")
 

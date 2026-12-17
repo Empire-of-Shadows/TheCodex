@@ -600,6 +600,20 @@ COLLECTIONS: dict[str, CollectionConfig] = {
         ]
     ),
 
+    # Which avatar and banner the bot last gave ITSELF (Features/profile_art.py):
+    # one document per application, {application_id, set, avatar, banner (content
+    # hashes), format, applied_at}. Stored so a restart does not upload the same
+    # profile pictures again (Discord allows only a few changes an hour). Holds
+    # nothing about a server or a member, so it is in no wipe or privacy path.
+    'settings_profile_art': CollectionConfig(
+        name='ProfileArt',
+        database='Settings',
+        connection='primary',
+        indexes=[
+            IndexModel([('application_id', 1)], unique=True, name='application_id_unique'),
+        ]
+    ),
+
     'color_color_set_assignments': CollectionConfig(
         name='ColorSetAssignments',
         database='Settings',

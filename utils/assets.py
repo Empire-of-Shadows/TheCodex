@@ -26,6 +26,17 @@ message whose screen changes is never trusted to keep a thumbnail across an edit
 sends no file: a pictured screen re-uploads on every draw (as /help does) and an
 unpictured one sends ``attachments=[]``. A fresh ``discord.File`` is opened for every
 send and closed afterwards.
+
+Holiday versions (2026-12-16). Every picture has a holiday version at
+``assets/holidays/<holiday>/<the same path>`` with the same file name, so the attachment
+name, the thumbnail URL and every rule above are the same whichever version goes out.
+``utils/holiday_art.py`` says which holiday a server is shown (the calendar, unless the
+server switched holiday artwork off in the admin panel); ``art_path`` takes that holiday
+and falls back to the standard picture when the holiday one is missing. ``send_with_art``
+and ``edit_with_art`` ask for the server themselves (``guild_id=``, which every caller
+passes: tests/test_holiday_art.py fails on a call without it); the callers that hand a
+path to someone else (/help, the /privacy panel, the suggestion status crest) resolve the
+holiday first and pass it to ``art_path`` / ``art_picture``.
 """
 
 from __future__ import annotations
@@ -36,10 +47,13 @@ from typing import Any, Awaitable, Callable, Optional
 import discord
 
 from storage.log import get_logger
+from utils.holiday_art import holiday_for_guild
 
 logger = get_logger("CodexArt")
 
 ASSETS_DIR = Path(__file__).resolve().parents[1] / "assets"
+#: Folder under ``assets/`` holding one folder per holiday, each mirroring ``assets/``.
+HOLIDAYS_FOLDER = "holidays"
 SUGGESTIONS_DIR = ASSETS_DIR / "suggestions"
 WYR_DIR = ASSETS_DIR / "wyr"
 GUIDE_DIR = ASSETS_DIR / "guide"
@@ -109,8 +123,14 @@ ART_SUGGESTION_ON_HOLD = "suggestions/status_on_hold.png"
 ART_PRIVACY = "system/privacy_shield.png"        # the /privacy panel (commands/privacy/privacy_cog.py)
 
 
-def art_path(art: str) -> Optional[Path]:
-    """The file behind an ``ART_*`` name, or None when it is missing."""
+def art_path(art: str, holiday: Optional[str] = None) -> Optional[Path]:
+    """The file behind an ``ART_*`` name (any path under ``assets/``), or None when it is
+    missing. With a ``holiday`` (a folder name from ``utils/holiday_art.py``) the holiday
+    version is returned when it exists, the standard picture otherwise."""
+    if holiday:
+        seasonal = _existing(ASSETS_DIR / HOLIDAYS_FOLDER / holiday / art)
+        if seasonal is not None:
+            return seasonal
     return _existing(ASSETS_DIR / art)
 
 
@@ -124,20 +144,24 @@ def attachment_url(filename: str) -> str:
     return f"attachment://{filename}"
 
 
-def art_picture(art: str) -> Callable[[], Optional[Path]]:
+def art_picture(art: str, holiday: Optional[str] = None) -> Callable[[], Optional[Path]]:
     """A ``picture=`` source for the vendored admin engine (``PrivacyPanelConfig.picture``,
     ``PanelNode.picture``): a zero-argument callable the engine resolves on every draw,
     returning the picture's path or None when the file is missing. The engine itself
-    handles Attach Files, DMs, a refused upload, re-upload and removal."""
+    handles Attach Files, DMs, a refused upload, re-upload and removal. ``holiday`` is
+    the holiday the caller resolved for the server (``holiday_for_guild``); the engine's
+    callable takes no argument, so the server cannot be asked at draw time."""
     def _resolve() -> Optional[Path]:
-        return art_path(art)
+        return art_path(art, holiday)
     return _resolve
 
 
-def art_file(art: str) -> Optional[discord.File]:
+def art_file(art: str, holiday: Optional[str] = None) -> Optional[discord.File]:
     """A NEW ``discord.File`` for one send (a File is read to its end by the send that
-    carries it, so it is never reused), or None when the picture is missing or unreadable."""
-    path = art_path(art)
+    carries it, so it is never reused), or None when the picture is missing or unreadable.
+    The holiday version carries the standard file name, so the message points at it the
+    same way."""
+    path = art_path(art, holiday)
     if path is None:
         return None
     try:
@@ -277,6 +301,7 @@ async def send_with_art(
     *,
     can_attach: bool = True,
     plain: Optional[Callable[[], dict]] = None,
+    guild_id: Optional[int] = None,
 ) -> Any:
     """Send a NEW message with an ``ART_*`` crest as its thumbnail, never at the message's cost.
 
@@ -290,9 +315,13 @@ async def send_with_art(
     rejection of the art itself) is sent once more as ``plain()``: a 4xx created nothing,
     so this cannot double-post. A 5xx or a non-HTTP error, and any failure of the send
     without the picture, is raised to the caller as before, never retried.
+
+    ``guild_id`` is the server the message is for: it decides whether the holiday version
+    of the crest goes out (the calendar, and that server's Holiday Artwork switch). Every
+    caller passes it; without one the calendar alone decides.
     """
     plain = plain or build
-    art_upload = art_file(art) if can_attach else None
+    art_upload = art_file(art, await holiday_for_guild(guild_id)) if can_attach else None
     if art_upload is None:
         return await send(**plain())
     try:
@@ -319,6 +348,7 @@ async def edit_with_art(
     *,
     can_attach: bool = True,
     clear: bool = False,
+    guild_id: Optional[int] = None,
 ) -> Any:
     """Draw a Components v2 screen with an ``ART_*`` crest onto an EXISTING message.
 
@@ -330,10 +360,11 @@ async def edit_with_art(
     Discord answering the edit with any 4xx, which changed nothing, then edited once more
     without it) the edit is exactly as before the art existed; ``clear=True`` makes that
     edit send ``attachments=[]`` instead, for a message that may still carry an earlier
-    crest. A 5xx or a non-HTTP error is raised as before, never retried.
+    crest. A 5xx or a non-HTTP error is raised as before, never retried. ``guild_id``
+    is the server the message is in, as for ``send_with_art``.
     """
     plain_extra = {"attachments": []} if clear else {}
-    art_upload = art_file(art) if can_attach else None
+    art_upload = art_file(art, await holiday_for_guild(guild_id)) if can_attach else None
     if art_upload is None:
         return await edit(**build(), **plain_extra)
     try:

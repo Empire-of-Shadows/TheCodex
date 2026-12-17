@@ -329,6 +329,38 @@ status crest (the six `suggestions/status_*`, table `SUGGESTION_STATUS_ART` in
   `tag_role`: no message of their own; the library copies under the umbrella `Assets/Core6/`
   stay).
 
+- **Holiday versions switch by date, per server** (2026-12-16). Every picture has a
+  version at `assets/holidays/<halloween|christmas|newyears>/<the standard path>` with the
+  SAME file name, so the attachment name, the thumbnail URL and the suggestion vote's
+  name-based crest logic are identical whichever version goes out. `utils/holiday_art.py`
+  holds the calendar (`holiday_on`: Halloween all of October, Christmas December 1 to 25,
+  New Year December 26 to January 3, by the date in the fixed `HOLIDAY_TIMEZONE`, not a
+  feature's own time zone) and the per-server switch (`server.holiday_art_enabled`, on
+  when missing, on when unreadable; the admin panel's top-level **Holiday Artwork** entry,
+  `admin/actions/artwork_actions.py`). `art_path(art, holiday)` falls back to the standard
+  picture when the holiday one is missing. `send_with_art` / `edit_with_art` take
+  `guild_id=` and ask `holiday_for_guild` themselves; `tests/test_holiday_art.py` parses
+  the bot and fails on any such call without `guild_id=`, because a call without it would
+  ignore a server's Off. Three callers hand a path to someone else and so resolve the
+  holiday first: `/help` (on open and on every category pick), `/privacy` (once, when the
+  panel opens; the engine's `picture` callable takes no argument) and the suggestion
+  status crest (the bindings' `suggestion_status_crest(status, guild_id)` is async now;
+  the codex-only engine master passes the post's server id and awaits an awaitable). A
+  post keeps the version it was sent with: nothing is re-uploaded when a holiday starts
+  or ends. The dashboard has no control for the switch (panel only).
+- **The bot's own avatar and banner follow the same calendar** (`Features/profile_art.py`,
+  2026-12-16), for every server at once: a profile is not per server, so the Holiday
+  Artwork switch plays no part. The cog checks at start and hourly and calls
+  `bot.user.edit` ONLY when the wanted files' content hashes differ from what it last
+  applied, stored per application in `Settings.ProfileArt` (`settings_profile_art`),
+  never in memory: Discord allows only a few profile changes an hour, and a restart must
+  not upload again. GIFs first, the PNGs once if Discord answers 4xx; any failure records
+  nothing and the next check retries; an unreadable record leaves the profile alone. A
+  picture uploaded by hand in the Developer Portal stays until the wanted set next
+  changes. `HOLIDAY_PROFILE_ART=off` in `docker/.env` stops the cog touching the profile.
+  The dashboards' favicons are not switched; the files under
+  `assets/holidays/*/favicons` are unused.
+
 ### Auditing dead code
 
 - **"Nothing writes it" does not mean "nothing reads it".** `roles.tiers` had no writers since

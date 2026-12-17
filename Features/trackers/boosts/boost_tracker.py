@@ -386,6 +386,7 @@ class BoostTracker(commands.Cog):
                     log_channel.send, art, pictured,
                     plain=lambda: {"content": message},
                     can_attach=channel_can_attach(log_channel),
+                    guild_id=getattr(getattr(log_channel, "guild", None), "id", None),
                 )
         except discord.Forbidden:
             logger.warning(f"No permission to send messages in {log_channel.name}")

@@ -252,6 +252,7 @@ async def _handle_browse_drops(interaction, params: dict):
         interaction.followup.send, ART_DROPS,
         lambda: {"embed": embeds[0], "ephemeral": True},
         can_attach=interaction_can_attach(interaction),
+        guild_id=interaction.guild_id,
     )
     _answered(interaction)
 

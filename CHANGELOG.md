@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased] - 2026-12-16 (holiday artwork)
+
+### Added
+- **Codex dresses up for the holidays.** Every picture the bot sends now has a Halloween, a
+  Christmas and a New Year version, and they switch on by themselves: Halloween for all of
+  October, Christmas from December 1 to December 25, and New Year from December 26 to
+  January 3. On January 4 the standard pictures come back. This covers `/help`, the daily
+  Would You Rather question and its results and leaderboard, the guide, suggestions and
+  their status, the Free Gaming Drops list, the "Server Boosted" post and the `/privacy`
+  panel.
+- **Codex's profile picture and banner change with the holidays too.** They follow the same
+  dates, in every server at once.
+- **Admins can switch holiday pictures off.** `/admin panel` has a new **Holiday Artwork**
+  entry. Set it to Off and your server keeps the standard pictures all year. It is on by
+  default. The bot's own profile picture and banner are the same in every server, so they
+  still change.
+
 ## [Unreleased] - 2026-12-16 (artwork without the ring)
 
 ### Changed

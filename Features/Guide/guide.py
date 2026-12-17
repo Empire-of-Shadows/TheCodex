@@ -562,6 +562,7 @@ class GuideSearchModal(SupportAwareModalMixin, discord.ui.Modal):
 				lambda: {"view": layout},
 				can_attach=interaction_can_attach(interaction),
 				clear=True,
+				guild_id=interaction.guild_id,
 			)
 			await _after_edit(interaction, self.session, message_id, path=None)
 		except Exception as e:
@@ -739,6 +740,7 @@ async def post_guide(
 		message = await send_with_art(
 			channel.send, art, lambda: {"view": layout},
 			can_attach=channel_can_attach(channel),
+			guild_id=guild_id,
 		)
 	if message is None or not has_interactive_items(layout):
 		return message

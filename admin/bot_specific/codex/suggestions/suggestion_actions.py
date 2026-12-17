@@ -11,6 +11,7 @@ All read/write goes through storage.settings.config_manager (GuildConfigManager)
 Suggestion settings live inside config.suggestions on the GuildConfig dataclass.
 """
 
+import inspect
 import re
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
@@ -66,10 +67,12 @@ def apply_status_to_embed(embed: discord.Embed, status: str) -> None:
 # -- Status crest -----------------------------------------------------------
 # The picture shown as the suggestion post's thumbnail for its current status. The engine
 # never imports bot code: the bot hands it over through its bindings seam as an optional
-# ``suggestion_status_crest(status) -> path or None``. Without that binding a status change
-# edits the post exactly as before (``embed=`` only, attachments untouched).
+# ``suggestion_status_crest(status, guild_id) -> path or None`` (a plain function or an
+# async one; ``guild_id`` is the server the post is in, so the bot can pick a version of
+# the crest per server). Without that binding a status change edits the post exactly as
+# before (``embed=`` only, attachments untouched).
 
-def _status_crest_binding() -> Optional[Callable[[str], Any]]:
+def _status_crest_binding() -> Optional[Callable[..., Any]]:
     """The bot's ``suggestion_status_crest`` from the bindings seam, or None when unset.
 
     Read lazily (bindings imports engine modules) and never raises."""
@@ -113,12 +116,17 @@ def _rejected_before_anything_changed(error: discord.HTTPException) -> bool:
     return isinstance(status, int) and 400 <= status < 500
 
 
-def _status_crest_file(crest: Callable[[str], Any], status: str) -> Optional[discord.File]:
-    """A NEW ``discord.File`` of the crest for ``status``, or None when there is none, the
-    file is missing or unreadable, or the binding misbehaves (raises, or returns something
-    that is not a path). Never raises, so a bad binding can never stop the post edit."""
+async def _status_crest_file(
+    crest: Callable[..., Any], status: str, guild_id: Optional[int],
+) -> Optional[discord.File]:
+    """A NEW ``discord.File`` of the crest for ``status`` in the server ``guild_id``, or
+    None when there is none, the file is missing or unreadable, or the binding misbehaves
+    (raises, or returns something that is not a path). The binding may be a plain function
+    or an async one. Never raises, so a bad binding can never stop the post edit."""
     try:
-        value = crest(status)
+        value = crest(status, guild_id)
+        if inspect.isawaitable(value):
+            value = await value
         if not value:
             return None
         path = Path(value)
@@ -146,7 +154,8 @@ async def _edit_status_post(message: Any, embed: discord.Embed, status: str, cha
         await message.edit(embed=embed)
         return
 
-    upload = _status_crest_file(crest, status) if _can_attach(channel) else None
+    guild_id = getattr(getattr(channel, "guild", None), "id", None)
+    upload = await _status_crest_file(crest, status, guild_id) if _can_attach(channel) else None
     if upload is None:
         embed.set_thumbnail(url=None)
         await message.edit(embed=embed, attachments=[])

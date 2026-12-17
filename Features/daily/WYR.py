@@ -628,6 +628,7 @@ class WYRCommandGroup(app_commands.Group):
                 interaction.response.send_message, ART_WYR_RESULTS,
                 lambda: {"embed": results_embed()},
                 can_attach=interaction_can_attach(interaction),
+                guild_id=interaction.guild_id,
             )
             # Counted only once the results are shown: a missing or unknown id, an
             # open-ended question and an error are not a use.
@@ -718,6 +719,7 @@ class WYRCommandGroup(app_commands.Group):
                     interaction.followup.send, ART_WYR_LEADERBOARD,
                     lambda: {"embed": leaderboard_embed()},
                     can_attach=interaction_can_attach(interaction),
+                    guild_id=interaction.guild_id,
                 )
                 shown = True
                 from Features.usage_tracking import record_success
@@ -1326,6 +1328,7 @@ class WYR(commands.Cog):
                         "allowed_mentions": discord.AllowedMentions(roles=True),
                     },
                     can_attach=channel_can_attach(channel),
+                    guild_id=guild_id,
                 )
 
                 # Store the message-question mapping with guild info
@@ -1413,6 +1416,7 @@ class WYR(commands.Cog):
                     "view": view,
                 },
                 can_attach=channel_can_attach(channel),
+                guild_id=guild.id,
             )
         except (discord.Forbidden, discord.HTTPException) as e:
             logger.warning(f"Could not post a WYR question to {channel.id}: {e}")
@@ -1535,6 +1539,7 @@ class WYR(commands.Cog):
                     "A moderator will take a look. You will get a DM either way."
                 )},
                 can_attach=interaction_can_attach(interaction),
+                guild_id=guild_id,
             )
             confirmed = True
             logger.info(
@@ -2719,6 +2724,7 @@ class WYRView(SupportAwareViewMixin, discord.ui.View):
                     interaction.response.send_message, ART_WYR_RESULTS,
                     lambda: {"embed": results_embed(), "ephemeral": True, **prompt},
                     can_attach=interaction_can_attach(interaction),
+                    guild_id=interaction.guild_id,
                 )
                 # Counted only once the results are shown: an unknown question,
                 # unreadable results, an open-ended question and an error are not a use.

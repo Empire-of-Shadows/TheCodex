@@ -42,6 +42,7 @@ from ..bot_specific.codex.suggestions import (
     build_suggestion_status_node,
 )
 from ..actions.guide_actions import GuideActions
+from ..actions.artwork_actions import ArtworkActions
 from ..actions.drops_actions import DropsActions
 from ..actions.tracker_actions import TrackerActions
 from ..actions.color_set_nodes import build_color_tiers_node
@@ -1287,6 +1288,32 @@ ADMIN_ROLES_CONFIG = _PANEL_ROLE_NODES["admin_roles"]
 ADMIN_ROLES_CONFIG.category_group = "main"
 
 
+# ── Holiday artwork switch ───────────────────────────────────────────────────
+#
+# A single setting, so a top-level leaf beside Panel Access Roles (§1.1). The bot's
+# pictures have Halloween, Christmas and New Year versions that show on their dates
+# (utils/holiday_art.py holds the calendar); Off keeps this server on the standard
+# pictures all year. Stored at server.holiday_art_enabled, on when never set.
+HOLIDAY_ART_CONFIG = PanelNode(
+    key="holiday_art",
+    label="Holiday Artwork",
+    kind="option_select",
+    blurb="Show Halloween, Christmas and New Year pictures on their dates.",
+    description=(
+        "My pictures change for the holidays: Halloween all of October, Christmas "
+        "from December 1 to 25, and New Year from December 26 to January 3. "
+        "Choose **Off** to keep the standard pictures all year in this server."
+    ),
+    options=[("true", "On"), ("false", "Off")],
+    get_values=ArtworkActions.get_holiday_art_as_list,
+    set_values=ArtworkActions.set_holiday_art_from_list,
+    is_customized=_value_diverges(ArtworkActions.get_holiday_art_as_list, "true"),
+    min_values=1,
+    max_values=1,
+    category_group="main",
+)
+
+
 # ── Drops manager role ───────────────────────────────────────────────────────
 #
 # A plain single-role setting, so it needs no bespoke flow - the engine's role_leaf
@@ -1588,6 +1615,7 @@ MAIN_PANEL = PanelNode(
         # Main Configurations (per §7 hierarchy) - a single-setting top-level
         # leaf, opened straight from the front-screen select (§1.1).
         "admin_roles": ADMIN_ROLES_CONFIG,
+        "holiday_art": HOLIDAY_ART_CONFIG,
         # Feature Configurations
         "embed_settings": _EMBED_SETTINGS_GROUP,
         "wyr_settings": _WYR_SETTINGS_GROUP,

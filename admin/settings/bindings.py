@@ -67,17 +67,24 @@ SUPPORT_INVITE_URL: str = _SUPPORT_INVITE_URL
 
 # ── Suggestion status crest ──────────────────────────────────────────────────────
 
-def suggestion_status_crest(status: str):
+async def suggestion_status_crest(status: str, guild_id: int | None = None):
     """The picture for a suggestion's status, or None when it has none or its file is
     missing. The vendored ``suggestion_actions`` reads this (optional) name to swap the
     post's status crest on a status change; it uploads, clears and falls back itself.
     The status-to-picture table lives with the suggestion feature (imported here lazily,
-    at call time, so loading the bindings never loads the feature)."""
+    at call time, so loading the bindings never loads the feature).
+
+    ``guild_id`` is the server the post is in: during a holiday the holiday version of
+    the crest is returned (same file name), unless that server switched holiday artwork
+    off (``utils/holiday_art.py``). Async because that switch is read from the config."""
     from Features.suggestion.suggest import SUGGESTION_STATUS_ART
     from utils.assets import art_path
+    from utils.holiday_art import holiday_for_guild
 
     art = SUGGESTION_STATUS_ART.get(status)
-    return art_path(art) if art else None
+    if not art:
+        return None
+    return art_path(art, await holiday_for_guild(guild_id))
 
 
 # ── Tier resolution ──────────────────────────────────────────────────────────────

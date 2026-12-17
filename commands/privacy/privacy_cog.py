@@ -24,6 +24,7 @@ from commands.privacy.privacy_actions import (
 )
 from storage.log import get_logger
 from utils.assets import ART_PRIVACY, art_picture
+from utils.holiday_art import holiday_for_guild
 
 logger = get_logger("PrivacyCog")
 
@@ -63,7 +64,7 @@ class PrivacyCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    def _build_config(self) -> PrivacyPanelConfig:
+    def _build_config(self, holiday: str | None = None) -> PrivacyPanelConfig:
         async def _get_toggles(user_id: int, guild_id: int | None) -> dict[str, bool]:
             return await get_privacy_flags(self.bot, user_id, guild_id)
 
@@ -147,7 +148,9 @@ class PrivacyCog(commands.Cog):
             # The privacy crest beside the panel's title. A callable, so a missing file
             # draws the panel exactly as before; the engine owns Attach Files, refusal,
             # re-upload and removal (admin/views/panel_views.py ScreenPicture).
-            picture=art_picture(ART_PRIVACY),
+            # ``holiday`` is the holiday this server is shown (resolved by /privacy
+            # before the panel opens; None = the standard crest).
+            picture=art_picture(ART_PRIVACY, holiday),
         )
 
     @app_commands.command(name="privacy", description="View and manage your stored data and privacy toggles")
@@ -161,7 +164,7 @@ class PrivacyCog(commands.Cog):
             return
 
         session = PrivacySession(
-            self._build_config(),
+            self._build_config(await holiday_for_guild(interaction.guild.id)),
             user_id=interaction.user.id,
             guild_id=interaction.guild.id,
             guild_name=interaction.guild.name,

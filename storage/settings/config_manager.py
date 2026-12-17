@@ -90,6 +90,10 @@ def _default_roles() -> Dict[str, Any]:
 def _default_server() -> Dict[str, Any]:
     return {
         "admin_channel_id": None,
+        # Holiday versions of the bot's artwork (Halloween, Christmas, New Year) show
+        # on their dates unless an admin switches this off in the admin panel. Read by
+        # utils/holiday_art.py; a missing key reads as on.
+        "holiday_art_enabled": True,
     }
 
 
@@ -376,7 +380,10 @@ class GuildConfig:
 
         # ── server ─────────────────────────────────────────────────────
         stored = data.get("server") or {}
-        server = _merge_unknown_keys({"admin_channel_id": stored.get("admin_channel_id")}, stored)
+        server = _merge_unknown_keys({
+            "admin_channel_id": stored.get("admin_channel_id"),
+            "holiday_art_enabled": bool(stored.get("holiday_art_enabled", True)),
+        }, stored)
 
         # ── wyr ────────────────────────────────────────────────────────
         dw = _default_wyr()
