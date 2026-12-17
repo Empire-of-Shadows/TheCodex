@@ -1377,16 +1377,29 @@ class SuggestionDatabaseManager:
             logger.error(f"Error getting pending notifications: {e}", exc_info=True)
             return []
 
-    async def mark_notification_sent(self, notification_id):
-        """Mark notification as sent"""
+    async def mark_notification_sent(self, notification_id, delivered: Optional[Dict] = None) -> bool:
+        """Mark notification as sent. Returns whether an entry was marked.
+
+        ``delivered`` is the entry as it was read before its DM went out. A status change
+        made while that DM was being sent updates the same unsent entry, so with
+        ``delivered`` the entry is only marked while it still holds what was sent
+        (same ``updated_at``). When it has changed since, it stays unsent and the next
+        cycle sends the newer status, so the member's last DM is always the final one.
+        Without ``delivered`` (an entry being abandoned) it is marked whatever it holds."""
         try:
-            await self.db_manager.get_collection_manager('suggestions_notification_queue').update_one(
-                {"_id": notification_id},
+            match = {"_id": notification_id}
+            if delivered is not None and "updated_at" in delivered:
+                match["updated_at"] = delivered["updated_at"]
+            marked = await self.db_manager.get_collection_manager('suggestions_notification_queue').update_one(
+                match,
                 {"$set": {"sent": True, "sent_at": datetime.utcnow()}}
             )
-            logger.debug(f"Marked notification {notification_id} as sent")
+            if marked:
+                logger.debug(f"Marked notification {notification_id} as sent")
+            return bool(marked)
         except Exception as e:
             logger.error(f"Error marking notification as sent: {e}", exc_info=True)
+            return False
 
     # Legacy compatibility methods for direct collection access
     @property
@@ -1953,9 +1966,17 @@ class SuggestionCog(commands.Cog):
 
                         try:
                             await user.send(embed=embed)
-                            await self.db_manager.mark_notification_sent(notification["_id"])
+                            marked = await self.db_manager.mark_notification_sent(
+                                notification["_id"], delivered=notification)
                             logger.info(
                                 f"Sent notification to user {notification['user_id']} for suggestion {notification['suggestion_id']}")
+                            if not marked:
+                                # The status changed again while this DM was going out
+                                # (or the mark failed): the entry stays unsent and the
+                                # next cycle sends what it holds then.
+                                logger.info(
+                                    f"Notification {notification.get('_id')} was not marked as sent; "
+                                    f"the next cycle sends its current status")
                         except discord.Forbidden:
                             # User has DMs disabled, mark as sent anyway
                             await self.db_manager.mark_notification_sent(notification["_id"])

@@ -14,10 +14,12 @@ Suggestion settings live inside config.suggestions on the GuildConfig dataclass.
 import asyncio
 import inspect
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 
 import discord
+from pymongo.errors import DuplicateKeyError
 
 from storage.log import get_logger
 from storage.settings.config_manager import get_config, get_guild_config_manager
@@ -184,6 +186,40 @@ async def _edit_status_post(message: Any, embed: discord.Embed, status: str, cha
         await message.edit(embed=embed, attachments=[])
     finally:
         upload.close()
+
+
+async def _queue_status_notification(
+    user_id: Any, suggestion_id: str, status: str, reason: str,
+) -> None:
+    """Queue the submitter's DM about a status change, keeping only the LATEST change.
+
+    The queue holds at most one unsent entry per member, suggestion and type (the unique
+    index ``unique_pending_per_user_suggestion_type``), and the bot sends it up to five
+    minutes later. A second change inside that wait used to be a plain insert, which that
+    index refused, so the member was told the first status and reason, not the final ones.
+    The unsent entry is now updated in place (inserted when there is none), so the DM
+    always carries the newest status and reason. Once an entry is sent, the next change
+    queues a new one as before.
+
+    Two changes at the same moment can both try to insert; the loser gets a
+    DuplicateKeyError and its second try updates the winner's entry."""
+    notif_cm = db_manager.get_collection_manager("suggestions_notification_queue")
+    pending = {
+        "user_id": user_id,
+        "suggestion_id": suggestion_id,
+        "type": "status_update",
+        "sent": False,
+    }
+    update = {
+        "$set": {"status": status, "reason": reason},
+        # update_one stamps updated_at only; the sender reads created_at to give up on
+        # an entry that has been undeliverable for too long.
+        "$setOnInsert": {"created_at": datetime.now(tz=timezone.utc)},
+    }
+    try:
+        await notif_cm.update_one(pending, update, upsert=True)
+    except DuplicateKeyError:
+        await notif_cm.update_one(pending, update, upsert=True)
 
 
 class SuggestionActions:
@@ -381,15 +417,9 @@ class SuggestionActions:
             # Queue notification for non-anonymous suggestions
             if suggestion and not suggestion.get("anonymous") and suggestion.get("user_id"):
                 try:
-                    notif_cm = db_manager.get_collection_manager("suggestions_notification_queue")
-                    await notif_cm.create_one({
-                        "user_id": suggestion["user_id"],
-                        "suggestion_id": full_id,
-                        "type": "status_update",
-                        "status": status,
-                        "reason": reason,
-                        "sent": False,
-                    })
+                    await _queue_status_notification(
+                        suggestion["user_id"], full_id, status, reason,
+                    )
                 except Exception as notif_err:
                     logger.warning("Failed to queue notification: %s", notif_err)
 

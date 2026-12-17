@@ -16,6 +16,11 @@
   admin panel waiting a long time for an answer. It now answers straight away. If Discord
   is limiting how often the thread can be renamed, the thread keeps its old name that
   time; the status and the post are still updated.
+- When a suggestion's status was changed more than once within a few minutes, the person
+  who made the suggestion was sent a message with the first status and reason, not the
+  final ones. So a quick correction, such as approving by mistake and then rejecting,
+  told them the wrong outcome. The message now always carries the latest status and
+  reason.
 
 ## [Unreleased] - 2026-12-16 (holiday artwork)
 
