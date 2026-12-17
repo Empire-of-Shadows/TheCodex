@@ -252,8 +252,14 @@ class PanelNode:
     #   refused with a "Cannot Enable" notice naming what is missing, and while
     #   the feature is on its page shows the same text as a warning. False keeps
     #   the toggle and the page exactly as they were.
+    # permission_requires: what this node's feature needs that is declared
+    #   somewhere else in the panel: other PanelNodes (a shared channels menu, a
+    #   nested menu of role pickers; each is checked as a feature of its own), or
+    #   async (guild) -> list[str] of problems. Read only by the whole-feature
+    #   check, so it does nothing without enforce_permissions or a validator.
     required_guild_perms: list[str] | None = None
     enforce_permissions: bool = False
+    permission_requires: list | None = None
 
     # Dashboard grouping for top-level children (see ADMIN_PANEL_STANDARD.md §7).
     # "main" renders above the disabled "── Feature Configurations ──" divider in

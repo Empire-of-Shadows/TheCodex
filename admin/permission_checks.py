@@ -386,9 +386,12 @@ async def feature_permission_problems(node: PanelNode, guild: discord.Guild) -> 
     checks a save runs (``required_channel_perms``, ``requires_role_manage``,
     ``required_guild_perms``, a dict_editor's channel keys and role values).
     Child menus are not descended into: a nested menu is its own feature with
-    its own switch. Returns the problems in child order, without duplicates;
-    an empty list means nothing is missing. A getter that raises is not caught
-    here: the caller decides what an unreadable setting means.
+    its own switch. What the feature needs from elsewhere in the panel is named
+    in ``node.permission_requires``: each PanelNode there is checked as a feature
+    of its own (so a whole menu may be named), each callable is awaited with the
+    guild and returns its problems. Returns the problems in child order, without
+    duplicates; an empty list means nothing is missing. A getter that raises is
+    not caught here: the caller decides what an unreadable setting means.
     """
     problems = await _node_permission_problems(node, guild)
     if node.kind == "menu":
@@ -396,6 +399,11 @@ async def feature_permission_problems(node: PanelNode, guild: discord.Guild) -> 
             if child.kind == "menu":
                 continue
             problems.extend(await _node_permission_problems(child, guild))
+    for extra in node.permission_requires or ():
+        if isinstance(extra, PanelNode):
+            problems.extend(await feature_permission_problems(extra, guild))
+        else:
+            problems.extend(await extra(guild) or [])
     return list(dict.fromkeys(problems))
 
 
