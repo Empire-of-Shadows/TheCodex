@@ -370,8 +370,17 @@ status crest (the six `suggestions/status_*`, table `SUGGESTION_STATUS_ART` in
   nothing and the next check retries; an unreadable record leaves the profile alone. A
   picture uploaded by hand in the Developer Portal stays until the wanted set next
   changes. `HOLIDAY_PROFILE_ART=off` in `docker/.env` stops the cog touching the profile.
-  The dashboards' favicons are not switched; the files under
-  `assets/holidays/*/favicons` are unused.
+- **The dashboard's favicon and bot avatar follow the same calendar** (2026-12-17,
+  `dashboard/holiday_brand.py`). The pages link fixed addresses (`/favicon.png`,
+  `/favicon.ico`, `/brand/bot-avatar.svg`, `/brand/bot-avatar.png`); on a holiday
+  `spa_fallback` in `dashboard/app.py` answers them with the file from
+  `assets/holidays/<holiday>/` (`favicons/` and `avatars/bot-avatar-transparent.svg`, which
+  also answers the `.png` address), so nothing in the frontend changes and no rebuild is
+  needed. No per-server switch: a favicon is one picture for the site. Those four addresses
+  are always sent `Cache-Control: no-cache`, on a holiday and off one, or the change would
+  wait out a browser's cache. Off a holiday, a missing file or a failing calendar serves the
+  standard file as before. The other brand marks (`logo-mark.png`, `artifact-*`) have no
+  holiday versions and do not switch. Pinned by `test_dashboard_holiday_brand.py`.
 
 ### Auditing dead code
 
