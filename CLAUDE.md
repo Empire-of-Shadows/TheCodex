@@ -395,8 +395,7 @@ status crest (the six `suggestions/status_*`, table `SUGGESTION_STATUS_ART` in
   needed. No per-server switch: a favicon is one picture for the site. Those four addresses
   are always sent `Cache-Control: no-cache`, on a holiday and off one, or the change would
   wait out a browser's cache. Off a holiday, a missing file or a failing calendar serves the
-  standard file as before. The other brand marks (`logo-mark.png`, `artifact-*`) have no
-  holiday versions and do not switch. Pinned by `test_dashboard_holiday_brand.py`.
+  standard file as before. The Empire emblem (`/brand/logo-mark.png`) switches the same way, from `avatars/empire-hub.png` in each holiday folder (the art library's Empire hub avatar at 512 px, the file the main site uses). The remaining brand marks (`wordmark.svg`, `artifact-*`) have no holiday versions and do not switch. Pinned by `test_dashboard_holiday_brand.py`.
 
 ### Auditing dead code
 

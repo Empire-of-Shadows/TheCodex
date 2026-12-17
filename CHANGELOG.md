@@ -20,6 +20,7 @@
 ## [Unreleased] - 2026-12-17 (holiday artwork on the dashboard)
 
 ### Added
+- **The Empire emblem on the dashboard changes with the holidays too**, on the same dates.
 - **The web dashboard dresses up for the holidays too.** Its browser tab icon and the Codex
   picture in the page header and on the sign-in page now follow the same dates as the bot:
   Halloween for all of October, Christmas from December 1 to 25, and New Year from
