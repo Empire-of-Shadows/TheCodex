@@ -29,6 +29,9 @@ from ..views.announcement_views import format_announcement_status
 from ..views.tracker_views import format_boosters_display, format_tracker_status
 from ..actions.structure import info_action
 from ..actions.features import panel_roles_pair
+from ..permission_checks import (
+    check_channel_permissions, feature_permission_problems, requirement, switch_on_validator,
+)
 from .panel_branding import PANEL_TITLE, PANEL_DESCRIPTION
 from storage.settings.config_manager import get_config_manager
 from ..actions.embed_config_actions import EmbedConfigActions
@@ -941,6 +944,54 @@ NM_GREETING_TEXT_CONFIG = PanelNode(
     template_data=_greeting_template_data,
 )
 
+# ── Switching a New Members feature on (2026-12-17) ──────────────────────────
+# The join handler runs with nobody watching, so a missing permission is seen by
+# no one. Each switch below is refused when it goes from off to on while the bot
+# cannot do what that switch starts. A need is only asked for while the settings
+# that use it are on (an over-ask is a wrong answer, see the greeting channel
+# above): nothing runs while New Members Processing is off, so the three
+# sub-switches check only while it is on, and switching Processing on checks
+# whichever of the three are on at that moment.
+
+# Features/NewMembers/joining.py kicks with member.kick(), a server-wide permission.
+_NM_KICK_REQUIREMENT = requirement("nm_kick", guild_perms=["kick_members"])
+
+
+def _is_on(values) -> bool:
+    return "true" in {str(v) for v in values or []}
+
+
+def _while_on(getter, *nodes):
+    """The permission problems of ``nodes``, but only while the switch ``getter``
+    reads is on. A node may be given as a zero-argument callable when it is
+    defined further down this module."""
+    async def _problems(guild: discord.Guild) -> list[str]:
+        if not _is_on(await getter(guild.id)):
+            return []
+        found: list[str] = []
+        for node in nodes:
+            target = node if isinstance(node, PanelNode) else node()
+            found.extend(await feature_permission_problems(target, guild))
+        return found
+    return _problems
+
+
+async def _nm_auto_kick_needs(guild: discord.Guild) -> list[str]:
+    return await _while_on(NewMemberActions.get_auto_kick_as_list, _NM_KICK_REQUIREMENT)(guild)
+
+
+async def _nm_greeting_needs(guild: discord.Guild) -> list[str]:
+    return await _while_on(
+        NewMemberActions.get_greeting_enabled_as_list, NM_GREETING_CHANNEL_CONFIG,
+    )(guild)
+
+
+async def _nm_whitelist_needs(guild: discord.Guild) -> list[str]:
+    return await _while_on(
+        NewMemberActions.get_whitelist_system_as_list, lambda: NM_WHITELIST_ROLE_CONFIG,
+    )(guild)
+
+
 NM_SETTINGS_CONFIG = PanelNode(
     key="nm_settings",
     label="General Settings",
@@ -961,6 +1012,10 @@ NM_SETTINGS_CONFIG = PanelNode(
             get_values=NewMemberActions.get_enabled_as_list,
             set_values=NewMemberActions.set_enabled_from_list,
             is_customized=_value_diverges(NewMemberActions.get_enabled_as_list, "false"),
+            value_validator=switch_on_validator(
+                NewMemberActions.get_enabled_as_list,
+                _nm_auto_kick_needs, _nm_greeting_needs, _nm_whitelist_needs,
+            ),
             min_values=1,
             max_values=1,
         ),
@@ -985,6 +1040,10 @@ NM_SETTINGS_CONFIG = PanelNode(
             get_values=NewMemberActions.get_auto_kick_as_list,
             set_values=NewMemberActions.set_auto_kick_from_list,
             is_customized=_value_diverges(NewMemberActions.get_auto_kick_as_list, "true"),
+            value_validator=switch_on_validator(
+                NewMemberActions.get_auto_kick_as_list,
+                _while_on(NewMemberActions.get_enabled_as_list, _NM_KICK_REQUIREMENT),
+            ),
             min_values=1,
             max_values=1,
         ),
@@ -997,6 +1056,10 @@ NM_SETTINGS_CONFIG = PanelNode(
             get_values=NewMemberActions.get_greeting_enabled_as_list,
             set_values=NewMemberActions.set_greeting_enabled_from_list,
             is_customized=_value_diverges(NewMemberActions.get_greeting_enabled_as_list, "true"),
+            value_validator=switch_on_validator(
+                NewMemberActions.get_greeting_enabled_as_list,
+                _while_on(NewMemberActions.get_enabled_as_list, NM_GREETING_CHANNEL_CONFIG),
+            ),
             min_values=1,
             max_values=1,
         ),
@@ -1009,6 +1072,10 @@ NM_SETTINGS_CONFIG = PanelNode(
             get_values=NewMemberActions.get_whitelist_system_as_list,
             set_values=NewMemberActions.set_whitelist_system_from_list,
             is_customized=_value_diverges(NewMemberActions.get_whitelist_system_as_list, "true"),
+            value_validator=switch_on_validator(
+                NewMemberActions.get_whitelist_system_as_list,
+                _while_on(NewMemberActions.get_enabled_as_list, lambda: NM_WHITELIST_ROLE_CONFIG),
+            ),
             min_values=1,
             max_values=1,
         ),
@@ -1069,6 +1136,34 @@ _ANN_CHANNEL_PERMS = [
     "embed_links",
 ]
 
+# Auto-Delete Threads is the one path that needs Manage Threads, and it is on by
+# default. It stays off the channel's own list above (that would demand it even
+# with the setting off), and is asked for only while the setting is on: when the
+# channel is picked, and when the setting is switched on (2026-12-17).
+_ANN_DELETE_PERMS = ["manage_threads"]
+_ANN_DELETE_REQUIREMENT = requirement(
+    "ann_thread_delete", channel_perms=_ANN_DELETE_PERMS,
+    get_channels=AnnouncementActions.get_announcement_channel_as_list,
+)
+
+
+async def _validate_ann_channel(guild: discord.Guild, values: list) -> str | None:
+    """Refuse a channel where the bot cannot delete threads, while Auto-Delete
+    Threads is on. The way out is named, because the setting is optional."""
+    if not _is_on(await AnnouncementActions.get_auto_delete_threads_as_list(guild.id)):
+        return None
+    for channel_id in values:
+        ok, _err = check_channel_permissions(_ANN_DELETE_REQUIREMENT, guild, int(channel_id))
+        if not ok:
+            return (
+                f"**Auto-Delete Threads** is on, and the bot is missing "
+                f"**Manage Threads** in <#{int(channel_id)}>.\n\n"
+                f"Grant it to the bot in that channel's settings, or turn "
+                f"Auto-Delete Threads off under Thread Settings, then try again."
+            )
+    return None
+
+
 ANN_CHANNEL_CONFIG = PanelNode(
     key="ann_channel",
     label="Announcement Channel",
@@ -1080,6 +1175,7 @@ ANN_CHANNEL_CONFIG = PanelNode(
     min_values=1,
     max_values=1,
     required_channel_perms=_ANN_CHANNEL_PERMS,
+    value_validator=_validate_ann_channel,
     # News (announcement) channels are a normal choice here and threads work in
     # them; forums, voice, stages and categories do not fit this flow.
     channel_types=[discord.ChannelType.text, discord.ChannelType.news],
@@ -1102,6 +1198,10 @@ ANN_SETTINGS_CONFIG = PanelNode(
             get_values=AnnouncementActions.get_thread_auto_create_as_list,
             set_values=AnnouncementActions.set_thread_auto_create_from_list,
             is_customized=_value_diverges(AnnouncementActions.get_thread_auto_create_as_list, "true"),
+            # Switching thread creation back on re-checks the stored channel.
+            value_validator=switch_on_validator(
+                AnnouncementActions.get_thread_auto_create_as_list, ANN_CHANNEL_CONFIG,
+            ),
             min_values=1,
             max_values=1,
         ),
@@ -1167,6 +1267,9 @@ ANN_SETTINGS_CONFIG = PanelNode(
             get_values=AnnouncementActions.get_auto_delete_threads_as_list,
             set_values=AnnouncementActions.set_auto_delete_threads_from_list,
             is_customized=_value_diverges(AnnouncementActions.get_auto_delete_threads_as_list, "true"),
+            value_validator=switch_on_validator(
+                AnnouncementActions.get_auto_delete_threads_as_list, _ANN_DELETE_REQUIREMENT,
+            ),
             min_values=1,
             max_values=1,
         ),
@@ -1464,6 +1567,10 @@ _WYR_SETTINGS_GROUP = PanelNode(
     toggle_get=WYRConfigActions.get_enabled,
     toggle_set=_set_wyr_enabled,
     toggle_guard=_wyr_toggle_guard,
+    # Enable is also refused while the bot is missing a permission in the stored
+    # WYR Channel or cannot hand out the stored ping role, and the page says so
+    # while WYR is on (2026-12-17).
+    enforce_permissions=True,
     children={
         "wyr_channel": WYR_CHANNEL_CONFIG,
         "wyr_questions": build_wyr_questions_group(),
@@ -1532,6 +1639,9 @@ _ANNOUNCEMENTS_GROUP = PanelNode(
     inline_pickers=True,
     description="Configure announcement thread auto-creation.",
     category_group="feature",
+    # No switch of its own: a picked channel is the feature being on, so the page
+    # shows a note whenever the bot is missing a permission there (2026-12-17).
+    enforce_permissions=True,
     children={
         "ann_channel": ANN_CHANNEL_CONFIG,
         "ann_settings": ANN_SETTINGS_CONFIG,
@@ -1546,6 +1656,8 @@ _SUGGESTIONS_GROUP = PanelNode(
     inline_pickers=True,
     description="Configure suggestion channel and view stats.",
     category_group="feature",
+    # As for Announcements: a picked channel is the feature being on.
+    enforce_permissions=True,
     children={
         "sug_channel": SUG_CHANNEL_CONFIG,
         "sug_update_status": build_suggestion_update_status_node(),

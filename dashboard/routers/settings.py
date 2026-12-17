@@ -332,8 +332,161 @@ async def _foreign_channel_problem(gid: str, section: str, value: dict, existing
     return None
 
 
+# ── Switching a feature on (2026-12-17) ─────────────────────────────────────
+#
+# The panel refuses switching a feature ON while the bot is missing a permission
+# that the feature's STORED settings need (the switch_on_validator nodes in
+# panel_configs and the WYR menu's enforce_permissions), so this save does too.
+# Without it a channel or role picked earlier, whose permission was taken away
+# since, was only found out when Discord refused the bot with nobody watching.
+# test_dashboard_enable_permissions.py pins every entry here to the panel.
+#
+# "Switched on" is the stored value (or the default when unset) going from off to
+# on; already on, switched off, or not sent checks nothing. A stored channel or
+# role that is no longer in the server is "not configured", not a refusal. A
+# channel or role this same save changes is left out here, because the checks
+# above already judge it once, on its new value. Every lookup fails open, as it
+# does for a changed channel or role.
+
+# Auto-Delete Threads deletes a thread when its announcement is deleted, which needs
+# Manage Threads in the announcement channel (the panel's _ANN_DELETE_PERMS). It is
+# not on the channel's own list above: it is asked for only while that setting is on.
+_ANN_DELETE_PERMS = ["manage_threads"]
+
+# The join handler kicks with member.kick(), a server-wide permission (the panel's
+# _NM_KICK_REQUIREMENT).
+_NM_KICK_PERMS = ["kick_members"]
+
+# (section, switch) -> (gate, needs). Each need is one of
+#   ("channel", key, permissions)  the bot's permissions in the stored channel `key`
+#   ("role", key, None)            the stored role `key` is one the bot can hand out
+#   ("server", name, permissions)  server-wide permissions; `name` is the feature's
+#                                  name in the refusal
+# ``gate`` is another switch of the same section the need also depends on. New
+# Members does nothing while "enabled" is off, so each of its switches is checked
+# when the save leaves both it and "enabled" on and switches either of them on:
+# switching "enabled" on checks every sub-switch that is on.
+SWITCH_NEEDS: dict[tuple[str, str], tuple[str | None, tuple[tuple[str, str, list[str] | None], ...]]] = {
+    ("wyr", "enabled"): (None, (
+        ("channel", "channel_id", _CHANNEL_PERMS[("wyr", "channel_id")]),
+        ("role", "ping_role_id", None),
+    )),
+    ("announcement", "thread_auto_create"): (None, (
+        ("channel", "channel_id", _CHANNEL_PERMS[("announcement", "channel_id")]),
+    )),
+    ("announcement", "auto_delete_threads"): (None, (
+        ("channel", "channel_id", _ANN_DELETE_PERMS),
+    )),
+    ("new_members", "auto_kick"): ("enabled", (
+        ("server", "Auto-Kick", _NM_KICK_PERMS),
+    )),
+    ("new_members", "greeting_enabled"): ("enabled", (
+        ("channel", "greeting_channel_id", _CHANNEL_PERMS[("new_members", "greeting_channel_id")]),
+    )),
+    ("new_members", "whitelist_enabled"): ("enabled", (
+        ("role", "whitelist_role_id", None),
+    )),
+}
+
+
+def _switch_states(section: str, key: str, value: dict, existing: dict) -> tuple[bool, bool]:
+    """(on before this save, on after it) for one switch; unset reads as its default."""
+    was = bool(existing.get(key, DEFAULT_CONFIG.get(section, {}).get(key)))
+    now = bool(value[key]) if key in value else was
+    return was, now
+
+
+def _switched_on_needs(section: str, value: dict, existing: dict) -> list[tuple[str, str, Any, list[str] | None]]:
+    """What the switches this save turns on need from their STORED settings:
+    (kind, key or name, stored id or None, permissions)."""
+    out: list[tuple[str, str, Any, list[str] | None]] = []
+    for (sec, switch), (gate, needs) in SWITCH_NEEDS.items():
+        if sec != section:
+            continue
+        states = [_switch_states(section, k, value, existing) for k in (switch, gate) if k]
+        if not all(now for _was, now in states):
+            continue  # off once this save lands
+        if all(was for was, _now in states):
+            continue  # already on: nothing is switched on
+        for kind, key, perms in needs:
+            if kind == "server":
+                out.append((kind, key, None, perms))
+                continue
+            if key in value and _id_changed(value[key], existing.get(key)):
+                continue  # changed in this save: judged on its new value above
+            current = value[key] if key in value else existing.get(key)
+            if _blank(current):
+                continue  # not configured
+            out.append((kind, key, current, perms))
+    return out
+
+
+def _server_permission_text(name: str, missing: list[str]) -> str:
+    return (
+        f"TheCodex is missing server permissions for {name}: "
+        f"{', '.join(permission_label(m) for m in missing)}. Grant them to the bot's "
+        f"role in Server Settings > Roles, or switch {name} off."
+    )
+
+
+async def _switched_on_problems(gid: str, section: str, value: dict, existing: dict) -> list[str]:
+    """The missing bot permissions for the stored settings of a feature this save
+    switches on. Only a missing permission (or, for a role, one the bot cannot hand
+    out) refuses: a stored channel or role that is gone does not."""
+    needs = _switched_on_needs(section, value, existing)
+    if not needs:
+        return []
+    problems: list[str] = []
+    present_channels: set[str] | None = None
+    roles: list[dict] | None = None
+    for kind, key, current, perms in needs:
+        if kind == "server":
+            missing = missing_permissions(await discord_cache.bot_guild_permissions(gid), perms or [])
+            if missing:
+                problems.append(_server_permission_text(key, missing))
+        elif kind == "channel":
+            if present_channels is None:
+                present_channels = {str(c["id"]) for c in await discord_cache.guild_channels_raw(gid)}
+            if present_channels and str(current) not in present_channels:
+                continue  # deleted since it was picked
+            p = await _channel_problem(gid, current, perms or [], _CHANNEL_LABELS[(section, key)])
+            if p:
+                problems.append(p)
+        elif kind == "role":
+            if roles is None:
+                roles = await discord_cache.guild_roles_raw(gid)
+            if not roles:
+                continue  # could not check - let it through, as _role_problem does
+            if not any(str(r["id"]) == str(current) for r in roles):
+                continue  # deleted since it was picked
+            p = await _role_problem(gid, current, _ASSIGNED_ROLES[(section, key)])
+            if p:
+                problems.append(p)
+    return list(dict.fromkeys(problems))
+
+
+async def _ann_delete_channel_problem(gid: str, value: dict, existing: dict) -> str | None:
+    """A changed announcement channel also needs Manage Threads while Auto-Delete
+    Threads is on, or is being switched on (the panel's _validate_ann_channel). The
+    way out is named, because the setting is optional."""
+    if "channel_id" not in value or not _id_changed(value["channel_id"], existing.get("channel_id")):
+        return None
+    _was, now = _switch_states("announcement", "auto_delete_threads", value, existing)
+    if not now:
+        return None
+    perms = await discord_cache.bot_channel_permissions(gid, str(value["channel_id"]))
+    if not missing_permissions(perms, _ANN_DELETE_PERMS):
+        return None
+    return (
+        f"Auto-Delete Threads is on, and TheCodex is missing "
+        f"{permission_label('manage_threads')} in that announcement channel. Grant it in "
+        f"the channel's settings, or switch Auto-Delete Threads off, then save again."
+    )
+
+
 async def _discord_problems(gid: str, section: str, value: dict, existing: dict) -> list[str]:
-    """What the bot cannot do with the channels and roles this save changes."""
+    """What the bot cannot do with the channels and roles this save changes, and
+    with the stored settings of a feature it switches on (SWITCH_NEEDS)."""
     foreign = await _foreign_channel_problem(gid, section, value, existing)
     if foreign:
         return [foreign]  # nothing else is worth checking for a channel elsewhere
@@ -355,6 +508,11 @@ async def _discord_problems(gid: str, section: str, value: dict, existing: dict)
             p = await _role_problem(gid, value[key], label)
             if p:
                 problems.append(p)
+    if section == "announcement":
+        p = await _ann_delete_channel_problem(gid, value, existing)
+        if p:
+            problems.append(p)
+    problems.extend(await _switched_on_problems(gid, section, value, existing))
     return problems
 
 

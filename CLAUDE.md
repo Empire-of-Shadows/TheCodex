@@ -92,6 +92,22 @@ TheHost's; unset means every house press reads as unavailable.
   `channel_select` leaves get for free. Declare `requires_role_manage` /
   `required_channel_perms` and call `check_role_permissions` / `check_channel_permissions`
   yourself, or the setting saves and then fails silently at runtime.
+- **Switching a feature on re-checks the bot's permissions against what is STORED**
+  (2026-12-17, after a sibling bot's feature was enabled where the bot could not work and
+  nobody was told). WYR's Enable button does it through `enforce_permissions=True` on its
+  menu; the on/off options (`nm_enabled`, `nm_auto_kick`, `nm_greeting_msg`,
+  `nm_whitelist_system`, `ann_thread_auto_create`, `ann_auto_delete`) through the engine's
+  `switch_on_validator`. A need is asked for only while the settings that use it are on:
+  the three New Members sub-switches check nothing while Processing is off, and Manage
+  Threads is asked for only while Auto-Delete Threads is on (on the switch, and on picking
+  the Announcement Channel through `_validate_ann_channel`), never on the channel's own
+  list. Announcements and Suggestions have no switch, so their flag only draws the
+  "Missing permissions" note on the page. A new on/off option must be wired or listed with
+  its reason in `test_panel_enable_permissions.py`, which fails otherwise. The guide stays
+  unchecked on purpose (see `GUIDE_CHANNEL_CONFIG`). The dashboard mirrors every one of
+  these in `SWITCH_NEEDS` (`dashboard/routers/settings.py`), the one exception to its
+  "changed values only" rule; `test_dashboard_enable_permissions.py` pins that table to
+  the panel, so a switch added on one side fails until the other has it.
 - **Render bespoke flows through `cog._rebind_session_view(ctx.session, layout)`.** A freshly
   built `LayoutView` otherwise loses the panel's author lock and runs on its own 300s timeout
   instead of the session's shared idle timer. (The vendored `info_action` does not do this -

@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased] - 2026-12-17 (permission checks when a feature is switched on)
+
+### Added
+- **Codex now tells you when it cannot do what you are switching on.** In `/admin panel`,
+  switching on Would You Rather, New Members Processing, Auto-Kick, Greeting Messages, the
+  Whitelist System, Thread Auto-Create or Auto-Delete Threads is refused while the bot is
+  missing a permission that feature needs, and the message names the permission and where
+  to grant it. Before, the setting saved and the feature quietly did nothing.
+- **Auto-Kick checks for Kick Members**, and **Auto-Delete Threads checks for Manage
+  Threads** in the announcement channel. Neither was checked anywhere before. Picking an
+  announcement channel while Auto-Delete Threads is on checks it too.
+- **The web dashboard checks the same things.** Switching any of those features on from
+  the dashboard is refused with the missing permission named, the same as in Discord.
+- The **WYR Settings**, **Announcements** and **Suggestions** pages show a "Missing
+  permissions" note while the bot is missing a permission in the channel or role already
+  saved there, for example after someone changed the channel's permissions in Discord.
+
 ## [Unreleased] - 2026-12-17 (holiday artwork on the dashboard)
 
 ### Added
