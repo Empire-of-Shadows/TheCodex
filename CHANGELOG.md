@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased] - 2026-12-17 (suggestions in the admin panel)
+
+### Changed
+- **Changing a suggestion's status no longer means copying its ID.** In `/admin panel`,
+  **Suggestions**, **Update Status** now opens right on the Suggestions page. Pick the
+  suggestion from a list (newest first), read it there with its votes and a link to its
+  post, and press the new status. A box then asks for the reason, and that is the only
+  thing you type. Servers with many suggestions get **Newer** and **Older** buttons.
+- **Export and View Status open on the Suggestions page too.** No separate screen and no
+  Back button: the section shows under the menu, and picking another entry replaces it.
+
+### Fixed
+- Changing the same suggestion's status several times in a few minutes could leave the
+  admin panel waiting a long time for an answer. It now answers straight away. If Discord
+  is limiting how often the thread can be renamed, the thread keeps its old name that
+  time; the status and the post are still updated.
+
 ## [Unreleased] - 2026-12-16 (holiday artwork)
 
 ### Added

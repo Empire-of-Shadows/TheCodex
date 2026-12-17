@@ -11,6 +11,7 @@ All read/write goes through storage.settings.config_manager (GuildConfigManager)
 Suggestion settings live inside config.suggestions on the GuildConfig dataclass.
 """
 
+import asyncio
 import inspect
 import re
 from pathlib import Path
@@ -38,6 +39,9 @@ _EXPORT_LIMIT = 1000
 
 # Valid statuses for admin updates
 VALID_STATUSES = ["Under Review", "Approved", "Implemented", "Rejected", "On Hold"]
+
+# How long a status change waits for the thread rename before moving on (seconds).
+_THREAD_RENAME_TIMEOUT = 8.0
 
 # Embed colours keyed by status string
 _STATUS_COLORS = {
@@ -288,42 +292,93 @@ class SuggestionActions:
             "total_votes": total_votes,
         }
 
+    # -- Picking a suggestion (the Update Status section) --------------------
+
+    @staticmethod
+    async def list_suggestions(
+        guild_id: int, page: int, page_size: int,
+    ) -> Tuple[list, int]:
+        """One page of this server's suggestions, newest first, and the total.
+
+        ``page`` counts from 0. Paged in the query (skip and limit), never in memory,
+        so a page costs the same however many suggestions the server holds."""
+        suggestions_cm = db_manager.get_collection_manager("suggestions_suggestions")
+        query = {"guild_id": str(guild_id)}
+        total = await suggestions_cm.count_documents(query)
+        docs = await suggestions_cm.find_many(
+            query, sort=[("created_at", -1)], skip=max(page, 0) * page_size, limit=page_size,
+        )
+        return list(docs), int(total)
+
+    @staticmethod
+    async def get_suggestion(guild_id: int, suggestion_id: str) -> Optional[Dict[str, Any]]:
+        """This server's suggestion with exactly this id, or None."""
+        suggestions_cm = db_manager.get_collection_manager("suggestions_suggestions")
+        return await suggestions_cm.find_one(
+            {"guild_id": str(guild_id), "suggestion_id": suggestion_id}
+        )
+
+    @staticmethod
+    async def get_vote_counts(suggestion_id: str) -> Dict[str, int]:
+        """``{vote_type: count}`` for one suggestion; empty when the read fails (the
+        counts are extra detail on the panel, never a reason to hide the suggestion)."""
+        try:
+            votes_cm = db_manager.get_collection_manager("suggestions_votes")
+            rows = await votes_cm.aggregate([
+                {"$match": {"suggestion_id": suggestion_id}},
+                {"$group": {"_id": "$vote_type", "count": {"$sum": 1}}},
+            ])
+            return {row["_id"]: row["count"] for row in rows}
+        except Exception as e:
+            logger.warning("Failed to count votes for %s: %s", suggestion_id, e)
+            return {}
+
+    @staticmethod
+    async def get_suggestion_channel_id(guild_id: int) -> Optional[int]:
+        """The configured suggestion channel id, or None (for the link to a post)."""
+        config = await get_config(guild_id)
+        channel_id = config.suggestions.get("channel_id")
+        return int(channel_id) if channel_id else None
+
     # -- Update Status ------------------------------------------------------
 
     @staticmethod
     async def update_suggestion_status(
         guild_id: int,
-        suggestion_id_prefix: str,
+        suggestion_id: str,
         status: str,
         admin_id: int,
         reason: str,
         bot: discord.Client,
     ) -> Dict[str, Any]:
-        """Resolve a suggestion by ID prefix, update its status, embed, and thread.
+        """Update one suggestion's status, its post and its thread name.
+
+        ``suggestion_id`` is the suggestion's full id (the panel picks the suggestion
+        from a list, so nobody types an id any more), resolved inside this server by
+        one indexed read.
 
         Returns ``{"success": bool, "message": str}``.
         """
+        short_id = str(suggestion_id)[:8]
         try:
             suggestions_cm = db_manager.get_collection_manager("suggestions_suggestions")
 
-            # Find the suggestion by prefix within this guild
-            full_id: Optional[str] = None
-            for doc in await suggestions_cm.find_many({"guild_id": str(guild_id)}):
-                if doc["suggestion_id"].startswith(suggestion_id_prefix):
-                    full_id = doc["suggestion_id"]
-                    break
-
-            if not full_id:
-                return {"success": False, "message": f"No suggestion found starting with `{suggestion_id_prefix}`."}
+            match = {"guild_id": str(guild_id), "suggestion_id": suggestion_id}
+            suggestion = await suggestions_cm.find_one(match)
+            if not suggestion:
+                return {
+                    "success": False,
+                    "message": "That suggestion could not be found. It may have been removed.",
+                }
+            full_id = suggestion["suggestion_id"]
 
             # Update in DB
             update_doc: Dict[str, Any] = {"status": status, "last_updated_by": str(admin_id)}
             if reason:
                 update_doc["status_reason"] = reason
-            await suggestions_cm.update_one({"suggestion_id": full_id}, {"$set": update_doc})
+            await suggestions_cm.update_one(match, {"$set": update_doc})
 
             # Queue notification for non-anonymous suggestions
-            suggestion = await suggestions_cm.find_one({"suggestion_id": full_id})
             if suggestion and not suggestion.get("anonymous") and suggestion.get("user_id"):
                 try:
                     notif_cm = db_manager.get_collection_manager("suggestions_notification_queue")
@@ -362,12 +417,26 @@ class SuggestionActions:
                             # Strip any existing "[Status]" prefix first so repeated
                             # status changes don't accumulate (and blow the 100-char cap).
                             base_name = re.sub(r"^\[[^\]]*\]\s*", "", thread.name)
-                            await thread.edit(name=f"[{status}] {base_name}"[:100])
+                            # Discord allows two renames of a channel per ten minutes
+                            # and discord.py waits out the limit, so a third status
+                            # change in a row would hold the admin's answer for minutes.
+                            # The status is saved and the post edited by now: give the
+                            # rename a bounded wait and move on (cancelled while it
+                            # waits, so nothing is half done).
+                            await asyncio.wait_for(
+                                thread.edit(name=f"[{status}] {base_name}"[:100]),
+                                timeout=_THREAD_RENAME_TIMEOUT,
+                            )
+                    except asyncio.TimeoutError:
+                        logger.warning(
+                            "Thread %s was not renamed for %s: Discord's rename limit",
+                            suggestion["thread_id"], status,
+                        )
                     except Exception as thread_err:
                         logger.warning("Could not rename thread %s: %s", suggestion["thread_id"], thread_err)
 
-            logger.info("Admin %s updated suggestion %s to %s", admin_id, suggestion_id_prefix, status)
-            return {"success": True, "message": f"Updated suggestion `{suggestion_id_prefix}` to **{status}**."}
+            logger.info("Admin %s updated suggestion %s to %s", admin_id, short_id, status)
+            return {"success": True, "message": f"Updated suggestion `{short_id}` to **{status}**."}
 
         except Exception as e:
             logger.error("Error updating suggestion status: %s", e, exc_info=True)

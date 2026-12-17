@@ -94,8 +94,20 @@ TheHost's; unset means every house press reads as unavailable.
   yourself, or the setting saves and then fails silently at runtime.
 - **Render bespoke flows through `cog._rebind_session_view(ctx.session, layout)`.** A freshly
   built `LayoutView` otherwise loses the panel's author lock and runs on its own 300s timeout
-  instead of the session's shared idle timer. (The vendored `info_action` and the suggestion
-  nodes do not do this - do not take them as the example.)
+  instead of the session's shared idle timer. (The vendored `info_action` does not do this -
+  do not take it as the example.)
+- **An action can draw on its menu's page instead of a screen of its own** (2026-12-17). On
+  an `inline_pickers` menu, an `action` child with `inline_action=True` is handed
+  `ctx.inline_host(items, owner, opening)` and gets back the menu page with its items under
+  the category dropdown, where a value picker would be. The Suggestions page's Update
+  Status, Export and View Status do this (`_Section` in the codex-only engine master
+  `bot_specific/codex/suggestions/suggestion_nodes.py`): the reference for the next one.
+  `owner` must be the SAME object on every call (store the bound method once; a bound
+  method is a new object on each attribute access), because the page recognises the open
+  section by identity and otherwise redraws the page without it. A modal submit from a
+  button on that page is answered with a plain `defer()` (a deferred update of the page),
+  then `edit_original_response`, then followups. Without a host (`ctx.inline_host` is None)
+  the handler must still draw a screen of its own.
 - **Modal submits: respond with `modal_interaction.response.edit_message(...)`.** UPDATE_MESSAGE
   is legal because every panel modal opens from a component on message 2. Do **not** copy
   `_handle_inline_modal`'s pattern of deferring the modal interaction and then calling

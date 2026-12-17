@@ -236,6 +236,10 @@ COLLECTIONS: dict[str, CollectionConfig] = {
             # in /suggestions.
             IndexModel([('user_id', 1)]),
             IndexModel([('created_at', -1)]),
+            # One server's suggestions, newest first: the admin panel's Update Status
+            # dropdown pages through them (skip and limit), so a page is read off this
+            # index however many suggestions the server holds.
+            IndexModel([('guild_id', 1), ('created_at', -1)], name='guild_newest_first'),
             IndexModel([('guild_id', 1), ('suggestion_id', 1)], unique=True),
             # Full-text search over the suggestion body - powers the /suggestions
             # search box and the duplicate-suggestion check. Without a text index, $text
