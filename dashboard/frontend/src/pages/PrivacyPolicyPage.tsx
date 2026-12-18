@@ -16,7 +16,7 @@ import { DashHero } from "../_engine/components/DashHero";
 // 48 hours after it finds one that happened while it was offline, or a leftover),
 // that re-adding the bot inside that time keeps everything, and what is kept
 // (the audit log and members' own privacy choices).
-const EFFECTIVE_DATE = "December 9, 2026";
+const EFFECTIVE_DATE = "December 18, 2026";
 
 export default function PrivacyPolicyPage() {
   const [user, setUser] = useState<User | null>(null);
@@ -117,6 +117,13 @@ export default function PrivacyPolicyPage() {
               <strong>Embed editing:</strong> when you make an embed with the bot, it records your
               account ID against that embed so you can edit it afterwards. It is{" "}
               <strong>deleted automatically after one hour</strong>.
+            </li>
+            <li>
+              <strong>Embed drafts:</strong> when you start an embed in the builder and have not
+              posted it yet, the bot keeps what you wrote (text, image links and fields) against your
+              account ID and the server, so a restart or a lost builder message does not lose your
+              work. It is <strong>deleted automatically 24 hours after your last change</strong>,
+              and you can export or delete it from the Privacy page.
             </li>
             <li><strong>A session cookie</strong> that keeps you signed in to the dashboard.</li>
             <li>

@@ -204,6 +204,9 @@ async def delete_user_data(
     deleted["embed_edit_rights"] = await db_manager.get_collection_manager(
         "embed_edit_rights"
     ).delete_many(_scoped())
+    deleted["embed_drafts"] = await db_manager.get_collection_manager(
+        "embed_drafts"
+    ).delete_many(_scoped())
 
     if guild_id is None:
         deleted["suggestion_stats"] = await db_manager.get_collection_manager(

@@ -30,7 +30,7 @@ import discord
 
 from .base import SupportAwareModal, cid
 from Features.ce_utilities.color_normalizer import color_int_to_hex
-from Features.ce_utilities.helpers.embed_confirm import MAX_SELECT_OPTIONS as MEMBER_COLOR_PICKER_LIMIT
+from Features.ce_utilities.helpers.embed_builder import MAX_SELECT_OPTIONS as MEMBER_COLOR_PICKER_LIMIT
 
 
 # -- Constants -----------------------------------------------------------------

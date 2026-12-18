@@ -1669,6 +1669,8 @@ class GuildEventHandler:
             totals["daily_wyr_schedule"] = await col("daily_wyr_schedule").delete_many({"guild_id": gid_str})
             totals["serverdata_dm_limits"] = await col("serverdata_dm_limits").delete_many({"guild_id": gid_str})
             totals["embed_edit_rights"] = await col("embed_edit_rights").delete_many({"guild_id": gid_str})
+            # Members' unposted embeds from the builder (kept 24 h after their last change).
+            totals["embed_drafts"] = await col("embed_drafts").delete_many({"guild_id": gid_str})
 
             # --- Usage counts and server list (stored since 2026-12-06) ---
             # The daily feature counts (their own 400 day TTL is no reason to keep

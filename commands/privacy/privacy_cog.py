@@ -96,6 +96,7 @@ class PrivacyCog(commands.Cog):
                 deleted.get("member_snapshots", 0)
                 + deleted.get("dm_limit_records", 0)
                 + deleted.get("embed_edit_rights", 0)
+                + deleted.get("embed_drafts", 0)
             )
 
             lines = []
@@ -120,7 +121,8 @@ class PrivacyCog(commands.Cog):
             stored_summary=(
                 "- Would You Rather votes, submissions, and notification preferences\n"
                 "- Named suggestions you sent and votes you cast on suggestions\n"
-                "- Member profile snapshots, boost history, and temporary utility records"
+                "- Member profile snapshots, boost history, and temporary utility records\n"
+                "- An embed you started in the builder and have not posted yet (kept for a day)"
             ),
             not_stored_summary=(
                 "- Your general messages or DMs\n"

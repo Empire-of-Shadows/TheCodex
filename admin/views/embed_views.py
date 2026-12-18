@@ -22,7 +22,10 @@ TIER_LABELS = {
 # ── Feature Access constants ──────────────────────────────────────────
 FEATURE_OPTIONS = [
     ("basic_embed", "Basic Embed", "Create basic embeds with title and description"),
-    ("image_field", "Image Field", "Add a thumbnail image"),
-    ("footer_field", "Footer Field", "Add footer text"),
+    ("title_link", "Title Link", "Make the title a clickable link"),
+    ("author_line", "Author Line", "Add an author line with a small picture"),
+    ("image_field", "Images", "Add a thumbnail and a large image"),
+    ("footer_field", "Footer", "Add footer text with a small picture"),
+    ("embed_fields", "Fields", "Add titled fields, side by side or stacked"),
     ("timestamp", "Timestamp", "Add timestamps to embeds"),
 ]

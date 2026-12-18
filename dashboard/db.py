@@ -93,6 +93,17 @@ def embed_edit_rights():
     return _get_client()["Settings"]["EmbedEditRights"]
 
 
+def embed_drafts():
+    """Settings.EmbedDrafts - a member's unposted embed from the embed builder.
+
+    One document per (`guild_id`, `user_id`, `slot`), strings; `slot` is "new" or the
+    id of the message being edited. Holds text the member wrote (`data`), so the
+    privacy export lists the whole document and an erasure deletes it. Kept 24 hours
+    after the member's last change (TTL on `expire_at`).
+    """
+    return _get_client()["Settings"]["EmbedDrafts"]
+
+
 def shared_sessions():
     """WebSessions.SharedSessions - cross-subdomain OAuth session storage (shared client)."""
     return _get_shared_client()["WebSessions"]["SharedSessions"]

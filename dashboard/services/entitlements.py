@@ -26,12 +26,18 @@ from storage.log import get_logger
 logger = get_logger("dashboard.services.entitlements")
 
 #: The honest flag list - mirrors EMBED_FEATURES in the bot's embed_config_loader.
-EMBED_FEATURES = ("basic_embed", "image_field", "footer_field", "timestamp")
+EMBED_FEATURES = (
+    "basic_embed", "title_link", "author_line", "image_field", "footer_field",
+    "embed_fields", "timestamp",
+)
 
 FEATURE_LABELS = {
     "basic_embed": "Build embeds",
-    "image_field": "Thumbnail image",
-    "footer_field": "Footer text",
+    "title_link": "Title link",
+    "author_line": "Author line",
+    "image_field": "Thumbnail and large image",
+    "footer_field": "Footer",
+    "embed_fields": "Fields",
     "timestamp": "Timestamp",
 }
 

@@ -14,8 +14,10 @@ Guild-scoped, keyed by ``user_id``:
   - ServerData.Whitelist         (user_id, guild_id) - EXPORT ONLY, see below
   - ServerData.DmRateLimits      (user_id, guild_id) - the new-account DM limit
   - Settings.EmbedEditRights     (user_id, guild_id) - the one-hour /embed edit right
-    Both expire on their own (TTL), and both are still exported and erased like
-    the rest: a member asking for erasure does not wait for a timer.
+  - Settings.EmbedDrafts         (user_id, guild_id, slot) - an unposted embed from
+    the embed builder, kept 24 hours after the member's last change
+    All three expire on their own (TTL), and all three are still exported and erased
+    like the rest: a member asking for erasure does not wait for a timer.
 
 Server-level only, holding nothing about any member (so neither exported nor
 erased here; the server wipe removes them): Daily.WYR_Schedule (the server's
@@ -234,6 +236,9 @@ async def distinct_guild_ids(user_id: int) -> set[str]:
     async for d in db.embed_edit_rights().find({"user_id": str(user_id)}, {"guild_id": 1}):
         if d.get("guild_id") is not None:
             ids.add(str(d["guild_id"]))
+    async for d in db.embed_drafts().find({"user_id": str(user_id)}, {"guild_id": 1}):
+        if d.get("guild_id") is not None:
+            ids.add(str(d["guild_id"]))
     # ServerData.Members keys the member as `id`, not `user_id` - see the module
     # docstring. Querying user_id here would silently return nothing.
     async for d in db.serverdata_members().find({"id": str(user_id)}, {"guild_id": 1}):
@@ -343,8 +348,8 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
     notifications attached to them, their account-wide suggestion stats, their
     boost record and boost event history, their member snapshot rows, their
     whitelist entries, the admin audit entries where they were the actor, their
-    new-account DM limit records, their open ``/embed edit`` rights, and their
-    own privacy preferences.
+    new-account DM limit records, their open ``/embed edit`` rights, their
+    unposted embed builder drafts, and their own privacy preferences.
 
     Two of those are read-only inclusions that delete_all deliberately leaves
     alone - the whitelist (a staff moderation record) and the audit log (the admin
@@ -377,11 +382,12 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
     audit_match: dict = {"actor_id": uid}
     dm_limits_match: dict = {"user_id": uid}
     edit_rights_match: dict = {"user_id": uid}
+    drafts_match: dict = {"user_id": uid}
     if gid is not None:
         for match in (
             wyr_match, sugg_match, boost_match, votes_match, submissions_match,
             notify_match, boost_events_match, whitelist_match, members_match,
-            audit_match, dm_limits_match, edit_rights_match,
+            audit_match, dm_limits_match, edit_rights_match, drafts_match,
         ):
             match["guild_id"] = gid
 
@@ -416,6 +422,8 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
     embed_edit_rights = [
         _strip(d) async for d in db.embed_edit_rights().find(edit_rights_match)
     ]
+    # The whole draft: it is text the member wrote.
+    embed_drafts = [_strip(d) async for d in db.embed_drafts().find(drafts_match)]
 
     # Suggestions.Votes / NotificationQueue carry no guild_id - scope them by
     # joining through the ids of suggestions that live in the requested guild.
@@ -471,6 +479,7 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
         "audit_log_entries": audit_entries,
         "dm_limit_records": dm_limit_records,
         "embed_edit_rights": embed_edit_rights,
+        "embed_drafts": embed_drafts,
         "privacy_preferences": privacy_preferences,
     }
 
@@ -484,8 +493,9 @@ async def delete_all(user_id: int, guild_id: int | None = None) -> dict[str, int
     Removes the WYR leaderboard row, individual WYR votes, question submissions
     and notification preferences, suggestions (named ones only) with their votes
     and queued notifications, the boost record and boost event history, the
-    member snapshot rows, the new-account DM limit records and the ``/embed edit``
-    rights (both would expire on their own; an erasure does not wait for that).
+    member snapshot rows, the new-account DM limit records, the ``/embed edit``
+    rights and the unposted embed builder drafts (all three would expire on their
+    own; an erasure does not wait for that).
     On the bank questions the user submitted, only the
     ``submitted_by`` attribution is unset - the question itself is the server's
     content and stays, as do the staff ``approved_by`` / ``promoted_by`` fields.
@@ -513,11 +523,12 @@ async def delete_all(user_id: int, guild_id: int | None = None) -> dict[str, int
     members_match: dict = {"id": uid}
     dm_limits_match: dict = {"user_id": uid}
     edit_rights_match: dict = {"user_id": uid}
+    drafts_match: dict = {"user_id": uid}
     if gid is not None:
         for match in (
             wyr_match, sugg_match, boost_match, votes_match, submissions_match,
             notify_match, boost_events_match, members_match,
-            dm_limits_match, edit_rights_match,
+            dm_limits_match, edit_rights_match, drafts_match,
         ):
             match["guild_id"] = gid
 
@@ -574,6 +585,9 @@ async def delete_all(user_id: int, guild_id: int | None = None) -> dict[str, int
     ).deleted_count
     deleted["embed_edit_rights"] = (
         await db.embed_edit_rights().delete_many(edit_rights_match)
+    ).deleted_count
+    deleted["embed_drafts"] = (
+        await db.embed_drafts().delete_many(drafts_match)
     ).deleted_count
     if guild_id is None:
         deleted["suggestion_stats"] = (

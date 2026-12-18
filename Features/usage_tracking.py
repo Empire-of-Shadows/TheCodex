@@ -108,13 +108,15 @@ def record_success(interaction: Any, feature: str, metric: str) -> bool:
 #: refusal, a cooldown, a failed check or a press that changed nothing records nothing,
 #: and an undo has its own metric. Those hooks, each one ``record_success``:
 #:
-#: - ``embeds:create_opened`` / ``edit_opened`` (``EmbedGroup._open_create_modal`` /
-#:   ``EmbedGroup.edit``), ``embeds:clone_opened`` (``clone_embed``),
+#: - ``embeds:create_opened`` / ``edit_opened`` (``EmbedGroup.create`` /
+#:   ``EmbedGroup.edit``, once the builder is shown), ``embeds:clone_opened`` (``clone_embed``),
 #:   ``wyr:submit_opened`` (``WYRCommandGroup.wyr_submit``) and ``wyr:reject_opened``
 #:   (``WYR.handle_submission_reject``, review post only): once the form, builder or
 #:   picker is actually shown. The finished actions were already counted where they
-#:   succeed: ``embeds:create`` (``EmbedConfirmView._on_post``), ``embeds:edit``
-#:   (``EditEmbedModal.on_submit``), ``embeds:clone`` (``_CloneDestinationView._clone_to``),
+#:   succeed: ``embeds:create`` and ``embeds:edit`` (the builder's Post / Save changes
+#:   press, ``embed_builder_flow._press_post``, once the embed is posted or updated; every
+#:   other builder press is navigation and counts ``embeds:builder_step`` on the press),
+#:   ``embeds:clone`` (``_CloneDestinationView._clone_to``),
 #:   ``wyr:submit`` (``WYR.process_submission``), ``wyr:review`` (approve / reject),
 #:   ``suggestions:submitted`` (``SuggestionCog._create_suggestion_post``), and
 #:   ``suggestions:submit_opened`` (``suggest_command``, only when it opens the builder).
@@ -214,6 +216,7 @@ SUCCESS_COUNTED_COMPONENTS = frozenset({
     "wyr:results",
     "wyr:sub:reject", "wyr:sub:nsfw",
     "upvote", "downvote", "love", "thinking",
+    "eb:post",
 })
 
 #: Dropdowns whose chosen option can be counted where it succeeds (a role toggle, a house
@@ -257,6 +260,8 @@ def component_feature_usage(component_name: Optional[str]) -> Optional[Tuple[str
         return ("guide", "nav")
     if component_name.startswith("b:"):
         return ("board", "action")
+    if component_name.startswith("eb:"):
+        return ("embeds", "builder_step")
     if component_name.startswith("eos:privacy:"):
         return ("privacy", "panel_action")
     if component_name.startswith("eos:"):
@@ -267,6 +272,8 @@ def component_feature_usage(component_name: Optional[str]) -> Optional[Tuple[str
 #: - ``g``: Guide buttons and selects (``Features/Guide/guide_actions.py``).
 #: - ``gr``: Greeting buttons and selects (``Features/NewMembers/greeting_actions.py``).
 #: - ``b``: Info Board buttons and selects (``Features/Board/board_actions.py``).
+#: - ``eb``: Embed builder buttons and dropdowns ``eb:<action>:<slot>``
+#:   (``Features/ce_utilities/helpers/embed_builder.py``).
 #: - ``wyr`` / ``wyr:sub``: Would-You-Rather vote/results/notify buttons and submission
 #:   review buttons (``Features/daily/WYR.py``, ``wyr_notify.py``, ``wyr_submit_views.py``).
 #: - ``codex:help``: /help category select and Close button (``commands/help/help_commands.py``).
@@ -277,6 +284,7 @@ USAGE_RULES: Dict[str, int] = {
     "g": 2,
     "gr": 2,
     "b": 2,
+    "eb": 2,
     "wyr": 2,
     "wyr:sub": 3,
     "codex:help": 3,

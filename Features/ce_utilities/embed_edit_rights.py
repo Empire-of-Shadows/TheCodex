@@ -30,6 +30,13 @@ logger = get_logger("EmbedEditRights")
 #: How long the member who made an embed may edit it.
 EDIT_WINDOW_SECONDS = 3600
 
+#: A builder opened inside the hour may still be saved this long after it, so
+#: the Save press is not refused on a builder opened in the hour's last minutes.
+#: ``/embed edit`` itself compares ``expires_at`` and stays exact; this only
+#: delays when the record is REMOVED (the TTL date and ``purge_expired``), so
+#: the Save check still finds it.
+SAVE_GRACE_SECONDS = 15 * 60
+
 _COLLECTION_KEY = "embed_edit_rights"
 
 
@@ -56,7 +63,7 @@ class EmbedEditRights:
             "guild_id": str(guild_id) if guild_id is not None else None,
             "user_id": str(user_id),
             "expires_at": expires_at,
-            "expire_at": datetime.fromtimestamp(expires_at, tz=timezone.utc),
+            "expire_at": datetime.fromtimestamp(expires_at + SAVE_GRACE_SECONDS, tz=timezone.utc),
         }}
         for attempt in (1, 2):
             try:
@@ -76,9 +83,9 @@ class EmbedEditRights:
         await self._col.delete_one({"message_id": str(message_id)})
 
     async def purge_expired(self, *, now: Optional[float] = None) -> int:
-        """Delete rights whose hour is over. TTL does this too, only later."""
+        """Delete rights whose hour and Save grace are over. TTL does this too, only later."""
         now = time.time() if now is None else now
-        return await self._col.delete_many({"expires_at": {"$lte": int(now)}})
+        return await self._col.delete_many({"expires_at": {"$lte": int(now) - SAVE_GRACE_SECONDS}})
 
 
 edit_rights = EmbedEditRights()

@@ -557,6 +557,27 @@ COLLECTIONS: dict[str, CollectionConfig] = {
         ]
     ),
 
+    # A member's unposted embed from the /embed builder: one document per
+    # (guild, user, slot), slot being "new" or the id of the message being
+    # edited, {channel_id, data (the member's own text, image links, fields),
+    # ui, rev, touched_at, expires_at (int Unix seconds, what the code reads),
+    # expire_at (BSON date, what the TTL index reads)}. Kept 24 hours after the
+    # member's last change so a restart or a lost builder message does not
+    # throw the work away. Reads compare expires_at themselves; TTL is only the
+    # garbage collector. Holds member-written text, so it is in the server wipe
+    # and the privacy export and erase.
+    'embed_drafts': CollectionConfig(
+        name='EmbedDrafts',
+        database='Settings',
+        connection='primary',
+        indexes=[
+            IndexModel([('guild_id', 1), ('user_id', 1), ('slot', 1)], unique=True,
+                       name='guild_user_slot_unique'),
+            IndexModel([('user_id', 1)], name='user_lookup'),
+            IndexModel([('expire_at', 1)], name='expire_at_ttl', expireAfterSeconds=0),
+        ]
+    ),
+
     # Servers the bot was removed from, waiting out the 24 hour grace window
     # before their data is wiped: one document per guild, {guild_id, guild_name,
     # removed_at, due_at (BSON dates)}. Stored so a restart neither forgets a

@@ -163,8 +163,9 @@ TheHost's; unset means every house press reads as unavailable.
   restart must not hand anyone a fresh allowance or forget a promise. Stored since 2026-12-04:
   `Daily.WYR_Schedule` (each guild's settled WYR day, by the guild's LOCAL date),
   `ServerData.DmRateLimits` (new-account DM limit per guild+user), `Settings.EmbedEditRights`
-  (the one-hour `/embed edit` right), `Settings.PendingGuildWipes` (the 24 h departed-server
-  wipe, re-armed at startup by `restore_pending_cleanups`).
+  (the one-hour `/embed edit` right), `Settings.EmbedDrafts` (a member's unfinished embed in
+  the builder, 24 h after the last change), `Settings.PendingGuildWipes` (the 24 h
+  departed-server wipe, re-armed at startup by `restore_pending_cleanups`).
 - **A TTL index only works on a BSON date.** An int Unix-seconds field never expires, silently.
   Keep the int field if the code compares it, add a `datetime` (`expire_at` /
   `recorded_at`) for the TTL, and still filter on expiry in every read (TTL deletion lags).
@@ -284,9 +285,55 @@ TheHost's; unset means every house press reads as unavailable.
   `ServerData.UsageDaily` rows (otherwise kept 400 days by their TTL) and its
   `ServerData.GuildDirectory` record; m19's `FULL_WIPE` mirrors the list and
   `test_m19_full_wipe.py` pins the parity. Per-member documents (`DmRateLimits`,
-  `EmbedEditRights`) are in the dashboard's `distinct_guild_ids` / `export_all` / `delete_all`
+  `EmbedEditRights`, `EmbedDrafts`) are in the dashboard's `distinct_guild_ids` / `export_all` / `delete_all`
   (`dashboard/services/user_data.py`, accessors in `dashboard/db.py`) and on the Privacy and
   Privacy Policy pages. `WYR_Schedule` and `PendingGuildWipes` hold nothing about a member.
+
+### The embed builder
+
+Built 2026-12-18 (`Features/ce_utilities/`): `/embed create` and `/embed edit` open ONE private
+reply with the real embed as a live preview, edited in place. `helpers/embed_builder.py` is the
+model and layout (no Discord calls), `helpers/embed_builder_flow.py` the presses and forms,
+`embed_drafts.py` the stored draft. The one-form `EmbedModal`, `EmbedConfirmView` and
+`EditEmbedModal` are gone.
+
+- **The draft is the state, the message is only a view of it.** A press is answered by the raw
+  listener `dispatch_builder_interaction` from `Settings.EmbedDrafts` (custom ids
+  `eb:<action>:<slot>`; slot `new`, or the id of the message being edited), never from a view
+  object. So a press works after a restart and on an older copy of the builder, and running the
+  command again reopens the draft: that is the answer to a private reply lost in a busy channel.
+  Do not put state on the view or add an in-memory timeout.
+- **Everything is an edit of the builder message.** A step, a refusal and a mistake are a
+  notice written above the preview (`_redraw(..., notice=)`), never a second private message.
+  The only new message is the finished embed. One response per interaction still holds.
+- **Writes name the revision they read** (`rev`): `update` returns None when another press got
+  there first, and the member is shown the draft as it stands. Post takes the draft with
+  `claim` before sending, which is what makes two presses one embed; a Discord failure puts
+  the draft back.
+- **Tiers are enforced on what goes out, not by hiding buttons.** `effective_data(data, base,
+  access)` is what the preview AND Post use: a part the member's roles do not include goes out
+  as `base` has it (empty for a new embed, the posted embed's own on an edit). Access is
+  resolved again on every press and form submit. A new gated part needs: a key in
+  `EMBED_FEATURES` (`embed_config_loader.py`), `FEATURE_DESCRIPTIONS` (`create_embed.py`),
+  `FEATURE_OPTIONS` (`admin/views/embed_views.py`, which is what puts it in the panel's
+  Feature Access), `EMBED_FEATURES` / `FEATURE_LABELS` (`dashboard/services/entitlements.py`),
+  and `GATED_PARTS` + `_part` / `_restore_part` in the builder. `author_field` stays retired;
+  the author line is `author_line`.
+- **A classic View, on purpose:** a Components v2 message cannot carry an embed. Five rows is
+  the budget: rows 0 and 1 are fixed, Fields and Color are panels in rows 2 to 4.
+- **Part buttons are buttons, not a dropdown**, because a dropdown keeps a pick highlighted and
+  cannot be picked twice in a row after its form was cancelled.
+- Post is sent as a followup of the Post press (as the old confirm step did), so it needs no
+  Send Messages permission check of its own. Save replaces only the first embed of the
+  message, and a Save that changes nothing edits nothing and counts nothing.
+- **The one-hour edit right has a 15 minute Save grace** (`SAVE_GRACE_SECONDS` in
+  `embed_edit_rights.py`). `/embed edit` refuses a NEW edit exactly at the hour
+  (`expires_at`); the stored right is only removed after the grace (TTL date and sweep), so a
+  builder opened inside the hour can still save. Inside the grace, `/embed edit` on an embed
+  the member already has a draft for reopens that builder and revokes nothing: that rerun is
+  how a lost builder is found again. Do not make the removal exact again.
+- Color sets reach the builder in the server's own order (`_resolve_user_color_sets`); the
+  open set is stored by position, so never iterate a `set` there.
 
 ### In-bot artwork
 

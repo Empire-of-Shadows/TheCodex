@@ -378,6 +378,10 @@ export default function PrivacyPage() {
                 too new, if a server removed you for that
               </li>
               <li>Embeds you made that you can still edit, for an hour after making them</li>
+              <li>
+                An embed you started in the builder and have not posted yet, kept up to 24
+                hours after your last change
+              </li>
               <li>Your whitelist entry, if staff added one</li>
               <li>Admin audit entries, if you have taken admin actions</li>
             </ul>
@@ -401,8 +405,9 @@ export default function PrivacyPage() {
               Permanently removes your Would You Rather votes and question submissions,
               your suggestions and suggestion votes, your notification preferences, your
               member profile snapshots, your boost history, the count of new-account
-              messages the bot sent you and your right to edit embeds you just made in{" "}
-              {scopeLabel}. This cannot be undone.
+              messages the bot sent you, your right to edit embeds you just made and any
+              embed you started in the builder and have not posted yet in {scopeLabel}.
+              This cannot be undone.
             </p>
 
             <Rule />
@@ -568,8 +573,8 @@ function DeleteConfirm({
           This removes your Would You Rather votes and question submissions, your
           suggestions and suggestion votes, your notification preferences, your member
           profile snapshots, your boost history, the count of new-account messages the
-          bot sent you and your right to edit embeds you just made in {scopeLabel}. Your
-          whitelist entry,
+          bot sent you, your right to edit embeds you just made and any embed you started
+          in the builder and have not posted yet in {scopeLabel}. Your whitelist entry,
           admin audit entries, anonymous suggestions and your data collection choices
           stay. This cannot be undone.
         </p>

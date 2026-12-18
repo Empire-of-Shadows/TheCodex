@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased] - 2026-12-18 (Embed builder)
+
+### Added
+- **`/embed create` is now a builder.** Instead of one form, you get a private preview of your
+  embed with buttons for each part. Change a part, watch the preview update, and press Post
+  when it looks right.
+- **More to put in an embed:** an author line with a small picture, a large image under the
+  text, a clickable title, a picture beside the footer, and up to 25 fields that can sit side
+  by side or stacked.
+- **Your unfinished embed is kept for a day.** If the builder scrolls out of sight in a busy
+  channel, run `/embed create` again and it reopens with everything you entered.
+- **Admins can hand out the new parts per tier.** Title Link, Author Line and Fields are new
+  entries in `/admin panel` -> Embed Settings -> Feature Access. Until an admin limits one, it
+  is open to everyone who can build embeds.
+
+### Changed
+- **`/embed edit` opens the same builder** on the embed you posted, so every part can be
+  changed, added or removed, and Save changes updates the embed in place.
+- **Mistakes are shown in the builder itself.** A wrong image link or a text that is too long
+  is explained right above the preview, and nothing you typed elsewhere is lost.
+- **The Privacy page and Privacy Policy now list unfinished embeds**, which you can export or
+  delete like the rest of your data.
+
 ## [Unreleased] - 2026-12-18 (Embed Settings on one page)
 
 ### Changed

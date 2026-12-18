@@ -6,20 +6,19 @@ import discord
 from discord import app_commands, Interaction
 from discord.ext import commands, tasks
 
-import functools
-
-from Features.ce_utilities.embed_edit_rights import EDIT_WINDOW_SECONDS, edit_rights
+from Features.ce_utilities.embed_drafts import drafts
+from Features.ce_utilities.embed_edit_rights import SAVE_GRACE_SECONDS, edit_rights
+from Features.ce_utilities.helpers.embed_builder_flow import (
+    dispatch_builder_interaction,
+    open_create,
+    open_edit,
+)
 from Features.ce_utilities.helpers.embed_config_loader import EmbedConfigLoader
-from Features.ce_utilities.helpers.embed import EditEmbedModal
 from Features.ce_utilities.helpers.embed_config_loader import EMBED_FEATURES
 from Features.ce_utilities.helpers.embed_modal import (
-    EmbedModal,
     get_allowed_colors,
     get_allowed_features,
-    get_default_color,
     get_free_color_access,
-    get_max_description_length,
-    get_user_color_sets,
 )
 from storage.log import get_logger, log_context, log_performance
 from storage.settings.config_manager import get_config
@@ -31,11 +30,6 @@ logger = get_logger("CreateEmbed")
 
 # Global embed config loader - initialized on cog load (no db_manager needed)
 embed_config: Optional[EmbedConfigLoader] = None
-
-# Who may edit an embed they just created, for CACHE_DURATION seconds. Stored in
-# Mongo (Settings.EmbedEditRights) so a restart does not take the right away
-# early; it used to be a process dict that every restart emptied.
-CACHE_DURATION = EDIT_WINDOW_SECONDS
 
 #: What /embed create answers when an admin switched embeds off (an expected
 #: refusal, so no support line).
@@ -63,32 +57,35 @@ async def is_admin_check(interaction: Interaction) -> bool:
     return bool(user_role_ids & admin_set)
 
 
-def has_embed_permissions():
+async def has_embed_access(interaction: Interaction) -> bool:
+    """Whether this member may use the embed commands at all.
+
+    Uses dynamic role configuration from guild config. The builder asks again
+    on Post, because a role can be taken away while a builder is open.
     """
-    App command check for embed creation permissions.
-    Uses dynamic role configuration from guild config.
-    """
-    async def predicate(interaction: Interaction) -> bool:
-        if not interaction.guild:
-            return False
-
-        # Fleet admin tier: Manage Server or a Panel Access role (checked below).
-        if interaction.user.guild_permissions.manage_guild:
-            return True
-
-        guild_config = await get_config(interaction.guild.id)
-        user_role_ids = {role.id for role in interaction.user.roles}
-
-        if user_role_ids & set(guild_config.roles["admin_role_ids"]):
-            return True
-
-        tier_role_ids = set(guild_config.get_all_tier_role_ids())
-        if user_role_ids & tier_role_ids:
-            return True
-
+    if not interaction.guild:
         return False
 
-    return app_commands.check(predicate)
+    # Fleet admin tier: Manage Server or a Panel Access role (checked below).
+    if interaction.user.guild_permissions.manage_guild:
+        return True
+
+    guild_config = await get_config(interaction.guild.id)
+    user_role_ids = {role.id for role in interaction.user.roles}
+
+    if user_role_ids & set(guild_config.roles["admin_role_ids"]):
+        return True
+
+    tier_role_ids = set(guild_config.get_all_tier_role_ids())
+    if user_role_ids & tier_role_ids:
+        return True
+
+    return False
+
+
+def has_embed_permissions():
+    """App command check for embed creation permissions (``has_embed_access``)."""
+    return app_commands.check(has_embed_access)
 
 
 def _parse_message_ref(message_link_or_channel_id: str, message_id: Optional[str]) -> Tuple[int, int]:
@@ -173,8 +170,11 @@ def _build_no_palette_colors_embed() -> discord.Embed:
 # nothing, so advertising it would be a promise the builder cannot keep.
 FEATURE_DESCRIPTIONS = {
     "basic_embed": "Create embeds with a title, description, and color",
-    "image_field": "Add a thumbnail image to your embed",
-    "footer_field": "Add footer text to your embed",
+    "title_link": "Make the title of your embed a clickable link",
+    "author_line": "Add an author line with a small picture above the title",
+    "image_field": "Add a thumbnail and a large image to your embed",
+    "footer_field": "Add footer text with a small picture to your embed",
+    "embed_fields": "Add titled fields to your embed, side by side or stacked",
     "timestamp": "Show the time your embed was created, next to the footer",
 }
 
@@ -237,8 +237,8 @@ async def _build_features_embed(
 class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit embeds with role-based limits"):
     """
     Group cog providing:
-    - /embed create
-    - /embed edit
+    - /embed create (opens the builder, helpers/embed_builder_flow.py)
+    - /embed edit (opens the builder on a posted embed)
     - /embed colors (lists allowed colors)
     - /embed features (lists available features)
     """
@@ -252,6 +252,7 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
     def cog_unload(self) -> None:
         logger.info("Unloading EmbedGroup cog")
         self.cleanup_cache.cancel()
+        self.bot.remove_listener(dispatch_builder_interaction, "on_interaction")
 
     async def cog_app_command_error(
         self, interaction: discord.Interaction, error: app_commands.AppCommandError
@@ -301,34 +302,30 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
             return
         if removed:
             logger.info(f"Cleaned up {removed} expired embed edit rights")
+        # Unfinished embeds past their day, same reasoning: TTL clears them
+        # too, only later, and every read checks the expiry itself.
+        try:
+            removed = await drafts.purge_expired()
+        except Exception as e:
+            logger.error(f"Could not clean up expired embed drafts: {e}")
+            return
+        if removed:
+            logger.info(f"Cleaned up {removed} expired embed drafts")
 
     @cleanup_cache.before_loop
     async def _before_cleanup_cache(self):
         await self.bot.wait_until_ready()
 
-    async def update_cache(self, user_id: int, message_id: int, guild_id: Optional[int] = None):
-        """
-        Record that ``user_id`` may edit the embed they just posted, for one hour.
-
-        Stored, not cached in memory, so the right outlives a restart. A failed
-        write is logged and not raised: the embed is already posted, and the
-        worst case is that its maker has to ask an admin to edit it.
-        """
-        try:
-            await edit_rights.grant(message_id, user_id, guild_id)
-        except Exception as e:
-            logger.error(f"Could not store edit rights for embed {message_id}: {e}", exc_info=True)
-
     # /embed create
     @app_commands.command(
         name="create",
-        description="Create an embed via modal. Role-based description length and color access."
+        description="Build an embed step by step with a live preview, then post it."
     )
     @has_embed_permissions()
     async def create(self, interaction: discord.Interaction):
         """
-        Open a modal to create an embed. On success, the created message is cached
-        to allow the author to edit it for a limited time.
+        Open the embed builder: one private reply with a live preview, edited in
+        place. An unfinished embed is stored, so running this again reopens it.
         """
         with log_context(logger, f"embed_create_command", logging.INFO):
             logger.info(f"Command /embed create invoked by {interaction.user} in guild {interaction.guild_id}")
@@ -368,20 +365,14 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
                     )
                     return
 
-                # Pre-compute everything the modal cannot await for itself
-                max_length = await get_max_description_length(guild_id, user_roles)
-                default_color = await get_default_color(guild_id)
-                color_sets = await get_user_color_sets(guild_id, user_roles)
-                free_colors = await get_free_color_access(guild_id)
-                await self._open_create_modal(
-                    interaction, guild_id, max_length, user_roles, allowed_features,
-                    default_color, color_sets, free_colors,
-                )
+                await open_create(interaction)
+                from Features.usage_tracking import record_success
+                record_success(interaction, "embeds", "create_opened")
             except Exception as e:
-                logger.error(f"Error presenting create modal to {interaction.user}: {e}", exc_info=True)
+                logger.error(f"Error opening the embed builder for {interaction.user}: {e}", exc_info=True)
                 if not interaction.response.is_done():
                     await interaction.response.send_message(
-                        f"❌ An internal error occurred while opening the modal.\n\n{SUPPORT_LINE}",
+                        f"❌ An internal error occurred while opening the builder.\n\n{SUPPORT_LINE}",
                         ephemeral=True,
                     )
 
@@ -477,13 +468,31 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
                     await interaction.response.send_message("❌ You are not authorized to edit this embed.",
                                                             ephemeral=True)
                     return
-                if int(data.get("expires_at") or 0) <= now:
-                    try:
-                        await edit_rights.revoke(parsed_message_id)
-                    except Exception as e:
-                        logger.warning(f"Could not remove expired edit rights for embed {parsed_message_id}: {e}")
-                    await interaction.response.send_message("❌ Your authorization session has expired.", ephemeral=True)
-                    return
+                expires_at = int(data.get("expires_at") or 0)
+                if expires_at <= now:
+                    # A builder opened inside the hour may still be saved for
+                    # SAVE_GRACE_SECONDS after it. Running the command again is
+                    # how a member gets a builder back that a busy channel
+                    # pushed away, so inside that grace an edit already under
+                    # way is reopened, and the right is left for its Save. A
+                    # NEW edit is refused at the hour, as always.
+                    in_grace = expires_at + SAVE_GRACE_SECONDS > now
+                    under_way = None
+                    if in_grace:
+                        try:
+                            under_way = await drafts.load(
+                                interaction.guild.id, interaction.user.id, str(parsed_message_id)
+                            )
+                        except Exception as e:
+                            logger.warning(f"Could not look for an open edit of embed {parsed_message_id}: {e}")
+                    if under_way is None:
+                        if not in_grace:
+                            try:
+                                await edit_rights.revoke(parsed_message_id)
+                            except Exception as e:
+                                logger.warning(f"Could not remove expired edit rights for embed {parsed_message_id}: {e}")
+                        await interaction.response.send_message("❌ Your authorization session has expired.", ephemeral=True)
+                        return
 
             try:
                 channel = self.bot.get_channel(channel_id) or await self.bot.fetch_channel(channel_id)
@@ -509,61 +518,18 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
                 await interaction.response.send_message("❌ This is not a valid bot embed.", ephemeral=True)
                 return
 
-            user_roles = {role.id for role in interaction.user.roles}
-            guild_id = interaction.guild.id
-
-            # Pre-compute max_length, features, colors and default color before
-            # constructing the modal - the same gates the create flow applies.
-            max_length = await get_max_description_length(guild_id, user_roles)
-            allowed_features = await get_allowed_features(guild_id, user_roles)
-            default_color = await get_default_color(guild_id)
-            color_sets = await get_user_color_sets(guild_id, user_roles)
-            free_colors = await get_free_color_access(guild_id)
-
+            # The builder, loaded with the posted embed. It applies the same
+            # gates the create flow applies, on every press.
             try:
-                await interaction.response.send_modal(
-                    EditEmbedModal(
-                        message, guild_id, max_length, user_roles, allowed_features,
-                        default_color, has_color_sets=bool(color_sets),
-                        free_color_access=free_colors,
-                    )
-                )
+                await open_edit(interaction, message)
                 from Features.usage_tracking import record_success
                 record_success(interaction, "embeds", "edit_opened")
             except Exception as e:
-                logger.error(f"Failed to send edit modal: {e}", exc_info=True)
+                logger.error(f"Failed to open the embed builder for an edit: {e}", exc_info=True)
                 if not interaction.response.is_done():
                     await interaction.response.send_message(
-                        f"❌ Failed to process the edit modal.\n\n{SUPPORT_LINE}", ephemeral=True
+                        f"❌ Failed to open the embed builder.\n\n{SUPPORT_LINE}", ephemeral=True
                     )
-
-    async def _open_create_modal(self, interaction: discord.Interaction, guild_id: int, max_length: int,
-                                user_roles: Set[int], allowed_features: Optional[Set[str]] = None,
-                                default_color: Optional[int] = None,
-                                color_sets: Optional[list] = None,
-                                free_color_access: bool = False):
-        """Present the embed creation modal and attach a callback to update the authorization cache."""
-        try:
-            modal = EmbedModal(
-                guild_id=guild_id,
-                max_length=max_length,
-                user_roles=user_roles,
-                allowed_features=allowed_features,
-                default_color=default_color,
-                color_sets=color_sets,
-                free_color_access=free_color_access,
-                # Bound to this server so the stored edit right is guild-scoped.
-                cache_update_callback=functools.partial(self.update_cache, guild_id=guild_id),
-            )
-            await interaction.response.send_modal(modal)
-            from Features.usage_tracking import record_success
-            record_success(interaction, "embeds", "create_opened")
-        except Exception as e:
-            logger.error(f"Error opening create modal for {interaction.user}: {e}", exc_info=True)
-            if not interaction.response.is_done():
-                await interaction.response.send_message(
-                    f"❌ An internal error occurred.\n\n{SUPPORT_LINE}", ephemeral=True
-                )
 
     # Unified error handlers for subcommands. A failed access check is answered
     # once, by cog_app_command_error above; these only cover unexpected errors.
@@ -618,4 +584,7 @@ async def setup(bot: commands.Bot):
     logger.info("Embed configuration set in modal module")
 
     await bot.add_cog(EmbedGroup(bot))
+    # The builder's buttons are answered from the stored draft by a raw
+    # listener, so they keep working after a restart.
+    bot.add_listener(dispatch_builder_interaction, "on_interaction")
     logger.info("EmbedGroup cog setup completed")

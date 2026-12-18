@@ -16,9 +16,14 @@ CACHE_DURATION = 3600
 # The embed feature flags that are actually honoured by the builder. Anything
 # outside this tuple is inert, so it must not be offered in the panel or listed
 # by /embed features.
-EMBED_FEATURES = ("basic_embed", "image_field", "footer_field", "timestamp")
+EMBED_FEATURES = (
+    "basic_embed", "title_link", "author_line", "image_field", "footer_field",
+    "embed_fields", "timestamp",
+)
 
-# Flags that used to exist and were never implemented. Stored guild configs can
+# Flags that used to exist and were never implemented. (The builder's author
+# line is ``author_line``, a different key on purpose: a leftover stored
+# ``author_field`` must not start deciding anything again.) Stored guild configs can
 # still carry them until the clean-up migration runs, so they are dropped during
 # resolution - otherwise a retired flag keeps deciding who counts as "restricted".
 RETIRED_EMBED_FEATURES = ("author_field",)
@@ -164,9 +169,10 @@ class EmbedConfigLoader:
             elif target_type == "role" and target_id in user_role_strs:
                 matching_set_ids.add(assignment["color_set_id"])
 
-        # Filter sets
-        sets_by_id = {s["set_id"]: s for s in all_sets}
-        return [sets_by_id[sid] for sid in matching_set_ids if sid in sets_by_id]
+        # Filter sets, in the order the server lists them. Walking the id SET
+        # here gave a different order from one process to the next, and the
+        # builder stores which set is open by its position.
+        return [s for s in all_sets if s["set_id"] in matching_set_ids]
 
     async def get_available_colors(self, guild_id: int, user_roles: Set[int]) -> Dict[str, int]:
         """Get all colors available to a user based on their tier and role assignments.
