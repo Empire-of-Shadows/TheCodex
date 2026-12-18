@@ -124,6 +124,14 @@ TheHost's; unset means every house press reads as unavailable.
   button on that page is answered with a plain `defer()` (a deferred update of the page),
   then `edit_original_response`, then followups. Without a host (`ctx.inline_host` is None)
   the handler must still draw a screen of its own.
+- **Embed Settings is one message, and its leaves are not in the tree** (2026-12-18). Its four
+  entries are `inline_action` sections (`admin/actions/embed_section_nodes.py` `MenuSection`
+  for Role Tier Mapping, Description Limits and Feature Access; `color_set_nodes.py` for
+  Color Sets, key still `color_tiers`). `MenuSection` draws an existing child menu's leaves
+  through the engine's own `_show_select` and `_handle_inline_modal`, so never re-implement
+  a picker there. The tier, limit and feature leaves are NOT under `MAIN_PANEL.children`:
+  code that walks the tree must follow `section_menu(node)`. The page opts into the engine's
+  `PanelNode.section_layout` (buttons under the dropdown, the open section in its own block).
 - **Modal submits: respond with `modal_interaction.response.edit_message(...)`.** UPDATE_MESSAGE
   is legal because every panel modal opens from a component on message 2. Do **not** copy
   `_handle_inline_modal`'s pattern of deferring the modal interaction and then calling
