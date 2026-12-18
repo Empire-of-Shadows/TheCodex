@@ -49,6 +49,9 @@ from ..actions.artwork_actions import ArtworkActions
 from ..actions.drops_actions import DropsActions
 from ..actions.tracker_actions import TrackerActions
 from ..actions.color_set_nodes import build_color_tiers_node
+from ..actions.embed_section_nodes import (
+    SectionSpec, build_menu_section_node, fit_option_text, warn_tiers_without_roles,
+)
 from ..actions.tracker_nodes import build_boost_tracker_node, build_tag_tracker_node
 from ..actions.wyr_question_nodes import build_wyr_questions_group
 from ..actions.greeting_nodes import build_greeting_test_node
@@ -248,7 +251,7 @@ _FEATURE_AUTO_ENABLE = {
         "message": (
             "✅ **Embed creation is now enabled.** At least one tier has roles assigned, "
             "so members with those roles can use `/embed create`. "
-            "Configure **Color Tiers** and **Feature Access** to control what they can do."
+            "Configure **Color Sets** and **Feature Access** to control what they can do."
         ),
     },
     "wyr": {
@@ -307,31 +310,20 @@ async def _warn_unconfigured_feature_tiers(interaction, guild_id: int, selected_
 
     After the admin saves which tiers can access a feature, checks each selected
     tier and sends an ephemeral followup warning for any that have no roles assigned
-    (so the access setting will silently have no effect for those tiers).
+    (so the access setting will silently have no effect for those tiers). The
+    wording is shared with the Color Sets tier picker (``warn_tiers_without_roles``).
     """
-    unconfigured = [
-        TIER_LABELS[t] for t in selected_tiers
-        if not await setup_gatekeeper.is_tier_ready(guild_id, t)
-    ]
-    if not unconfigured:
-        return
-
-    count = len(unconfigured)
-    names = ", ".join(f"**{t}**" for t in unconfigured)
-    message = (
-        f"\u26a0\ufe0f {names} {'has' if count == 1 else 'have'} no roles assigned yet - "
-        f"{'that tier' if count == 1 else 'those tiers'} will not grant access to this feature "
-        "until roles are configured in **Role Tier Mapping**."
-    )
     # A feature whose chosen tiers hold no roles at all is not restricted: it is
     # open to every member who can use /embed (describe_feature_access). Say so,
     # or the warning reads as if the feature were now locked.
-    if count == len(selected_tiers):
-        message += (
-            " Until one of the chosen tiers has roles, this feature stays open to "
+    await warn_tiers_without_roles(
+        interaction, guild_id, selected_tiers,
+        subject="this feature",
+        all_empty_note=(
+            "Until one of the chosen tiers has roles, this feature stays open to "
             "everyone who can use `/embed`."
-        )
-    await interaction.followup.send(message, ephemeral=True)
+        ),
+    )
 
 
 # ── Description Limits helpers ────────────────────────────────────────────────
@@ -387,8 +379,9 @@ async def _clear_tier_limit(guild_id: int, tier_name: str) -> bool:
 
 # ── Role-to-Tier ─────────────────────────────────────────────────────────────
 
-# The one note each tier's picker shows (inline on the Role Tier Mapping page). The
-# menu description already carries the suggested role-per-tier layout; this is the
+# The one note each tier's picker shows (in the Role Tier Mapping section of the
+# Embed Settings page). The menu description, sent from the section's "How tiers
+# work" button, carries the suggested role-per-tier layout; this is the
 # rule behind it: a member's tiers are just the union of the tiers their roles map
 # to (``embed_config_loader._resolve_user_tiers``), so a higher tier never implies a
 # lower one.
@@ -507,19 +500,26 @@ DESCRIPTION_LIMITS_CONFIG = PanelNode(
     description="Configure character limits for embed descriptions.",
     default_summary="Using defaults",
     children={
+        # A form like the tier limits (2026-12-18; it was a dropdown in steps of 500).
+        # It always holds a value, so it has no clear_values and the box is required:
+        # an empty submit is refused by the validator rather than clearing it.
         "default_limit": PanelNode(
             key="default_limit",
             label="Default Limit",
-            kind="option_select",
+            kind="modal_input",
             # embed_config_loader.get_description_limit_for_user: the default is a
             # fallback, so any tier or role limit wins even when it is lower.
             description="Used only when no tier or role limit applies to the member.",
             get_values=_get_default_limit,
             set_values=_set_default_limit,
             is_customized=_value_diverges(_get_default_limit, "500"),
-            options=[(str(v), f"{v} characters") for v in [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000]],
-            min_values=1,
-            max_values=1,
+            modal_title="Set Default Description Limit",
+            modal_label="Character Limit",
+            modal_placeholder="e.g., 500  (1-4000)",
+            modal_min_length=1,
+            modal_max_length=4,
+            modal_required=True,
+            modal_validator=_validate_char_limit,
         ),
         **{
             t: PanelNode(
@@ -542,6 +542,135 @@ DESCRIPTION_LIMITS_CONFIG = PanelNode(
             for t in TIER_NAMES
         },
     },
+)
+
+
+# ── Embed Settings sections ───────────────────────────────────────────────────
+#
+# Since 2026-12-18 the three menus above are not pages of their own: each is an
+# ``inline_action`` entry of the Embed Settings page that draws a section on that
+# page with a second dropdown of the menu's settings
+# (``admin/actions/embed_section_nodes.py``). The menus stay the one definition of
+# their leaves; these nodes add what the section shows around them and the entry's
+# summary line. Each summary's empty state is one of the engine's unset summaries
+# ("Not assigned" / "Not set"), so the "N of M configured" badge stays honest: a new
+# server does not count Description Limits as configured just because the 500
+# character default applies.
+
+
+def _role_option(guild, child, values: list) -> str:
+    """A tier in the Role Tier Mapping dropdown: its roles by name."""
+    if not values:
+        return "Not assigned"
+    names = []
+    for rid in values:
+        role = guild.get_role(int(rid)) if guild is not None else None
+        names.append(f"@{role.name}" if role is not None else f"Unknown ({rid})")
+    return fit_option_text(names)
+
+
+def _limit_option(guild, child, values: list) -> str:
+    """The default or a tier in the Description Limits dropdown: its limit."""
+    if not values or not values[0]:
+        return "Not set, the default applies"
+    return f"{values[0]} characters"
+
+
+def _feature_option(guild, child, values: list) -> str:
+    """A feature in the Feature Access dropdown: the tiers chosen for it."""
+    if not values:
+        return "Everyone"
+    return ", ".join(TIER_LABELS.get(t, t) for t in values)
+
+
+async def _mapped_tiers(guild_id: int) -> list:
+    mapping = await EmbedConfigActions.get_role_tier_mapping(guild_id)
+    held = {t for tiers in mapping.values() for t in tiers}
+    return [t for t in TIER_NAMES if t in held]
+
+
+async def _role_tiers_summary(guild_id: int) -> str:
+    mapped = await _mapped_tiers(guild_id)
+    if not mapped:
+        return "Not assigned"
+    return f"{len(mapped)} of {len(TIER_NAMES)} tiers have roles"
+
+
+async def _customized_limits(guild_id: int) -> list:
+    data = await EmbedConfigActions.get_description_limits(guild_id)
+    out = ["default_limit"] if str(data.get("default_limit", 500)) != "500" else []
+    tier_limits = data.get("tier_limits") or {}
+    return out + [t for t in TIER_NAMES if tier_limits.get(t)]
+
+
+async def _description_limits_summary(guild_id: int) -> str:
+    customized = await _customized_limits(guild_id)
+    if not customized:
+        return "Not set"
+    data = await EmbedConfigActions.get_description_limits(guild_id)
+    tiers = len([k for k in customized if k != "default_limit"])
+    text = f"Default {data.get('default_limit', 500)} characters"
+    if tiers:
+        text += f", {tiers} tier limit{'' if tiers == 1 else 's'}"
+    return text
+
+
+async def _limited_features(guild_id: int) -> list:
+    access = await EmbedConfigActions.get_feature_access(guild_id)
+    return [k for k in FEATURE_ACCESS_CONFIG.children if access.get(k)]
+
+
+async def _feature_access_summary(guild_id: int) -> str:
+    limited = await _limited_features(guild_id)
+    if not limited:
+        return "Not set"
+    return f"{len(limited)} of {len(FEATURE_ACCESS_CONFIG.children)} features limited to tiers"
+
+
+ROLE_TIERS_SECTION = build_menu_section_node(
+    spec=SectionSpec(
+        key="role_tiers",
+        label=ROLE_TIER_CONFIG.label,
+        menu=ROLE_TIER_CONFIG,
+        intro="Pick a tier to choose the roles that unlock it.",
+        placeholder="Pick a tier...",
+        option_description=_role_option,
+        # The long explanation that was this menu's page text, word for word,
+        # now sent privately from a button in the section.
+        help_label="How tiers work",
+        help_text=ROLE_TIER_CONFIG.description,
+    ),
+    description="Choose which roles unlock each tier.",
+    get_values=_mapped_tiers,
+    summary_builder=_role_tiers_summary,
+)
+
+DESCRIPTION_LIMITS_SECTION = build_menu_section_node(
+    spec=SectionSpec(
+        key="description_limits",
+        label=DESCRIPTION_LIMITS_CONFIG.label,
+        menu=DESCRIPTION_LIMITS_CONFIG,
+        intro="Pick the default or a tier to type its character limit (1-4000).",
+        placeholder="Pick a limit...",
+        option_description=_limit_option,
+    ),
+    description=DESCRIPTION_LIMITS_CONFIG.description,
+    get_values=_customized_limits,
+    summary_builder=_description_limits_summary,
+)
+
+FEATURE_ACCESS_SECTION = build_menu_section_node(
+    spec=SectionSpec(
+        key="feature_access",
+        label=FEATURE_ACCESS_CONFIG.label,
+        menu=FEATURE_ACCESS_CONFIG,
+        intro="Pick a feature to choose which tiers can use it.",
+        placeholder="Pick a feature...",
+        option_description=_feature_option,
+    ),
+    description="Choose which tiers can use each embed feature.",
+    get_values=_limited_features,
+    summary_builder=_feature_access_summary,
 )
 
 
@@ -1547,11 +1676,18 @@ _EMBED_SETTINGS_GROUP = PanelNode(
     # holders use ``/embed create``, so there is nothing it must wait for.
     toggle_get=EmbedConfigActions.get_enabled,
     toggle_set=EmbedConfigActions.set_enabled,
+    # Everything on one message (2026-12-18): Role Tier Mapping, Description Limits
+    # and Feature Access each draw a section on this page (see "Embed Settings
+    # sections" above), with the page's buttons kept under its own dropdown.
+    # Color Sets (node key ``color_tiers``, kept for audit history) draws a section
+    # of its own too (``admin/actions/color_set_nodes.py``).
+    inline_pickers=True,
+    section_layout=True,
     children={
-        "role_tiers": ROLE_TIER_CONFIG,
-        "description_limits": DESCRIPTION_LIMITS_CONFIG,
+        "role_tiers": ROLE_TIERS_SECTION,
+        "description_limits": DESCRIPTION_LIMITS_SECTION,
         "color_tiers": build_color_tiers_node(),
-        "feature_access": FEATURE_ACCESS_CONFIG,
+        "feature_access": FEATURE_ACCESS_SECTION,
     },
 )
 

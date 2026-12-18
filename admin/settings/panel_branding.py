@@ -28,7 +28,7 @@ SETUP_GUIDE_TEXT = (
     "Control who can create embeds and what they look like.\n"
     "- Map roles to tiers under **Role Tier Mapping** first; limits, colors and "
     "feature access only apply to tiers that have roles.\n"
-    "- Optionally adjust **Description Limits**, **Color Tiers**, and "
+    "- Optionally adjust **Description Limits**, **Color Sets**, and "
     "**Feature Access**.\n"
     "**3\\. Feature Channels**\n"
     "Pick where each feature posts in your server.\n"

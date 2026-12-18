@@ -1,5 +1,36 @@
 # Changelog
 
+## [Unreleased] - 2026-12-18 (Embed Settings on one page)
+
+### Changed
+- **Embed Settings in the admin panel now works on one message.** Picking Role Tier Mapping,
+  Description Limits, Color Sets or Feature Access opens it right on the page, with a second
+  menu for the tier, limit, color set or feature you want to change. No more going into a
+  screen and back out for every setting.
+- **The tier setup guide is behind a "How tiers work" button** and is sent to you privately,
+  so it no longer fills the page.
+- **The default description limit can be any number from 1 to 4000**, typed in, instead of a
+  list in steps of 500.
+- **"Color Tiers" is now called "Color Sets"**, and a color set can be given to several tiers
+  at once from one menu. Roles are picked the same way.
+- **A color set holds up to 25 colors**, the number members can pick from. An older set with
+  more still works, and its page says members only see the first 25.
+
+### Fixed
+- **Every color in a set can be removed.** Colors past the 25th could not be reached before.
+  Removing colors now asks you to confirm first.
+- **Every color set can be reached.** Servers with more than 25 sets could not open the rest.
+- **A color set name that is already in use is refused by name**, instead of a general
+  "Failed to Save".
+- **A color list that cannot be read keeps what you typed.** Try Again reopens the form with
+  your text in it.
+- **The default color form no longer suggests typing a color name**, which was never accepted.
+  It asks for a hex code or `rgb()`.
+- **Roles deleted from the server no longer linger on a color set unseen.** They are listed and
+  can be removed.
+- **A new server's Embed Settings reads "Not configured"** instead of counting the built-in
+  500 character limit as something you had set.
+
 ## [Unreleased] - 2026-12-17 (redrawn avatar, banner and tab icon)
 
 ### Changed

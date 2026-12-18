@@ -17,7 +17,7 @@ Member-selectable colors are NOT here: they live in the Color Set collections
 used to manage was superseded by that system and is removed by migration m12.
 
 ``free_color_access`` has no panel node of its own: its admin surface is the
-Free Colors toggle on the Color Tiers menu (``color_set_nodes.py``), which calls
+Free colors On / Off in the Color Sets section (``color_set_nodes.py``), which calls
 the getter/setter below.
 """
 

@@ -309,7 +309,7 @@ class SetupGatekeeper:
             "Settings for this tier have no effect until at least one role is "
             "mapped to it - so saving here would create dead configuration.\n\n"
             "**How to fix:**\n"
-            "Go back and select **Role Tier Mapping**, then assign at least one "
+            "Pick **Role Tier Mapping** on the Embed Settings page, then assign at least one "
             f"role to {tier_label}.\n\n"
             f"_Once {tier_label} has roles assigned, this setting will unlock._"
         )

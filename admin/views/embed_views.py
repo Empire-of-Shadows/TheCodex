@@ -3,8 +3,8 @@ Embed Config constants shared by the admin panel.
 
 Tier names/labels and feature-access options consumed by the generic panel
 engine (panel_engine.py / panel_configs.py). Role Tier Mapping and Feature
-Access views have been migrated to the generic panel engine; Color Tiers have
-been replaced by the Color Set system (color_views.py).
+Access views have been migrated to the generic panel engine; the old color tiers
+were replaced by the Color Set system (color_views.py), shown as Color Sets.
 """
 
 
@@ -22,7 +22,7 @@ TIER_LABELS = {
 # ── Feature Access constants ──────────────────────────────────────────
 FEATURE_OPTIONS = [
     ("basic_embed", "Basic Embed", "Create basic embeds with title and description"),
-    ("image_field", "Image Field", "Add images and thumbnails"),
+    ("image_field", "Image Field", "Add a thumbnail image"),
     ("footer_field", "Footer Field", "Add footer text"),
     ("timestamp", "Timestamp", "Add timestamps to embeds"),
 ]
