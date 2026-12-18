@@ -115,7 +115,9 @@ def record_success(interaction: Any, feature: str, metric: str) -> bool:
 #:   picker is actually shown. The finished actions were already counted where they
 #:   succeed: ``embeds:create`` and ``embeds:edit`` (the builder's Post / Save changes
 #:   press, ``embed_builder_flow._press_post``, once the embed is posted or updated; every
-#:   other builder press is navigation and counts ``embeds:builder_step`` on the press),
+#:   other builder press is navigation and counts ``embeds:builder_step`` on the press;
+#:   a Components message counts ``embeds:components_create`` / ``components_edit``
+#:   the same way, in ``_press_post_components``),
 #:   ``embeds:clone`` (``_CloneDestinationView._clone_to``),
 #:   ``wyr:submit`` (``WYR.process_submission``), ``wyr:review`` (approve / reject),
 #:   ``suggestions:submitted`` (``SuggestionCog._create_suggestion_post``), and
@@ -216,7 +218,7 @@ SUCCESS_COUNTED_COMPONENTS = frozenset({
     "wyr:results",
     "wyr:sub:reject", "wyr:sub:nsfw",
     "upvote", "downvote", "love", "thinking",
-    "eb:post",
+    "eb:post", "eb:bpost",
 })
 
 #: Dropdowns whose chosen option can be counted where it succeeds (a role toggle, a house

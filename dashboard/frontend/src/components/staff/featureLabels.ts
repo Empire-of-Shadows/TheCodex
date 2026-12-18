@@ -146,6 +146,8 @@ const FEATURE_METRIC_LABELS: Record<string, string> = {
   edit_opened: "Embed builders opened for an edit",
   builder_step: "Embed builder steps",
   edit: "Embeds edited",
+  components_create: "Components messages created",
+  components_edit: "Components messages edited",
   clone_opened: "Clone pickers opened",
   clone: "Embeds cloned",
   utility: "Embed utilities",

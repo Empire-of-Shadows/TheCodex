@@ -1,4 +1,11 @@
-"""The embed builder's clicks, forms and endings.
+"""The builder's clicks, forms and endings, for both kinds of message.
+
+``/embed create`` builds one of two things: a classic embed
+(``embed_builder``) or a Components message of text, dividers and containers
+(``components_builder``). When a member's roles include both, the command
+first asks which (two buttons on the same private reply). Both kinds share
+the draft store, the ``eb:<action>:<slot>`` ids and everything below; a
+Components action is one listed in ``_COMPONENT_PRESSES`` (names start ``b``).
 
 ``/embed create`` and ``/embed edit`` open the builder (``open_create`` /
 ``open_edit``): ONE private reply that is edited in place from then on. Nothing
@@ -28,6 +35,7 @@ import discord
 
 from Features.ce_utilities.embed_drafts import NEW_SLOT, drafts
 from Features.ce_utilities.embed_edit_rights import SAVE_GRACE_SECONDS, edit_rights
+from Features.ce_utilities.helpers import components_builder as cb
 from Features.ce_utilities.helpers import embed_builder as eb
 from Features.ce_utilities.helpers.embed_builder import BuilderAccess
 from Features.ce_utilities.helpers.embed_modal import (
@@ -58,6 +66,26 @@ CHANGED_ELSEWHERE_NOTICE = (
 )
 EMBEDS_OFF_NOTICE = "Embed creation is switched off on this server, so this cannot be posted."
 NO_ACCESS_NOTICE = "Your roles no longer include embed creation, so this cannot be posted."
+NO_COMPONENTS_NOTICE = (
+    "Your roles no longer include Components messages, so this cannot be posted."
+)
+OTHER_KIND_NOTICE = (
+    "That was an older copy of the builder. This is what you are building now."
+)
+OTHER_KIND_CLOSED = (
+    "This copy of the builder is out of date. Run `/embed create` again to carry on."
+)
+PIECE_GONE_NOTICE = "Pick a piece in the menu first."
+
+CHOOSER_TEXT = (
+    "**What would you like to build?**\n"
+    "**Embed** - the classic colored card: title, description, images, fields, footer.\n"
+    "**Components message** - free text with dividers and colored containers.\n"
+    "-# Lost this? Run `/embed create` again."
+)
+
+#: Feature key that opens each kind (Embed Settings -> Feature Access).
+KIND_FEATURES = {"embed": "basic_embed", cb.KIND: "component_message"}
 
 
 # -- access ------------------------------------------------------------------
@@ -80,16 +108,73 @@ async def resolve_access(guild_id: int, member) -> BuilderAccess:
 # -- answering ---------------------------------------------------------------
 
 
+def _mark_v2(interaction) -> None:
+    """Note that this press or form came from a Components builder message."""
+    extras = getattr(interaction, "extras", None)
+    if isinstance(extras, dict):
+        extras["eb_v2"] = True
+
+
+def _is_v2(interaction) -> bool:
+    """Whether the builder message being answered is a Components v2 message.
+
+    Such a message cannot go back to plain content or an embed, and a classic
+    one has to have both cleared in the edit that turns it into one.
+    """
+    extras = getattr(interaction, "extras", None)
+    if isinstance(extras, dict) and extras.get("eb_v2"):
+        return True
+    flags = getattr(getattr(interaction, "message", None), "flags", None)
+    return getattr(flags, "components_v2", False) is True
+
+
+def _kind(draft: dict) -> str:
+    return cb.KIND if cb.is_components(draft["data"]) else "embed"
+
+
+def _empty(kind: str) -> dict:
+    return cb.empty_components_data() if kind == cb.KIND else eb.empty_data()
+
+
+def _has_work(data: dict) -> bool:
+    return bool(data.get("blocks")) if cb.is_components(data) else eb.has_content(data)
+
+
+def _render(draft: dict, access: BuilderAccess, *, notice: Optional[str] = None) -> dict:
+    if cb.is_components(draft["data"]):
+        return cb.render_components(draft, access, notice=notice)
+    return eb.render(draft, access, notice=notice)
+
+
 async def _show(interaction: discord.Interaction, **payload) -> None:
     """Put ``payload`` on the builder message this interaction came from."""
-    if interaction.response.is_done():
-        await interaction.edit_original_response(**payload)
-    else:
-        await interaction.response.edit_message(**payload)
+    upgrading = isinstance(payload.get("view"), discord.ui.LayoutView) and not _is_v2(interaction)
+    if upgrading:
+        # The chooser (a classic message) becoming the Components builder:
+        # Discord wants content and embeds cleared in that same edit.
+        payload = {**payload, "content": None, "embeds": [], "attachments": []}
+    try:
+        if interaction.response.is_done():
+            await interaction.edit_original_response(**payload)
+        else:
+            await interaction.response.edit_message(**payload)
+    except discord.HTTPException as e:
+        if not upgrading:
+            raise
+        # Discord would not turn the message into a Components one. The
+        # builder still has to open, so this once it comes as a new reply.
+        logger.warning(f"Could not turn the chooser into the Components builder: {e}")
+        if interaction.response.is_done():
+            await interaction.followup.send(view=payload["view"], ephemeral=True)
+        else:
+            await interaction.response.send_message(view=payload["view"], ephemeral=True)
 
 
 async def _show_closed(interaction: discord.Interaction, text: str) -> None:
-    await _show(interaction, content=text, embeds=[], view=None)
+    if _is_v2(interaction):
+        await _show(interaction, view=cb.text_view(text))
+    else:
+        await _show(interaction, content=text, embeds=[], view=None)
 
 
 async def _redraw(interaction: discord.Interaction, draft: dict, access: BuilderAccess, *,
@@ -106,7 +191,7 @@ async def _redraw(interaction: discord.Interaction, draft: dict, access: Builder
                 await _show_closed(interaction, eb.EXPIRED_TEXT)
                 return
             notice = CHANGED_ELSEWHERE_NOTICE
-    await _show(interaction, **eb.render(current, access, notice=notice))
+    await _show(interaction, **_render(current, access, notice=notice))
 
 
 # -- opening -----------------------------------------------------------------
@@ -119,17 +204,58 @@ def _resumed_notice(draft: dict) -> str:
     )
 
 
+def allowed_kinds(access: BuilderAccess) -> list[str]:
+    """The kinds of message this member's roles let them build."""
+    return [kind for kind, feature in KIND_FEATURES.items() if access.has(feature)]
+
+
+def chooser_view(access: BuilderAccess) -> discord.ui.View:
+    view = discord.ui.View(timeout=600)
+    if access.has(KIND_FEATURES["embed"]):
+        view.add_item(discord.ui.Button(
+            label="Embed", style=discord.ButtonStyle.primary,
+            custom_id=eb.custom_id("kemb", NEW_SLOT),
+        ))
+    if access.has(KIND_FEATURES[cb.KIND]):
+        view.add_item(discord.ui.Button(
+            label="Components message", style=discord.ButtonStyle.primary,
+            custom_id=eb.custom_id("kcmp", NEW_SLOT),
+        ))
+    return view
+
+
 async def open_create(interaction: discord.Interaction) -> None:
-    """Answer ``/embed create`` with the builder, resuming an unfinished embed."""
+    """Answer ``/embed create``: the unfinished work if there is any, else the
+    builder for the one kind the member may build, else the question which."""
     guild_id, user_id = interaction.guild.id, interaction.user.id
-    draft = await drafts.load(guild_id, user_id, NEW_SLOT)
-    notice = None
-    if draft is None:
-        draft = await drafts.start(guild_id, user_id, NEW_SLOT, data=eb.empty_data())
-    elif eb.has_content(draft["data"]):
-        notice = _resumed_notice(draft)
     access = await resolve_access(guild_id, interaction.user)
-    await _send_builder(interaction, draft, access, notice)
+    draft = await drafts.load(guild_id, user_id, NEW_SLOT)
+    if draft is not None and _has_work(draft["data"]):
+        await _send_builder(interaction, draft, access, _resumed_notice(draft))
+        return
+    kinds = allowed_kinds(access)
+    if len(kinds) > 1:
+        await interaction.response.send_message(
+            CHOOSER_TEXT, view=chooser_view(access), ephemeral=True
+        )
+        return
+    kind = kinds[0] if kinds else "embed"
+    if draft is None or _kind(draft) != kind:
+        draft = await drafts.start(guild_id, user_id, NEW_SLOT, data=_empty(kind))
+    await _send_builder(interaction, draft, access, None)
+
+
+def editable_kind(message) -> Optional[str]:
+    """Which builder can edit this posted message, or None for neither."""
+    if getattr(getattr(message, "flags", None), "components_v2", False) is True:
+        data = cb.data_from_components_message(message)
+        # One of mine that is bigger than the builder can show (it shares
+        # Discord's limits with its own controls) cannot be opened in it.
+        if data is None or cb.piece_count(data) > cb.MAX_PIECES \
+                or cb.text_total(data) > cb.MAX_MEMBER_TEXT:
+            return None
+        return cb.KIND
+    return "embed" if message.embeds else None
 
 
 async def open_edit(interaction: discord.Interaction, message: discord.Message) -> None:
@@ -140,7 +266,11 @@ async def open_edit(interaction: discord.Interaction, message: discord.Message) 
     if draft is None:
         draft = await drafts.start(
             guild_id, user_id, slot,
-            data=eb.data_from_message(message), channel_id=message.channel.id,
+            data=(
+                cb.data_from_components_message(message)
+                if editable_kind(message) == cb.KIND else eb.data_from_message(message)
+            ),
+            channel_id=message.channel.id,
         )
     elif draft["data"] != draft.get("base"):
         notice = _resumed_notice(draft)
@@ -149,9 +279,9 @@ async def open_edit(interaction: discord.Interaction, message: discord.Message) 
 
 
 async def _send_builder(interaction, draft, access, notice) -> None:
-    payload = eb.render(draft, access, notice=notice)
-    if not payload["embeds"]:
-        del payload["embeds"]
+    payload = _render(draft, access, notice=notice)
+    if not payload.get("embeds"):
+        payload.pop("embeds", None)
     await interaction.response.send_message(ephemeral=True, **payload)
 
 
@@ -196,14 +326,7 @@ class _BuilderModal(SupportAwareModalMixin, discord.ui.Modal):
         data = copy.deepcopy(self.draft["data"])
         problem = self.apply(data, access, interaction)
         if problem is None:
-            problem = eb.length_problem(data)
-            if problem is not None:
-                problem += " Nothing was changed."
-        if problem is None and eb.total_characters(data) > eb.MAX_EMBED_CHARACTERS:
-            problem = (
-                f"That would bring the embed to {eb.total_characters(data)} characters and "
-                f"Discord allows {eb.MAX_EMBED_CHARACTERS} in one embed. Nothing was changed."
-            )
+            problem = self.whole_problem(data, access)
         if problem is not None:
             await _redraw(interaction, self.draft, access, notice=problem)
             return
@@ -212,6 +335,18 @@ class _BuilderModal(SupportAwareModalMixin, discord.ui.Modal):
     def apply(self, data: dict, access: BuilderAccess, interaction) -> Optional[str]:
         """Write the form into ``data``; return a refusal for the member, or None."""
         raise NotImplementedError
+
+    def whole_problem(self, data: dict, access: BuilderAccess) -> Optional[str]:
+        """What is wrong with the whole draft once the form is written into it."""
+        problem = eb.length_problem(data)
+        if problem is not None:
+            return problem + " Nothing was changed."
+        if eb.total_characters(data) > eb.MAX_EMBED_CHARACTERS:
+            return (
+                f"That would bring the embed to {eb.total_characters(data)} characters and "
+                f"Discord allows {eb.MAX_EMBED_CHARACTERS} in one embed. Nothing was changed."
+            )
+        return None
 
     def next_ui(self) -> Optional[dict]:
         return None
@@ -434,22 +569,121 @@ class ColorModal(_BuilderModal):
         self.add_item(self.color_input)
 
     def apply(self, data, access, interaction):
-        raw = (self.color_input.value or "").strip()
-        if not raw:
-            data["color"] = None
+        color, problem = _read_color(self.color_input.value, access)
+        if problem is not None:
+            return problem
+        data["color"] = color
+        return None
+
+
+def _read_color(raw: Optional[str], access: BuilderAccess) -> tuple[Optional[int], Optional[str]]:
+    """``(color, refusal)`` for a typed color; an empty box is no color."""
+    raw = (raw or "").strip()
+    if not raw:
+        return None, None
+    named = access.allowed_colors.get(raw.lower())
+    if named is not None:
+        return named, None
+    parsed = _parse_color_to_int(raw)
+    if parsed is None:
+        return None, f"`{raw}` is not a color. Use a hex code like `#FF0000`. Nothing was changed."
+    # Any hex when the server opened colors up; otherwise only one of the
+    # member's palette colors.
+    if not access.free_colors and parsed not in access.allowed_colors.values():
+        return None, f"`{raw}` is not one of the colors your roles include. Nothing was changed."
+    return parsed, None
+
+
+class _ComponentsModal(_BuilderModal):
+    """A form opened from the Components builder."""
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        _mark_v2(interaction)
+        await super().on_submit(interaction)
+
+    def whole_problem(self, data, access):
+        pieces = cb.piece_count(data)
+        if pieces > cb.MAX_PIECES:
+            return (
+                f"That would make {pieces} pieces and the builder holds {cb.MAX_PIECES}. "
+                "Nothing was changed."
+            )
+        total = cb.text_total(data)
+        if total > cb.MAX_MEMBER_TEXT:
+            return (
+                f"That would bring your message to {total} characters and {cb.MAX_MEMBER_TEXT} "
+                "fit in one message. Nothing was changed."
+            )
+        limit = cb.text_limit(access)
+        if total > limit and total > cb.text_total(self.draft["data"]):
+            return (
+                f"That would bring your text to {total} characters and your roles allow "
+                f"{limit}. Nothing was changed."
+            )
+        return None
+
+
+class BlockTextModal(_ComponentsModal):
+    """Add a text piece (``block_id`` None) or change the one with that id."""
+
+    def __init__(self, draft: dict, access: BuilderAccess, block_id: Optional[str] = None):
+        super().__init__(draft, title="Add text" if block_id is None else "Edit text")
+        self.block_id = block_id
+        data = draft["data"]
+        found = cb.find(data, block_id) if block_id is not None else None
+        current = (found[0].get("text") or "") if found else ""
+        room = cb.text_limit(access) - (cb.text_total(data) - len(current))
+        # Never below what the piece already holds, or Discord refuses the form.
+        limit = max(1, min(max(room, len(current)), cb.MAX_MESSAGE_TEXT))
+        self.text_input = discord.ui.TextInput(
+            label="Text",
+            placeholder="Markdown works: # headings, **bold**, lists, links, -# small text",
+            style=discord.TextStyle.paragraph, required=True,
+            max_length=limit, default=current or None,
+        )
+        self.add_item(self.text_input)
+        self._landed: Optional[str] = block_id
+
+    def apply(self, data, access, interaction):
+        text = (self.text_input.value or "").strip("\n")
+        if not text.strip():
+            return "A text piece cannot be empty. Nothing was changed."
+        if self.block_id is None:
+            block = cb.new_block(data, "text", text=text)
+            cb.insert_block(data, block, (self.draft.get("ui") or {}).get("block"))
+            self._landed = block["id"]
             return None
-        named = access.allowed_colors.get(raw.lower())
-        if named is not None:
-            data["color"] = named
-            return None
-        parsed = _parse_color_to_int(raw)
-        if parsed is None:
-            return f"`{raw}` is not a color. Use a hex code like `#FF0000`. Nothing was changed."
-        # Any hex when the server opened colors up; otherwise only one of the
-        # member's palette colors.
-        if not access.free_colors and parsed not in access.allowed_colors.values():
-            return f"`{raw}` is not one of the colors your roles include. Nothing was changed."
-        data["color"] = parsed
+        found = cb.find(data, self.block_id)
+        if found is None or found[0].get("type") != "text":
+            return "That piece is no longer there. Nothing was changed."
+        found[0]["text"] = text
+        return None
+
+    def next_ui(self):
+        return {**(self.draft.get("ui") or {}), "block": self._landed, "panel": None}
+
+
+class ContainerColorModal(_ComponentsModal):
+    def __init__(self, draft: dict, access: BuilderAccess, block_id: str):
+        super().__init__(draft, title="Container color")
+        self.block_id = block_id
+        found = cb.find(draft["data"], block_id)
+        current = found[0].get("color") if found else None
+        self.color_input = discord.ui.TextInput(
+            label="Color", placeholder="A hex code like #FF0000, or empty for no color",
+            required=False, max_length=32,
+            default=f"#{current:06X}" if isinstance(current, int) and current >= 0 else None,
+        )
+        self.add_item(self.color_input)
+
+    def apply(self, data, access, interaction):
+        found = cb.find(data, self.block_id)
+        if found is None or found[0].get("type") != "container":
+            return "That container is no longer there. Nothing was changed."
+        color, problem = _read_color(self.color_input.value, access)
+        if problem is not None:
+            return problem
+        found[0]["color"] = color
         return None
 
 
@@ -628,6 +862,16 @@ async def _fetch_target(interaction, draft) -> tuple[Optional[discord.Message], 
     except discord.HTTPException as e:
         logger.error(f"Could not fetch the embed being edited: {e}", exc_info=True)
         return None, f"The embed could not be loaded just now. Please try again.\n\n{SUPPORT_LINE}"
+    # The draft is only ever started by /embed edit on a message of this
+    # server; asked again here so a stored channel id can never reach across.
+    if getattr(message.guild, "id", None) != interaction.guild.id:
+        return None, "That embed is not in this server."
+    if cb.is_components(draft["data"]):
+        if message.author.id != client.user.id:
+            return None, "That message is no longer one of mine."
+        if editable_kind(message) != cb.KIND:
+            return None, "That message now holds parts this builder cannot change."
+        return message, None
     if message.author.id != client.user.id or not message.embeds:
         return None, "That message is no longer one of my embeds."
     return message, None
@@ -639,21 +883,27 @@ async def _press_reset(interaction, draft, access):
         if message is None:
             await _redraw(interaction, draft, access, notice=problem)
             return
-        fresh = eb.data_from_message(message)
+        fresh = (
+            cb.data_from_components_message(message) if cb.is_components(draft["data"])
+            else eb.data_from_message(message)
+        )
     else:
-        fresh = eb.empty_data()
+        fresh = _empty(_kind(draft))
     restarted = await drafts.start(
         draft["guild_id"], draft["user_id"], draft["slot"],
         data=fresh, channel_id=draft.get("channel_id"),
     )
-    await _show(interaction, **eb.render(restarted, access))
+    await _show(interaction, **_render(restarted, access))
 
 
 async def _press_close(interaction, draft, access):
     await drafts.delete(draft["guild_id"], draft["user_id"], draft["slot"])
     await _show_closed(
         interaction,
-        "Builder closed. Your embed was left as it is." if eb.is_edit(draft)
+        (
+            "Builder closed. Your message was left as it is." if cb.is_components(draft["data"])
+            else "Builder closed. Your embed was left as it is."
+        ) if eb.is_edit(draft)
         else "Builder closed. Nothing was posted.",
     )
 
@@ -726,7 +976,7 @@ async def _press_post(interaction, draft, access):
                 "This one was already saved." if editing else "This one was already posted.",
             )
         else:
-            await _show(interaction, **eb.render(current, access, notice=CHANGED_ELSEWHERE_NOTICE))
+            await _show(interaction, **_render(current, access, notice=CHANGED_ELSEWHERE_NOTICE))
         return
 
     await interaction.response.defer()
@@ -754,7 +1004,7 @@ async def _press_post(interaction, draft, access):
             data=draft["data"], base=base, channel_id=draft.get("channel_id"),
         )
         restored = await drafts.update(restored, ui=draft.get("ui") or {}) or restored
-        await _show(interaction, **eb.render(restored, access, notice=notice))
+        await _show(interaction, **_render(restored, access, notice=notice))
         return
 
     from Features.usage_tracking import record_success
@@ -776,6 +1026,338 @@ async def _press_post(interaction, draft, access):
         "Embed posted. You can change it for the next hour with `/embed edit`.",
     )
 
+
+# -- the Components builder's presses ------------------------------------------
+
+
+def _gate_notice(feature: str) -> str:
+    return f"Your roles do not include: {cb.COMPONENT_GATES[feature]}."
+
+
+async def _press_block_select(interaction, draft, access):
+    values = _values(interaction)
+    await _redraw(interaction, draft, access,
+                  ui=_with_ui(draft, block=values[0] if values else None, panel=None))
+
+
+async def _press_block_text(interaction, draft, access):
+    # Asked before the form opens, so nobody types into a box that cannot be kept.
+    data = draft["data"]
+    picked = cb.selected_block(draft)
+    into_empty = (
+        picked is not None and picked[0].get("type") == "container" and not picked[0].get("blocks")
+    )
+    if cb.piece_count(data) >= cb.MAX_PIECES and not into_empty:
+        await _redraw(interaction, draft, access,
+                      notice=f"The builder holds {cb.MAX_PIECES} pieces. Remove one first.")
+        return
+    limit = cb.text_limit(access)
+    if cb.text_total(data) >= limit:
+        await _redraw(interaction, draft, access,
+                      notice=f"Your text is at its limit of {limit} characters. Shorten a piece first.")
+        return
+    await interaction.response.send_modal(BlockTextModal(draft, access))
+
+
+async def _press_block_edit(interaction, draft, access):
+    found = cb.selected_block(draft)
+    if found is None or found[0].get("type") != "text":
+        await _redraw(interaction, draft, access, notice="Pick a text piece in the menu first.")
+        return
+    await interaction.response.send_modal(BlockTextModal(draft, access, found[0]["id"]))
+
+
+async def _add_block(interaction, draft, access, feature: str, kind: str, **fields) -> None:
+    if not access.has(feature):
+        await _redraw(interaction, draft, access, notice=_gate_notice(feature))
+        return
+    data = copy.deepcopy(draft["data"])
+    block = cb.new_block(data, kind, **fields)
+    cb.insert_block(data, block, (draft.get("ui") or {}).get("block"))
+    if cb.piece_count(data) > cb.MAX_PIECES:
+        await _redraw(interaction, draft, access,
+                      notice=f"The builder holds {cb.MAX_PIECES} pieces. Remove one first.")
+        return
+    await _redraw(interaction, draft, access, data=data,
+                  ui=_with_ui(draft, block=block["id"], panel=None))
+
+
+async def _press_block_divider(interaction, draft, access):
+    await _add_block(interaction, draft, access, "component_dividers", "divider",
+                     line=True, large=False)
+
+
+async def _press_block_container(interaction, draft, access):
+    await _add_block(interaction, draft, access, "component_containers", "container")
+
+
+async def _change_block(interaction, draft, access, change, *, kind: Optional[str] = None,
+                        feature: Optional[str] = None) -> None:
+    """Run ``change(block, siblings, index)`` on the picked piece. It returns
+    the ui changes to keep, or a notice (a string) when it changed nothing."""
+    if feature is not None and not access.has(feature):
+        await _redraw(interaction, draft, access, notice=_gate_notice(feature))
+        return
+    data = copy.deepcopy(draft["data"])
+    found = cb.find(data, (draft.get("ui") or {}).get("block"))
+    if found is None or (kind is not None and found[0].get("type") != kind):
+        await _redraw(interaction, draft, access, notice=PIECE_GONE_NOTICE)
+        return
+    block, siblings, index, _container = found
+    result = change(block, siblings, index)
+    if isinstance(result, str):
+        await _redraw(interaction, draft, access, notice=result)
+        return
+    await _redraw(interaction, draft, access, data=data, ui=_with_ui(draft, **(result or {})))
+
+
+async def _press_block_line(interaction, draft, access):
+    def flip(block, siblings, index):
+        block["line"] = not block.get("line", True)
+    await _change_block(interaction, draft, access, flip, kind="divider",
+                        feature="component_dividers")
+
+
+async def _press_block_space(interaction, draft, access):
+    def flip(block, siblings, index):
+        block["large"] = not block.get("large")
+    await _change_block(interaction, draft, access, flip, kind="divider",
+                        feature="component_dividers")
+
+
+async def _press_block_up(interaction, draft, access):
+    def up(block, siblings, index):
+        if index == 0:
+            return "That piece is already first."
+        siblings[index - 1], siblings[index] = siblings[index], siblings[index - 1]
+    await _change_block(interaction, draft, access, up)
+
+
+async def _press_block_down(interaction, draft, access):
+    def down(block, siblings, index):
+        if index >= len(siblings) - 1:
+            return "That piece is already last."
+        siblings[index + 1], siblings[index] = siblings[index], siblings[index + 1]
+    await _change_block(interaction, draft, access, down)
+
+
+async def _press_block_remove(interaction, draft, access):
+    def remove(block, siblings, index):
+        del siblings[index]
+        return {"block": None, "panel": None}
+    await _change_block(interaction, draft, access, remove)
+
+
+def _picked_container(draft: dict) -> Optional[dict]:
+    found = cb.selected_block(draft)
+    return found[0] if found is not None and found[0].get("type") == "container" else None
+
+
+async def _press_block_color(interaction, draft, access):
+    if _picked_container(draft) is None:
+        await _redraw(interaction, draft, access, notice="Pick a container in the menu first.")
+        return
+    if not access.can_color:
+        await _redraw(interaction, draft, access,
+                      notice="Your roles do not come with a color choice on this server.")
+        return
+    await _press_panel(interaction, draft, access, "color")
+
+
+async def _press_block_color_set(interaction, draft, access):
+    try:
+        index = int(_values(interaction)[0])
+    except (IndexError, ValueError):
+        index = None
+    await _redraw(interaction, draft, access, ui=_with_ui(draft, panel="color", cset=index))
+
+
+async def _press_block_color_pick(interaction, draft, access):
+    try:
+        value = int(_values(interaction)[0])
+    except (IndexError, ValueError):
+        await _redraw(interaction, draft, access, notice="That color could not be read. Pick another.")
+        return
+    if not access.free_colors and value not in access.allowed_colors.values():
+        await _redraw(interaction, draft, access,
+                      notice="That color is no longer one your roles include.")
+        return
+
+    def paint(block, siblings, index):
+        block["color"] = value
+    await _change_block(interaction, draft, access, paint, kind="container")
+
+
+async def _press_block_color_hex(interaction, draft, access):
+    container = _picked_container(draft)
+    if container is None:
+        await _redraw(interaction, draft, access, notice="Pick a container in the menu first.")
+        return
+    if not access.free_colors:
+        await _redraw(interaction, draft, access,
+                      notice="This server hands colors out per role, so pick one from your sets.")
+        return
+    await interaction.response.send_modal(ContainerColorModal(draft, access, container["id"]))
+
+
+async def _press_block_color_none(interaction, draft, access):
+    def clear(block, siblings, index):
+        block["color"] = None
+    await _change_block(interaction, draft, access, clear, kind="container")
+
+
+async def _press_block_color_done(interaction, draft, access):
+    await _redraw(interaction, draft, access, ui=_with_ui(draft, panel=None))
+
+
+async def _press_post_components(interaction, draft, access):
+    """Post the new Components message, or save the edit of one."""
+    base = draft.get("base") or cb.empty_components_data()
+    shown, _held_back = cb.effective_components(draft["data"], base, access)
+    editing = eb.is_edit(draft)
+
+    problem = None
+    if not editing:
+        # /embed edit never asked for these, so Save does not either.
+        from Features.ce_utilities.create_embed import has_embed_access
+        config = await get_config(interaction.guild.id)
+        if not config.embed.get("enabled", False):
+            problem = EMBEDS_OFF_NOTICE
+        elif not await has_embed_access(interaction) or not access.has(KIND_FEATURES[cb.KIND]):
+            problem = NO_COMPONENTS_NOTICE
+    problem = problem or cb.components_problem(shown, base, access)
+    if problem is not None:
+        await _redraw(interaction, draft, access, notice=problem)
+        return
+
+    message = None
+    if editing:
+        if not await _may_still_edit(interaction, draft["slot"]):
+            await drafts.delete(draft["guild_id"], draft["user_id"], draft["slot"])
+            await _show_closed(
+                interaction,
+                "Your hour to change this message is over, so it was left as it is. "
+                "An admin can still edit it.",
+            )
+            return
+        message, problem = await _fetch_target(interaction, draft)
+        if message is None:
+            await _redraw(interaction, draft, access, notice=problem)
+            return
+        if shown.get("blocks") == base.get("blocks"):
+            await _redraw(interaction, draft, access, notice=NOTHING_CHANGED_NOTICE)
+            return
+
+    # Taking the draft is what makes two presses of this button one result.
+    if not await drafts.claim(draft):
+        current = await drafts.load(draft["guild_id"], draft["user_id"], draft["slot"])
+        if current is None:
+            await _show_closed(
+                interaction,
+                "This one was already saved." if editing else "This one was already posted.",
+            )
+        elif cb.is_components(current["data"]):
+            await _show(interaction, **_render(current, access, notice=CHANGED_ELSEWHERE_NOTICE))
+        else:
+            await _show_closed(interaction, OTHER_KIND_CLOSED)
+        return
+
+    await interaction.response.defer()
+    posted = cb.build_posted_view(shown)
+    try:
+        if editing:
+            await message.edit(view=posted)
+        else:
+            # Member-written text pings whoever it names (owner ruling
+            # 2026-12-18): the bot's quiet default is lifted for this send.
+            message = await interaction.followup.send(
+                view=posted, wait=True, allowed_mentions=discord.AllowedMentions.all()
+            )
+    except discord.HTTPException as e:
+        if isinstance(e, discord.Forbidden):
+            notice = (
+                "I don't have permission to edit that message." if editing
+                else "I don't have permission to send messages in this channel."
+            )
+        else:
+            logger.error(f"Discord refused a member-built Components message: {e}", exc_info=True)
+            notice = (
+                f"Discord did not accept the message. Nothing was "
+                f"{'changed' if editing else 'posted'}; please try again."
+            )
+        # Hand the work back: the claim took the draft out of storage.
+        restored = await drafts.start(
+            draft["guild_id"], draft["user_id"], draft["slot"],
+            data=draft["data"], base=base, channel_id=draft.get("channel_id"),
+        )
+        restored = await drafts.update(restored, ui=draft.get("ui") or {}) or restored
+        await _show(interaction, **_render(restored, access, notice=notice))
+        return
+
+    from Features.usage_tracking import record_success
+    if editing:
+        record_success(interaction, "embeds", "components_edit")
+        logger.info(f"Components message {message.id} updated by {interaction.user} ({interaction.user.id})")
+        await _show_closed(interaction, "Message updated.")
+        return
+
+    record_success(interaction, "embeds", "components_create")
+    logger.info(
+        f"Components message posted by {interaction.user} ({interaction.user.id}) - message {message.id}"
+    )
+    try:
+        await edit_rights.grant(message.id, interaction.user.id, interaction.guild.id)
+    except Exception as e:
+        # The message is posted; the worst case is asking an admin to edit it.
+        logger.error(f"Could not store edit rights for message {message.id}: {e}", exc_info=True)
+    await _show_closed(
+        interaction,
+        "Message posted. You can change it for the next hour with `/embed edit`.",
+    )
+
+
+async def _press_kind(interaction, action: str) -> None:
+    """A press on the chooser: open the builder for the kind that was picked."""
+    kind = cb.KIND if action == "kcmp" else "embed"
+    guild_id, user_id = interaction.guild.id, interaction.user.id
+    access = await resolve_access(guild_id, interaction.user)
+    draft = await drafts.load(guild_id, user_id, NEW_SLOT)
+    if draft is not None and _has_work(draft["data"]):
+        # An older copy of the chooser: the work under way wins.
+        await _show(interaction, **_render(draft, access, notice=_resumed_notice(draft)))
+        return
+    if not access.has(KIND_FEATURES[kind]):
+        if not allowed_kinds(access):
+            await _show_closed(interaction, "Your roles no longer include embed creation.")
+            return
+        await _show(interaction, content=CHOOSER_TEXT + "\n\nYour roles do not include that one.",
+                    embeds=[], view=chooser_view(access))
+        return
+    draft = await drafts.start(guild_id, user_id, NEW_SLOT, data=_empty(kind))
+    await _show(interaction, **_render(draft, access))
+
+
+_COMPONENT_PRESSES = {
+    "bsel": _press_block_select,
+    "btext": _press_block_text,
+    "bedit": _press_block_edit,
+    "bdiv": _press_block_divider,
+    "bbox": _press_block_container,
+    "bline": _press_block_line,
+    "bspace": _press_block_space,
+    "bup": _press_block_up,
+    "bdown": _press_block_down,
+    "bdel": _press_block_remove,
+    "bcolor": _press_block_color,
+    "bcs": _press_block_color_set,
+    "bcp": _press_block_color_pick,
+    "bch": _press_block_color_hex,
+    "bcd": _press_block_color_none,
+    "bcx": _press_block_color_done,
+    "bpost": _press_post_components,
+    "breset": _press_reset,
+    "bclose": _press_close,
+}
 
 _PRESSES = {
     "text": _press_text,
@@ -810,21 +1392,38 @@ async def dispatch_builder_interaction(interaction: discord.Interaction) -> None
     if parsed is None:
         return
     action, slot = parsed
-    press = _PRESSES.get(action)
-    if press is None or interaction.guild is None:
+    from_components = action in _COMPONENT_PRESSES
+    press = _COMPONENT_PRESSES.get(action) or _PRESSES.get(action)
+    if (press is None and action not in ("kemb", "kcmp")) or interaction.guild is None:
         return
+    if from_components:
+        _mark_v2(interaction)
     try:
+        if press is None:
+            await _press_kind(interaction, action)
+            return
         draft = await drafts.load(interaction.guild.id, interaction.user.id, slot)
         if draft is None:
             await _show_closed(interaction, eb.EXPIRED_TEXT)
             return
         access = await resolve_access(interaction.guild.id, interaction.user)
+        if cb.is_components(draft["data"]) != from_components:
+            # A copy of the builder for the other kind than the one stored
+            # now. It must not act on a draft it does not show. An embed copy
+            # can become the Components builder; the reverse is not possible.
+            if from_components:
+                await _show_closed(interaction, OTHER_KIND_CLOSED)
+            else:
+                await _show(interaction, **_render(draft, access, notice=OTHER_KIND_NOTICE))
+            return
         await press(interaction, draft, access)
     except Exception as e:
         await send_unexpected_failure(interaction, e, f"embed builder press {action!r}")
 
 
 __all__ = [
-    "AuthorModal", "ColorModal", "FieldModal", "FooterModal", "ImagesModal", "TextModal",
-    "dispatch_builder_interaction", "open_create", "open_edit", "resolve_access",
+    "AuthorModal", "BlockTextModal", "ColorModal", "ContainerColorModal", "FieldModal",
+    "FooterModal", "ImagesModal", "TextModal", "allowed_kinds", "chooser_view",
+    "dispatch_builder_interaction", "editable_kind", "open_create", "open_edit",
+    "resolve_access",
 ]

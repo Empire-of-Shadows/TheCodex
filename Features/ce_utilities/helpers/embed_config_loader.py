@@ -19,6 +19,7 @@ CACHE_DURATION = 3600
 EMBED_FEATURES = (
     "basic_embed", "title_link", "author_line", "image_field", "footer_field",
     "embed_fields", "timestamp",
+    "component_message", "component_containers", "component_dividers",
 )
 
 # Flags that used to exist and were never implemented. (The builder's author

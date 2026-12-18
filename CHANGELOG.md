@@ -14,6 +14,15 @@
 - **Admins can hand out the new parts per tier.** Title Link, Author Line and Fields are new
   entries in `/admin panel` -> Embed Settings -> Feature Access. Until an admin limits one, it
   is open to everyone who can build embeds.
+- **A second kind of message: Components messages.** `/embed create` now asks what you want to
+  build. Next to the classic embed you can build a message of free text, split by dividers and
+  grouped in colored containers. You add pieces with buttons, pick one in a menu to change,
+  move or remove it, and the message is shown exactly as it will be posted.
+- **Components messages follow the same rules as embeds:** kept for a day while unfinished,
+  editable for an hour with `/embed edit`, and handed out per tier. Components Message,
+  Containers and Dividers are new entries in Feature Access.
+- **Mentions in a Components message ping.** Text you write there notifies the people and roles
+  it names, like a normal message would.
 
 ### Changed
 - **`/embed edit` opens the same builder** on the embed you posted, so every part can be
@@ -22,6 +31,10 @@
   is explained right above the preview, and nothing you typed elsewhere is lost.
 - **The Privacy page and Privacy Policy now list unfinished embeds**, which you can export or
   delete like the rest of your data.
+
+### Fixed
+- **`/embed edit` only works on embeds in the server you run it in.** A link to an embed in
+  another server is now refused.
 
 ## [Unreleased] - 2026-12-18 (Embed Settings on one page)
 

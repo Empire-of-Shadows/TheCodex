@@ -28,4 +28,7 @@ FEATURE_OPTIONS = [
     ("footer_field", "Footer", "Add footer text with a small picture"),
     ("embed_fields", "Fields", "Add titled fields, side by side or stacked"),
     ("timestamp", "Timestamp", "Add timestamps to embeds"),
+    ("component_message", "Components Message", "Build messages of text, dividers and containers"),
+    ("component_containers", "Containers", "Group text in a colored container"),
+    ("component_dividers", "Dividers", "Add divider lines and spacing between text"),
 ]

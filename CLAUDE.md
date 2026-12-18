@@ -332,8 +332,42 @@ model and layout (no Discord calls), `helpers/embed_builder_flow.py` the presses
   builder opened inside the hour can still save. Inside the grace, `/embed edit` on an embed
   the member already has a draft for reopens that builder and revokes nothing: that rerun is
   how a lost builder is found again. Do not make the removal exact again.
+- **`/embed edit` is same-server only** (2026-12-18). A message link can name a channel in any
+  server the bot is in, and the admin check is about the server the command ran in, so the
+  command and `_fetch_target` (Save, Start over) both refuse a message whose guild is not the
+  interaction's. Any new command that fetches a message from a link needs the same check.
 - Color sets reach the builder in the server's own order (`_resolve_user_color_sets`); the
   open set is stored by position, so never iterate a `set` there.
+
+**The Components message builder** (2026-12-18, `helpers/components_builder.py`) is the second
+kind `/embed create` builds: text, dividers and containers (one level; no buttons or pictures).
+It shares the draft store, the listener and the rules above. What differs:
+
+- **Which kind:** `KIND_FEATURES` in the flow (`basic_embed`, `component_message`). Work under
+  way reopens; one allowed kind opens straight; two shows the chooser (`eb:kemb` / `eb:kcmp`,
+  a classic message, no draft yet). The draft's `data["kind"] == "components"` says which.
+- **The builder IS a Components v2 message** (header, divider, the member's message, divider,
+  controls), because a v2 message cannot carry content or an embed and can never go back to a
+  classic one. So: the chooser becomes it with one edit that clears content, embeds and
+  attachments (`_show`), a closed builder is a text-only LayoutView (`_show_closed`), and
+  `_is_v2` must stay true for every Components press and form (`_mark_v2`).
+- **Its actions are the ones in `_COMPONENT_PRESSES`** (all start with `b`, own Post / Start
+  over / Discard ids). A press from a copy of the other kind than the stored draft never acts:
+  the dispatcher redraws or closes it. Keep new actions in the right table.
+- **Limits are the builder's, not Discord's full ones.** One message holds 40 components and
+  4000 characters and the preview shares both with the controls: `MAX_PIECES` and
+  `MAX_MEMBER_TEXT` are what is left. A new control row or longer header text has to come out
+  of `BUILDER_COMPONENTS` / `BUILDER_TEXT`. The member's tier limit (`max_length`) caps the
+  text of the whole message.
+- **Gating on output** is `effective_components`: a divider outside the member's roles is left
+  out, a container is opened up and its text kept, pieces the posted message already had stay.
+  Gated keys: `component_containers`, `component_dividers` (`COMPONENT_GATES`).
+- **Mentions ping, on purpose** (owner ruling 2026-12-18): Post sends with
+  `AllowedMentions.all()`, lifting the bot's quiet default for this one send. Admins manage
+  who may build these through Feature Access. Do not "fix" it without the owner.
+- `/embed edit` takes a posted Components message only when `data_from_components_message`
+  can rebuild all of it; one with buttons, sections, pictures or a spoiler container is
+  refused, because a Save would drop those parts.
 
 ### In-bot artwork
 

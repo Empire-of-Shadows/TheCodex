@@ -31,6 +31,7 @@ document afterwards. TTL deletion lags, so ``load`` never relies on it.
 from __future__ import annotations
 
 import copy
+import secrets
 import time
 from datetime import datetime, timezone
 from typing import Optional
@@ -97,8 +98,11 @@ class EmbedDrafts:
             "base": copy.deepcopy(base if base is not None else data),
             "ui": {},
             # Never the revision the replaced draft had, so a press still in
-            # flight against the old one cannot land on the new one.
-            "rev": int(now * 1000),
+            # flight against the old one cannot land on the new one. The clock
+            # alone is not enough: every write adds 1, so a draft written N
+            # times and restarted within N milliseconds would meet its old
+            # revision again. The random part makes that a non-event.
+            "rev": int(now * 1000) * 1_000_000 + secrets.randbelow(1_000_000),
             **_expiry(now),
         }
         for attempt in (1, 2):

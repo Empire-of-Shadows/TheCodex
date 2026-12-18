@@ -10,6 +10,7 @@ from Features.ce_utilities.embed_drafts import drafts
 from Features.ce_utilities.embed_edit_rights import SAVE_GRACE_SECONDS, edit_rights
 from Features.ce_utilities.helpers.embed_builder_flow import (
     dispatch_builder_interaction,
+    editable_kind,
     open_create,
     open_edit,
 )
@@ -176,6 +177,9 @@ FEATURE_DESCRIPTIONS = {
     "footer_field": "Add footer text with a small picture to your embed",
     "embed_fields": "Add titled fields to your embed, side by side or stacked",
     "timestamp": "Show the time your embed was created, next to the footer",
+    "component_message": "Build Components messages: free text with dividers and containers",
+    "component_containers": "Group text in a colored container in a Components message",
+    "component_dividers": "Add divider lines and spacing to a Components message",
 }
 
 
@@ -355,11 +359,12 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
                     )
                     return
 
-                # Check basic_embed feature access. Guild-keyed: a feature nobody
-                # was granted is open to everyone, but once it names roles only
-                # those role holders have it.
+                # The builder makes two kinds of message, each behind its own
+                # feature. Guild-keyed: a feature nobody was granted is open to
+                # everyone, but once it names roles only those role holders
+                # have it. With neither, there is nothing to open.
                 allowed_features = await get_allowed_features(guild_id, user_roles)
-                if "basic_embed" not in allowed_features:
+                if not {"basic_embed", "component_message"} & set(allowed_features):
                     await interaction.response.send_message(
                         "Your role does not have access to embed creation.", ephemeral=True
                     )
@@ -514,7 +519,26 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
             # Only TheCodex's own messages: another bot's embed would open the edit
             # modal and then fail on submit, because nobody can edit a message
             # another account posted.
-            if message.author.id != self.bot.user.id or not message.embeds:
+            # Only this server's messages. A message link can name a channel in
+            # ANY server the bot is in, and the admin check above is about the
+            # server the command was run in: without this, an admin of one
+            # server could rewrite the bot's embeds in another.
+            if getattr(message.guild, "id", None) != interaction.guild.id:
+                await interaction.response.send_message(
+                    "❌ That message is not in this server.", ephemeral=True
+                )
+                return
+
+            if message.author.id != self.bot.user.id or editable_kind(message) is None:
+                # A Components message of mine with buttons, pictures or other
+                # parts the builder cannot rebuild would lose them on Save, and
+                # one larger than the builder can show cannot be opened in it.
+                if message.author.id == self.bot.user.id and message.components:
+                    await interaction.response.send_message(
+                        "❌ That message has parts the builder cannot edit, or is too large for it.",
+                        ephemeral=True,
+                    )
+                    return
                 await interaction.response.send_message("❌ This is not a valid bot embed.", ephemeral=True)
                 return
 

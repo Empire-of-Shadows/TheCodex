@@ -1,0 +1,530 @@
+"""The Components message builder's model and layout: no Discord calls, no storage.
+
+The second kind of thing ``/embed create`` can build: a Components v2 message
+made of text, dividers and containers. Its draft uses the same store and the
+same ``eb:<action>:<slot>`` custom ids as the embed builder; its ``data`` is
+
+    {"kind": "components", "next": <counter>, "blocks": [<block>, ...]}
+
+    {"id", "type": "text", "text"}
+    {"id", "type": "divider", "line": bool, "large": bool}
+    {"id", "type": "container", "color": int | None, "blocks": [text / divider]}
+
+A Components v2 message cannot carry plain content or an embed, so the builder
+IS a Components v2 message: a header, the member's message as the live preview
+between two dividers, then the controls. Discord gives one message 40
+components (nested ones counted) and 4000 characters over all its text, and
+the builder's own header and controls come out of both. That is where
+``MAX_PIECES`` and ``MAX_MEMBER_TEXT`` come from: what fits in the builder is
+what can be built, so the preview is always the whole message.
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Iterator, Optional
+
+import discord
+from discord import ui
+
+from Features.ce_utilities.helpers.embed_builder import (
+    BuilderAccess,
+    MAX_SELECT_OPTIONS,
+    custom_id,
+    is_edit,
+)
+
+KIND = "components"
+
+# Discord's ceilings for one Components v2 message.
+MAX_MESSAGE_COMPONENTS = 40
+MAX_MESSAGE_TEXT = 4000
+
+#: Components the builder itself needs at its fullest: header, two dividers
+#: around the preview, the piece menu (row + menu), the add/post row (row + 5)
+#: and the row for the picked piece (row + 5). The Color panel swaps the last
+#: two groups for ones of the same size.
+BUILDER_COMPONENTS = 17
+#: Characters kept back for the header, a notice and the "empty" markers.
+BUILDER_TEXT = 800
+NOTICE_LIMIT = 300
+
+#: Pieces a member's message may hold (a container counts itself and each
+#: piece in it), and the characters all its text may total.
+MAX_PIECES = MAX_MESSAGE_COMPONENTS - BUILDER_COMPONENTS
+MAX_MEMBER_TEXT = MAX_MESSAGE_TEXT - BUILDER_TEXT
+
+EMPTY_CONTAINER_MARK = "*Empty container*"
+
+#: Feature keys (Embed Settings -> Feature Access) -> what the member reads.
+COMPONENT_GATES = {
+    "component_containers": "Containers",
+    "component_dividers": "Dividers",
+}
+
+
+def is_components(data: Optional[dict]) -> bool:
+    return bool(data) and data.get("kind") == KIND
+
+
+def empty_components_data() -> dict:
+    return {"kind": KIND, "next": 1, "blocks": []}
+
+
+# -- reading the tree ---------------------------------------------------------
+
+
+def walk(data: dict) -> Iterator[tuple[dict, list, int, Optional[dict]]]:
+    """Every block in reading order: ``(block, siblings, index, container)``."""
+    for i, block in enumerate(data.get("blocks") or []):
+        yield block, data["blocks"], i, None
+        if block.get("type") == "container":
+            for j, child in enumerate(block.get("blocks") or []):
+                yield child, block["blocks"], j, block
+
+
+def find(data: dict, block_id) -> Optional[tuple[dict, list, int, Optional[dict]]]:
+    for found in walk(data):
+        if found[0].get("id") == block_id:
+            return found
+    return None
+
+
+def piece_count(data: dict) -> int:
+    """Components this message costs. An empty container still costs two: the
+    preview has to put a marker inside it, because Discord draws no empty one."""
+    total = 0
+    for block in data.get("blocks") or []:
+        if block.get("type") == "container":
+            total += 1 + max(1, len(block.get("blocks") or []))
+        else:
+            total += 1
+    return total
+
+
+def text_total(data: dict) -> int:
+    return sum(len(b.get("text") or "") for b, *_ in walk(data) if b.get("type") == "text")
+
+
+def text_limit(access: BuilderAccess) -> int:
+    """Characters this member's message may total: their tier's limit, capped
+    by what fits beside the builder's own text."""
+    return max(1, min(access.max_length, MAX_MEMBER_TEXT))
+
+
+def new_block(data: dict, kind: str, **fields) -> dict:
+    """A block with an id no other block of this draft has had."""
+    number = int(data.get("next") or 1)
+    data["next"] = number + 1
+    block = {"id": f"n{number}", "type": kind, **fields}
+    if kind == "container":
+        block.setdefault("color", None)
+        block.setdefault("blocks", [])
+    return block
+
+
+def insert_block(data: dict, block: dict, selected_id) -> None:
+    """Put ``block`` where the member is working.
+
+    Into the picked container (or the container the picked piece is in), right
+    after the picked piece; otherwise after the picked top-level piece, or at
+    the end. A container never goes inside another: Discord has one level.
+    """
+    found = find(data, selected_id) if selected_id else None
+    if found is None:
+        data["blocks"].append(block)
+        return
+    picked, siblings, index, container = found
+    if block["type"] == "container":
+        top = data["blocks"]
+        anchor = container if container is not None else picked
+        top.insert(top.index(anchor) + 1, block)
+    elif picked.get("type") == "container":
+        picked["blocks"].append(block)
+    else:
+        siblings.insert(index + 1, block)
+
+
+# -- loading a posted message --------------------------------------------------
+
+
+def _block_from_component(component, counter: list) -> Optional[dict]:
+    kind = type(component).__name__
+    counter[0] += 1
+    block_id = f"b{counter[0]}"
+    if kind == "TextDisplay":
+        return {"id": block_id, "type": "text", "text": component.content or ""}
+    if kind == "SeparatorComponent":
+        return {
+            "id": block_id, "type": "divider",
+            "line": bool(component.visible),
+            "large": component.spacing == discord.SeparatorSpacing.large,
+        }
+    return None
+
+
+def data_from_components_message(message: discord.Message) -> Optional[dict]:
+    """The stored shape of a posted Components message, or None when it holds
+    anything the builder cannot rebuild (buttons, sections, pictures, a spoiler
+    container): saving such a message from here would silently drop that part.
+    """
+    counter = [0]
+    blocks = []
+    for component in message.components:
+        if type(component).__name__ == "Container":
+            if getattr(component, "spoiler", False):
+                return None
+            counter[0] += 1
+            colour = getattr(component, "accent_colour", None)
+            container = {
+                "id": f"b{counter[0]}", "type": "container",
+                "color": colour.value if colour is not None else None,
+                "blocks": [],
+            }
+            for child in component.children:
+                block = _block_from_component(child, counter)
+                if block is None:
+                    return None
+                container["blocks"].append(block)
+            blocks.append(container)
+            continue
+        block = _block_from_component(component, counter)
+        if block is None:
+            return None
+        blocks.append(block)
+    if not blocks:
+        return None
+    return {"kind": KIND, "next": 1, "blocks": blocks}
+
+
+# -- rules ---------------------------------------------------------------------
+
+
+def effective_components(data: dict, base: dict, access: BuilderAccess) -> tuple[dict, list[str]]:
+    """``data`` as this member may post it, and what was held back.
+
+    The same promise as the embed builder's ``effective_data``: the preview and
+    Post both use this, so the tiers hold even when a role is taken away while
+    a builder is open. A divider the member's roles do not include is left
+    out; a container is opened up and its text kept. Pieces the message already
+    had when the builder opened (same id in ``base``) stay as they are. A
+    container color has to be one of the member's, or the one it already had.
+    """
+    base_blocks = {b.get("id"): b for b, *_ in walk(base or {})}
+    held_back: list[str] = []
+
+    def note(label: str) -> None:
+        if label not in held_back:
+            held_back.append(label)
+
+    def keep_divider(block: dict) -> bool:
+        if access.has("component_dividers") or block.get("id") in base_blocks:
+            return True
+        note(COMPONENT_GATES["component_dividers"])
+        return False
+
+    result = copy.deepcopy(data)
+    top: list = []
+    for block in result.get("blocks") or []:
+        kind = block.get("type")
+        if kind == "divider":
+            if keep_divider(block):
+                top.append(block)
+        elif kind == "container":
+            children = [c for c in block.get("blocks") or []
+                        if c.get("type") != "divider" or keep_divider(c)]
+            if not access.has("component_containers") and block.get("id") not in base_blocks:
+                note(COMPONENT_GATES["component_containers"])
+                top.extend(children)
+                continue
+            block["blocks"] = children
+            color = block.get("color")
+            was = (base_blocks.get(block.get("id")) or {}).get("color")
+            if color is not None and color != was:
+                if not access.free_colors and color not in access.allowed_colors.values():
+                    block["color"] = was
+                    note("Color")
+            top.append(block)
+        else:
+            top.append(block)
+    result["blocks"] = top
+    return result, held_back
+
+
+def components_problem(data: dict, base: dict, access: BuilderAccess) -> Optional[str]:
+    """Why this message cannot be sent, in the member's words, or None."""
+    blocks = data.get("blocks") or []
+    if not any(b.get("type") == "text" and (b.get("text") or "").strip() for b, *_ in walk(data)):
+        return "There is nothing to post yet. Add some text first."
+    for block in blocks:
+        if block.get("type") == "container" and not block.get("blocks"):
+            return "One of your containers is empty. Add text inside it or remove it."
+    pieces = piece_count(data)
+    if pieces > MAX_PIECES:
+        return f"This message has {pieces} pieces and the builder holds {MAX_PIECES}. Remove some."
+    total = text_total(data)
+    if total > MAX_MEMBER_TEXT:
+        return (
+            f"This message holds {total} characters and {MAX_MEMBER_TEXT} fit. Shorten the text."
+        )
+    # The tier limit is only asked of text that changed, so an admin's longer
+    # message can still have a divider moved by someone with a lower limit.
+    limit = text_limit(access)
+    if total > limit and _texts(data) != _texts(base or {}):
+        return (
+            f"Your text adds up to {total} characters and your roles allow {limit}. "
+            "Shorten it."
+        )
+    return None
+
+
+def _texts(data: dict) -> list:
+    return [b.get("text") or "" for b, *_ in walk(data) if b.get("type") == "text"]
+
+
+# -- drawing -------------------------------------------------------------------
+
+
+def _draw_block(block: dict, *, preview: bool):
+    kind = block.get("type")
+    if kind == "text":
+        return ui.TextDisplay(block.get("text") or "-")
+    if kind == "divider":
+        return ui.Separator(
+            visible=bool(block.get("line", True)),
+            spacing=discord.SeparatorSpacing.large if block.get("large")
+            else discord.SeparatorSpacing.small,
+        )
+    children = [_draw_block(child, preview=preview) for child in block.get("blocks") or []]
+    if not children and preview:
+        children = [ui.TextDisplay(EMPTY_CONTAINER_MARK)]
+    return ui.Container(*children, accent_colour=block.get("color"))
+
+
+def build_posted_view(data: dict) -> ui.LayoutView:
+    """The member's message as it is sent: their pieces and nothing else."""
+    view = ui.LayoutView(timeout=None)
+    for block in data.get("blocks") or []:
+        view.add_item(_draw_block(block, preview=False))
+    return view
+
+
+def text_view(text: str) -> ui.LayoutView:
+    """A Components v2 message that only says ``text`` (a closed builder)."""
+    view = ui.LayoutView(timeout=None)
+    view.add_item(ui.TextDisplay(text[:MAX_MESSAGE_TEXT]))
+    return view
+
+
+def _clip(text: str, limit: int) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+def _button(action: str, slot: str, label: str, *,
+            style: discord.ButtonStyle = discord.ButtonStyle.secondary,
+            disabled: bool = False) -> ui.Button:
+    return ui.Button(label=label, style=style, custom_id=custom_id(action, slot), disabled=disabled)
+
+
+def selected_block(draft: dict) -> Optional[tuple[dict, list, int, Optional[dict]]]:
+    """The piece picked in the menu, if it still exists."""
+    return find(draft["data"], (draft.get("ui") or {}).get("block"))
+
+
+def _option_label(number: str, block: dict) -> str:
+    kind = block.get("type")
+    if kind == "text":
+        return _clip(f"{number} Text: {block.get('text') or ''}", 100)
+    if kind == "divider":
+        return f"{number} Divider" + ("" if block.get("line", True) else " (space only)")
+    return f"{number} Container ({len(block.get('blocks') or [])} inside)"
+
+
+def _piece_menu(draft: dict) -> Optional[ui.ActionRow]:
+    data = draft["data"]
+    chosen = (draft.get("ui") or {}).get("block")
+    options = []
+    top = 0
+    for block, _siblings, index, container in walk(data):
+        if container is None:
+            top += 1
+            number = f"{top}."
+        else:
+            number = f"{top}.{index + 1}"
+        options.append(discord.SelectOption(
+            label=_option_label(number, block), value=str(block.get("id")),
+            default=block.get("id") == chosen,
+        ))
+    if not options:
+        return None
+    return ui.ActionRow(ui.Select(
+        custom_id=custom_id("bsel", draft["slot"]),
+        placeholder="Pick a piece to change, move or remove",
+        min_values=1, max_values=1, options=options[:MAX_SELECT_OPTIONS],
+    ))
+
+
+def _add_row(draft: dict, access: BuilderAccess) -> ui.ActionRow:
+    slot = draft["slot"]
+    data = draft["data"]
+    room = MAX_PIECES - piece_count(data)
+    found = selected_block(draft)
+    # Adding inside an empty container fills the slot its marker held.
+    into_empty = (
+        found is not None and found[0].get("type") == "container" and not found[0].get("blocks")
+    )
+    no_room = room < 1 and not into_empty
+    row = ui.ActionRow()
+    row.add_item(_button("btext", slot, "Add text", style=discord.ButtonStyle.primary,
+                         disabled=no_room))
+    if access.has("component_dividers"):
+        row.add_item(_button("bdiv", slot, "Add divider", disabled=no_room))
+    if access.has("component_containers"):
+        row.add_item(_button("bbox", slot, "Add container", disabled=room < 2))
+    row.add_item(_button("bpost", slot, "Save changes" if is_edit(draft) else "Post",
+                         style=discord.ButtonStyle.success))
+    row.add_item(_button("bclose", slot, "Discard", style=discord.ButtonStyle.danger))
+    return row
+
+
+def _picked_row(draft: dict, access: BuilderAccess) -> ui.ActionRow:
+    slot = draft["slot"]
+    found = selected_block(draft)
+    row = ui.ActionRow()
+    if found is None:
+        row.add_item(_button("breset", slot, "Start over"))
+        return row
+    block, siblings, index, _container = found
+    kind = block.get("type")
+    if kind == "text":
+        row.add_item(_button("bedit", slot, "Edit text", style=discord.ButtonStyle.primary))
+    elif kind == "divider":
+        row.add_item(_button("bline", slot, "Line: On" if block.get("line", True) else "Line: Off"))
+        row.add_item(_button("bspace", slot, "Space: Large" if block.get("large") else "Space: Small"))
+    elif access.can_color:
+        row.add_item(_button("bcolor", slot, "Color", style=discord.ButtonStyle.primary))
+    row.add_item(_button("bup", slot, "Move up", disabled=index == 0))
+    row.add_item(_button("bdown", slot, "Move down", disabled=index >= len(siblings) - 1))
+    row.add_item(_button("bdel", slot, "Remove", style=discord.ButtonStyle.danger))
+    return row
+
+
+def selected_color_set(draft: dict, access: BuilderAccess) -> Optional[int]:
+    index = (draft.get("ui") or {}).get("cset")
+    sets = access.color_sets[:MAX_SELECT_OPTIONS]
+    if isinstance(index, int) and 0 <= index < len(sets):
+        return index
+    return None
+
+
+def _color_rows(draft: dict, access: BuilderAccess, block: dict) -> list[ui.ActionRow]:
+    slot = draft["slot"]
+    rows: list[ui.ActionRow] = []
+    sets = access.color_sets[:MAX_SELECT_OPTIONS]
+    chosen = selected_color_set(draft, access)
+    current = block.get("color")
+    if sets:
+        rows.append(ui.ActionRow(ui.Select(
+            custom_id=custom_id("bcs", slot), placeholder="Choose a color set",
+            min_values=1, max_values=1,
+            options=[
+                discord.SelectOption(
+                    label=(cs.get("name") or "Unnamed set")[:100], value=str(i),
+                    description=f"{len(cs.get('colors', []))} colors"[:100],
+                    default=(i == chosen),
+                )
+                for i, cs in enumerate(sets)
+            ],
+        )))
+        if chosen is not None:
+            colors = [c for c in sets[chosen].get("colors", []) if c.get("name")]
+            if colors:
+                rows.append(ui.ActionRow(ui.Select(
+                    custom_id=custom_id("bcp", slot),
+                    placeholder=f"Choose a color from {sets[chosen].get('name', 'this set')}"[:150],
+                    min_values=1, max_values=1,
+                    options=[
+                        discord.SelectOption(
+                            label=str(c["name"])[:100], value=str(c["value"]),
+                            description=f"#{int(c['value']):06X}",
+                            default=(int(c["value"]) == current),
+                        )
+                        for c in colors[:MAX_SELECT_OPTIONS]
+                    ],
+                )))
+    buttons = ui.ActionRow()
+    if access.free_colors:
+        buttons.add_item(_button("bch", slot, "Type a color", style=discord.ButtonStyle.primary))
+    buttons.add_item(_button("bcd", slot, "No color", disabled=current is None))
+    buttons.add_item(_button("bcx", slot, "Done", style=discord.ButtonStyle.success))
+    rows.append(buttons)
+    return rows
+
+
+def header_text(draft: dict, shown: dict, access: BuilderAccess, *,
+                held_back: list[str], notice: Optional[str]) -> str:
+    edit = is_edit(draft)
+    lines = [
+        "**Editing your message**" if edit else "**Message builder**",
+        "Your message is between the two lines below. Add pieces with the buttons, pick one "
+        "in the menu to change it, then press "
+        + ("**Save changes**." if edit else "**Post** to send it to this channel."),
+        f"-# Lost this? Run `/embed {'edit' if edit else 'create'}` again and it reopens. "
+        f"Text {text_total(shown)} of {text_limit(access)} characters, "
+        f"{piece_count(shown)} of {MAX_PIECES} pieces.",
+    ]
+    if not shown.get("blocks"):
+        lines.append("Nothing here yet. Start with **Add text**.")
+    if held_back:
+        lines.append(
+            "Your roles do not include: " + ", ".join(held_back) + ". Those are left out."
+        )
+    text = "\n".join(lines)
+    if notice:
+        text += "\n\n" + (notice if len(notice) <= NOTICE_LIMIT else notice[: NOTICE_LIMIT - 3] + "...")
+    return text
+
+
+def render_components(draft: dict, access: BuilderAccess, *,
+                      notice: Optional[str] = None) -> dict:
+    """The builder message for a Components draft: ``{"view": LayoutView}``."""
+    shown, held_back = effective_components(draft["data"], draft.get("base") or {}, access)
+    view = ui.LayoutView(timeout=600)
+    # The header takes what the member's text leaves of Discord's 4000.
+    markers = sum(
+        len(EMPTY_CONTAINER_MARK) for b in shown.get("blocks") or []
+        if b.get("type") == "container" and not b.get("blocks")
+    )
+    room = max(1, MAX_MESSAGE_TEXT - text_total(shown) - markers)
+    header = header_text(draft, shown, access, held_back=held_back, notice=notice)
+    view.add_item(ui.TextDisplay(header if len(header) <= room else header[: max(1, room - 3)] + "..."))
+    view.add_item(ui.Separator(spacing=discord.SeparatorSpacing.large))
+    for block in shown.get("blocks") or []:
+        view.add_item(_draw_block(block, preview=True))
+    view.add_item(ui.Separator(spacing=discord.SeparatorSpacing.large))
+
+    found = selected_block(draft)
+    coloring = (
+        (draft.get("ui") or {}).get("panel") == "color"
+        and found is not None and found[0].get("type") == "container" and access.can_color
+    )
+    view.add_item(_add_row(draft, access))
+    if coloring:
+        for row in _color_rows(draft, access, found[0]):
+            view.add_item(row)
+    else:
+        menu = _piece_menu(draft)
+        if menu is not None:
+            view.add_item(menu)
+        view.add_item(_picked_row(draft, access))
+    return {"view": view}
+
+
+__all__ = [
+    "BUILDER_COMPONENTS", "COMPONENT_GATES", "KIND", "MAX_MEMBER_TEXT", "MAX_PIECES",
+    "build_posted_view", "components_problem", "data_from_components_message",
+    "effective_components", "empty_components_data", "find", "insert_block", "is_components",
+    "new_block", "piece_count", "render_components", "selected_block",
+    "selected_color_set", "text_limit", "text_total", "text_view", "walk",
+]
