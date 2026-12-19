@@ -30,6 +30,7 @@ EMBED_FEATURES = (
     "basic_embed", "title_link", "author_line", "image_field", "footer_field",
     "embed_fields", "timestamp",
     "component_message", "component_containers", "component_dividers",
+    "component_images",
 )
 
 FEATURE_LABELS = {
@@ -43,6 +44,7 @@ FEATURE_LABELS = {
     "component_message": "Build Components messages",
     "component_containers": "Containers",
     "component_dividers": "Dividers",
+    "component_images": "Images in Components messages",
 }
 
 #: Submission statuses still waiting on a moderator (wyr_submissions OPEN_STATUSES).

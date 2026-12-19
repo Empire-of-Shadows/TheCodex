@@ -642,21 +642,110 @@ class BlockTextModal(_ComponentsModal):
             max_length=limit, default=current or None,
         )
         self.add_item(self.text_input)
+        # The picture beside the text, for members whose roles include images.
+        # Without them the box is not shown and a picture already there stays.
+        self.current_thumb = (found[0].get("thumb") or "") if found else ""
+        self.thumb_input = None
+        if access.has("component_images"):
+            self.thumb_input = discord.ui.TextInput(
+                label="Small picture beside the text",
+                placeholder="Optional: image link, or pp for your profile picture",
+                required=False, max_length=2000, default=self.current_thumb or None,
+            )
+            self.add_item(self.thumb_input)
         self._landed: Optional[str] = block_id
 
     def apply(self, data, access, interaction):
         text = (self.text_input.value or "").strip("\n")
         if not text.strip():
             return "A text piece cannot be empty. Nothing was changed."
+        thumb = self.current_thumb
+        if self.thumb_input is not None:
+            thumb, problem = _resolve_image(
+                self.thumb_input.value, self.current_thumb, interaction.user)
+            if problem:
+                return problem + " Nothing was changed."
+            if thumb != self.current_thumb and len(thumb) > cb.MAX_IMAGE_LINK:
+                return _long_link_notice()
+            if thumb != self.current_thumb and not access.has("component_images"):
+                return _gate_notice("component_images") + " Nothing was changed."
         if self.block_id is None:
             block = cb.new_block(data, "text", text=text)
             cb.insert_block(data, block, (self.draft.get("ui") or {}).get("block"))
             self._landed = block["id"]
+        else:
+            found = cb.find(data, self.block_id)
+            if found is None or found[0].get("type") != "text":
+                return "That piece is no longer there. Nothing was changed."
+            block = found[0]
+            block["text"] = text
+        if thumb:
+            block["thumb"] = thumb
+        else:
+            block.pop("thumb", None)
+        return None
+
+    def next_ui(self):
+        return {**(self.draft.get("ui") or {}), "block": self._landed, "panel": None}
+
+
+def _long_link_notice() -> str:
+    return (
+        f"An image link can be {cb.MAX_IMAGE_LINK} characters at most here. "
+        "Nothing was changed."
+    )
+
+
+class GalleryModal(_ComponentsModal):
+    """Add a gallery of pictures (``block_id`` None) or change the one with that id."""
+
+    def __init__(self, draft: dict, access: BuilderAccess, block_id: Optional[str] = None):
+        super().__init__(draft, title="Add images" if block_id is None else "Edit images")
+        self.block_id = block_id
+        found = cb.find(draft["data"], block_id) if block_id is not None else None
+        self.current = list(found[0].get("images") or []) if found else []
+        self.links_input = discord.ui.TextInput(
+            label=f"Image links, one per line (up to {cb.MAX_GALLERY_IMAGES})",
+            placeholder="https://.../picture.png\npp for your profile picture",
+            style=discord.TextStyle.paragraph, required=True, max_length=4000,
+            default="\n".join(self.current) or None,
+        )
+        self.add_item(self.links_input)
+        self._landed: Optional[str] = block_id
+
+    def apply(self, data, access, interaction):
+        if not access.has("component_images"):
+            return _gate_notice("component_images") + " Nothing was changed."
+        lines = [line.strip() for line in (self.links_input.value or "").splitlines()]
+        lines = [line for line in lines if line]
+        if not lines:
+            return "A gallery needs at least one image link. Nothing was changed."
+        if len(lines) > cb.MAX_GALLERY_IMAGES:
+            return (
+                f"A gallery holds {cb.MAX_GALLERY_IMAGES} images and you entered {len(lines)}. "
+                "Nothing was changed."
+            )
+        images = []
+        for line in lines:
+            # A link the gallery already had is kept without a new check.
+            url, problem = _resolve_image(line, line if line in self.current else "",
+                                          interaction.user)
+            if problem:
+                return problem + " Nothing was changed."
+            if len(url) > cb.MAX_IMAGE_LINK:
+                return _long_link_notice()
+            if not url:
+                return f"`{line[:80]}` is not an image link. Nothing was changed."
+            images.append(url)
+        if self.block_id is None:
+            block = cb.new_block(data, "gallery", images=images)
+            cb.insert_block(data, block, (self.draft.get("ui") or {}).get("block"))
+            self._landed = block["id"]
             return None
         found = cb.find(data, self.block_id)
-        if found is None or found[0].get("type") != "text":
+        if found is None or found[0].get("type") != "gallery":
             return "That piece is no longer there. Nothing was changed."
-        found[0]["text"] = text
+        found[0]["images"] = images
         return None
 
     def next_ui(self):
@@ -1059,6 +1148,32 @@ async def _press_block_text(interaction, draft, access):
     await interaction.response.send_modal(BlockTextModal(draft, access))
 
 
+async def _press_block_images(interaction, draft, access):
+    if not access.has("component_images"):
+        await _redraw(interaction, draft, access, notice=_gate_notice("component_images"))
+        return
+    picked = cb.selected_block(draft)
+    into_empty = (
+        picked is not None and picked[0].get("type") == "container" and not picked[0].get("blocks")
+    )
+    if cb.piece_count(draft["data"]) >= cb.MAX_PIECES and not into_empty:
+        await _redraw(interaction, draft, access,
+                      notice=f"The builder holds {cb.MAX_PIECES} pieces. Remove one first.")
+        return
+    await interaction.response.send_modal(GalleryModal(draft, access))
+
+
+async def _press_block_gallery(interaction, draft, access):
+    found = cb.selected_block(draft)
+    if found is None or found[0].get("type") != "gallery":
+        await _redraw(interaction, draft, access, notice="Pick an images piece in the menu first.")
+        return
+    if not access.has("component_images"):
+        await _redraw(interaction, draft, access, notice=_gate_notice("component_images"))
+        return
+    await interaction.response.send_modal(GalleryModal(draft, access, found[0]["id"]))
+
+
 async def _press_block_edit(interaction, draft, access):
     found = cb.selected_block(draft)
     if found is None or found[0].get("type") != "text":
@@ -1341,6 +1456,8 @@ _COMPONENT_PRESSES = {
     "bsel": _press_block_select,
     "btext": _press_block_text,
     "bedit": _press_block_edit,
+    "bimg": _press_block_images,
+    "bgal": _press_block_gallery,
     "bdiv": _press_block_divider,
     "bbox": _press_block_container,
     "bline": _press_block_line,
@@ -1423,7 +1540,7 @@ async def dispatch_builder_interaction(interaction: discord.Interaction) -> None
 
 __all__ = [
     "AuthorModal", "BlockTextModal", "ColorModal", "ContainerColorModal", "FieldModal",
-    "FooterModal", "ImagesModal", "TextModal", "allowed_kinds", "chooser_view",
+    "FooterModal", "GalleryModal", "ImagesModal", "TextModal", "allowed_kinds", "chooser_view",
     "dispatch_builder_interaction", "editable_kind", "open_create", "open_edit",
     "resolve_access",
 ]

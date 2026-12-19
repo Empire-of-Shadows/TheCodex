@@ -180,6 +180,7 @@ FEATURE_DESCRIPTIONS = {
     "component_message": "Build Components messages: free text with dividers and containers",
     "component_containers": "Group text in a colored container in a Components message",
     "component_dividers": "Add divider lines and spacing to a Components message",
+    "component_images": "Add image galleries and a picture beside text in a Components message",
 }
 
 

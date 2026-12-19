@@ -21,6 +21,9 @@
 - **Components messages follow the same rules as embeds:** kept for a day while unfinished,
   editable for an hour with `/embed edit`, and handed out per tier. Components Message,
   Containers and Dividers are new entries in Feature Access.
+- **Images in Components messages.** Add a gallery of up to 10 pictures, or put a small picture
+  beside a piece of text, from image links or `pp` for your profile picture. Component Images
+  is its own entry in Feature Access. A Components message now holds up to 20 pieces.
 - **Mentions in a Components message ping.** Text you write there notifies the people and roles
   it names, like a normal message would.
 

@@ -31,4 +31,5 @@ FEATURE_OPTIONS = [
     ("component_message", "Components Message", "Build messages of text, dividers and containers"),
     ("component_containers", "Containers", "Group text in a colored container"),
     ("component_dividers", "Dividers", "Add divider lines and spacing between text"),
+    ("component_images", "Component Images", "Add image galleries and a picture beside text"),
 ]

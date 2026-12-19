@@ -6,9 +6,14 @@ same ``eb:<action>:<slot>`` custom ids as the embed builder; its ``data`` is
 
     {"kind": "components", "next": <counter>, "blocks": [<block>, ...]}
 
-    {"id", "type": "text", "text"}
+    {"id", "type": "text", "text", "thumb": url | absent}
     {"id", "type": "divider", "line": bool, "large": bool}
-    {"id", "type": "container", "color": int | None, "blocks": [text / divider]}
+    {"id", "type": "gallery", "images": [url, ...]}
+    {"id", "type": "container", "color": int | None, "blocks": [text / divider / gallery]}
+
+A text piece with a ``thumb`` is sent as a Section (the text plus a Thumbnail
+beside it), which costs three components instead of one; a gallery costs one
+however many pictures it holds.
 
 A Components v2 message cannot carry plain content or an embed, so the builder
 IS a Components v2 message: a header, the member's message as the live preview
@@ -41,10 +46,10 @@ MAX_MESSAGE_COMPONENTS = 40
 MAX_MESSAGE_TEXT = 4000
 
 #: Components the builder itself needs at its fullest: header, two dividers
-#: around the preview, the piece menu (row + menu), the add/post row (row + 5)
-#: and the row for the picked piece (row + 5). The Color panel swaps the last
-#: two groups for ones of the same size.
-BUILDER_COMPONENTS = 17
+#: around the preview, the add row (row + 4), the piece menu (row + menu), the
+#: row for the picked piece (row + 5) and the ending row (row + 3). The Color
+#: panel swaps the menu and the picked row for groups of the same size.
+BUILDER_COMPONENTS = 20
 #: Characters kept back for the header, a notice and the "empty" markers.
 BUILDER_TEXT = 800
 NOTICE_LIMIT = 300
@@ -55,11 +60,16 @@ MAX_PIECES = MAX_MESSAGE_COMPONENTS - BUILDER_COMPONENTS
 MAX_MEMBER_TEXT = MAX_MESSAGE_TEXT - BUILDER_TEXT
 
 EMPTY_CONTAINER_MARK = "*Empty container*"
+MAX_GALLERY_IMAGES = 10
+#: Longest image link a piece holds: ten of them, one per line, still fit the
+#: gallery form's box (4000), or Discord would refuse to open the form.
+MAX_IMAGE_LINK = 390
 
 #: Feature keys (Embed Settings -> Feature Access) -> what the member reads.
 COMPONENT_GATES = {
     "component_containers": "Containers",
     "component_dividers": "Dividers",
+    "component_images": "Images",
 }
 
 
@@ -90,16 +100,21 @@ def find(data: dict, block_id) -> Optional[tuple[dict, list, int, Optional[dict]
     return None
 
 
+def block_cost(block: dict) -> int:
+    """Components one piece costs. A text with a picture beside it is three
+    (section, text, thumbnail). An empty container still costs two: the preview
+    has to put a marker inside it, because Discord draws no empty one."""
+    kind = block.get("type")
+    if kind == "container":
+        return 1 + max(1, sum(block_cost(child) for child in block.get("blocks") or []))
+    if kind == "text" and block.get("thumb"):
+        return 3
+    return 1
+
+
 def piece_count(data: dict) -> int:
-    """Components this message costs. An empty container still costs two: the
-    preview has to put a marker inside it, because Discord draws no empty one."""
-    total = 0
-    for block in data.get("blocks") or []:
-        if block.get("type") == "container":
-            total += 1 + max(1, len(block.get("blocks") or []))
-        else:
-            total += 1
-    return total
+    """Components this message costs, the number ``MAX_PIECES`` limits."""
+    return sum(block_cost(block) for block in data.get("blocks") or [])
 
 
 def text_total(data: dict) -> int:
@@ -120,6 +135,8 @@ def new_block(data: dict, kind: str, **fields) -> dict:
     if kind == "container":
         block.setdefault("color", None)
         block.setdefault("blocks", [])
+    if kind == "gallery":
+        block.setdefault("images", [])
     return block
 
 
@@ -148,6 +165,10 @@ def insert_block(data: dict, block: dict, selected_id) -> None:
 # -- loading a posted message --------------------------------------------------
 
 
+def _holdable_link(url: str) -> bool:
+    return url.startswith("https://") and len(url) <= MAX_IMAGE_LINK
+
+
 def _block_from_component(component, counter: list) -> Optional[dict]:
     kind = type(component).__name__
     counter[0] += 1
@@ -160,13 +181,36 @@ def _block_from_component(component, counter: list) -> Optional[dict]:
             "line": bool(component.visible),
             "large": component.spacing == discord.SeparatorSpacing.large,
         }
+    if kind == "MediaGalleryComponent":
+        # A description or a spoiler on a picture is something the builder
+        # cannot hold, so such a gallery is not one it can rebuild.
+        images = []
+        for picture in component.items:
+            url = getattr(picture.media, "url", "") or ""
+            if picture.spoiler or picture.description or not _holdable_link(url):
+                return None
+            images.append(url)
+        if not 1 <= len(images) <= MAX_GALLERY_IMAGES:
+            return None
+        return {"id": block_id, "type": "gallery", "images": images}
+    if kind == "SectionComponent":
+        accessory = component.accessory
+        children = list(component.children)
+        if type(accessory).__name__ != "ThumbnailComponent" or len(children) != 1 \
+                or type(children[0]).__name__ != "TextDisplay":
+            return None
+        url = getattr(accessory.media, "url", "") or ""
+        if accessory.spoiler or accessory.description or not _holdable_link(url):
+            return None
+        return {"id": block_id, "type": "text", "text": children[0].content or "", "thumb": url}
     return None
 
 
 def data_from_components_message(message: discord.Message) -> Optional[dict]:
     """The stored shape of a posted Components message, or None when it holds
-    anything the builder cannot rebuild (buttons, sections, pictures, a spoiler
-    container): saving such a message from here would silently drop that part.
+    anything the builder cannot rebuild (buttons, files, a spoiler, a picture
+    with a description): saving such a message from here would silently drop
+    that part.
     """
     counter = [0]
     blocks = []
@@ -205,8 +249,9 @@ def effective_components(data: dict, base: dict, access: BuilderAccess) -> tuple
 
     The same promise as the embed builder's ``effective_data``: the preview and
     Post both use this, so the tiers hold even when a role is taken away while
-    a builder is open. A divider the member's roles do not include is left
-    out; a container is opened up and its text kept. Pieces the message already
+    a builder is open. A divider or a gallery the member's roles do not include
+    is left out, a picture beside a text is taken off, and a container is
+    opened up with its pieces kept. Pieces the message already
     had when the builder opened (same id in ``base``) stay as they are. A
     container color has to be one of the member's, or the one it already had.
     """
@@ -223,16 +268,40 @@ def effective_components(data: dict, base: dict, access: BuilderAccess) -> tuple
         note(COMPONENT_GATES["component_dividers"])
         return False
 
+    def keep_leaf(block: dict) -> bool:
+        """Whether a piece stays; a picture the roles do not include is put
+        back to what the posted message had (none for a new piece)."""
+        kind = block.get("type")
+        if kind == "divider":
+            return keep_divider(block)
+        if access.has("component_images"):
+            return True
+        was = base_blocks.get(block.get("id")) or {}
+        if kind == "gallery":
+            if was.get("type") == "gallery":
+                if block.get("images") != was.get("images"):
+                    block["images"] = list(was.get("images") or [])
+                    note(COMPONENT_GATES["component_images"])
+                return True
+            note(COMPONENT_GATES["component_images"])
+            return False
+        if kind == "text" and (block.get("thumb") or None) != (was.get("thumb") or None):
+            if was.get("thumb"):
+                block["thumb"] = was["thumb"]
+            else:
+                block.pop("thumb", None)
+            note(COMPONENT_GATES["component_images"])
+        return True
+
     result = copy.deepcopy(data)
     top: list = []
     for block in result.get("blocks") or []:
         kind = block.get("type")
-        if kind == "divider":
-            if keep_divider(block):
+        if kind != "container":
+            if keep_leaf(block):
                 top.append(block)
-        elif kind == "container":
-            children = [c for c in block.get("blocks") or []
-                        if c.get("type") != "divider" or keep_divider(c)]
+        else:
+            children = [c for c in block.get("blocks") or [] if keep_leaf(c)]
             if not access.has("component_containers") and block.get("id") not in base_blocks:
                 note(COMPONENT_GATES["component_containers"])
                 top.extend(children)
@@ -245,8 +314,6 @@ def effective_components(data: dict, base: dict, access: BuilderAccess) -> tuple
                     block["color"] = was
                     note("Color")
             top.append(block)
-        else:
-            top.append(block)
     result["blocks"] = top
     return result, held_back
 
@@ -254,11 +321,15 @@ def effective_components(data: dict, base: dict, access: BuilderAccess) -> tuple
 def components_problem(data: dict, base: dict, access: BuilderAccess) -> Optional[str]:
     """Why this message cannot be sent, in the member's words, or None."""
     blocks = data.get("blocks") or []
-    if not any(b.get("type") == "text" and (b.get("text") or "").strip() for b, *_ in walk(data)):
-        return "There is nothing to post yet. Add some text first."
+    if not any(
+        (b.get("type") == "text" and (b.get("text") or "").strip())
+        or (b.get("type") == "gallery" and b.get("images"))
+        for b, *_ in walk(data)
+    ):
+        return "There is nothing to post yet. Add some text or images first."
     for block in blocks:
         if block.get("type") == "container" and not block.get("blocks"):
-            return "One of your containers is empty. Add text inside it or remove it."
+            return "One of your containers is empty. Add something inside it or remove it."
     pieces = piece_count(data)
     if pieces > MAX_PIECES:
         return f"This message has {pieces} pieces and the builder holds {MAX_PIECES}. Remove some."
@@ -288,7 +359,15 @@ def _texts(data: dict) -> list:
 def _draw_block(block: dict, *, preview: bool):
     kind = block.get("type")
     if kind == "text":
-        return ui.TextDisplay(block.get("text") or "-")
+        text = ui.TextDisplay(block.get("text") or "-")
+        if block.get("thumb"):
+            return ui.Section(text, accessory=ui.Thumbnail(block["thumb"]))
+        return text
+    if kind == "gallery":
+        return ui.MediaGallery(*(
+            discord.MediaGalleryItem(url)
+            for url in (block.get("images") or [])[:MAX_GALLERY_IMAGES]
+        ))
     if kind == "divider":
         return ui.Separator(
             visible=bool(block.get("line", True)),
@@ -335,7 +414,11 @@ def selected_block(draft: dict) -> Optional[tuple[dict, list, int, Optional[dict
 def _option_label(number: str, block: dict) -> str:
     kind = block.get("type")
     if kind == "text":
-        return _clip(f"{number} Text: {block.get('text') or ''}", 100)
+        label = "Text with picture" if block.get("thumb") else "Text"
+        return _clip(f"{number} {label}: {block.get('text') or ''}", 100)
+    if kind == "gallery":
+        count = len(block.get("images") or [])
+        return f"{number} Images ({count})"
     if kind == "divider":
         return f"{number} Divider" + ("" if block.get("line", True) else " (space only)")
     return f"{number} Container ({len(block.get('blocks') or [])} inside)"
@@ -378,27 +461,38 @@ def _add_row(draft: dict, access: BuilderAccess) -> ui.ActionRow:
     row = ui.ActionRow()
     row.add_item(_button("btext", slot, "Add text", style=discord.ButtonStyle.primary,
                          disabled=no_room))
+    if access.has("component_images"):
+        row.add_item(_button("bimg", slot, "Add images", disabled=no_room))
     if access.has("component_dividers"):
         row.add_item(_button("bdiv", slot, "Add divider", disabled=no_room))
     if access.has("component_containers"):
         row.add_item(_button("bbox", slot, "Add container", disabled=room < 2))
-    row.add_item(_button("bpost", slot, "Save changes" if is_edit(draft) else "Post",
-                         style=discord.ButtonStyle.success))
-    row.add_item(_button("bclose", slot, "Discard", style=discord.ButtonStyle.danger))
     return row
 
 
-def _picked_row(draft: dict, access: BuilderAccess) -> ui.ActionRow:
+def _end_row(draft: dict) -> ui.ActionRow:
+    slot = draft["slot"]
+    return ui.ActionRow(
+        _button("bpost", slot, "Save changes" if is_edit(draft) else "Post",
+                style=discord.ButtonStyle.success),
+        _button("breset", slot, "Start over"),
+        _button("bclose", slot, "Discard", style=discord.ButtonStyle.danger),
+    )
+
+
+def _picked_row(draft: dict, access: BuilderAccess) -> Optional[ui.ActionRow]:
+    """The buttons for the piece picked in the menu; None when none is."""
     slot = draft["slot"]
     found = selected_block(draft)
-    row = ui.ActionRow()
     if found is None:
-        row.add_item(_button("breset", slot, "Start over"))
-        return row
+        return None
     block, siblings, index, _container = found
     kind = block.get("type")
+    row = ui.ActionRow()
     if kind == "text":
         row.add_item(_button("bedit", slot, "Edit text", style=discord.ButtonStyle.primary))
+    elif kind == "gallery":
+        row.add_item(_button("bgal", slot, "Edit images", style=discord.ButtonStyle.primary))
     elif kind == "divider":
         row.add_item(_button("bline", slot, "Line: On" if block.get("line", True) else "Line: Off"))
         row.add_item(_button("bspace", slot, "Space: Large" if block.get("large") else "Space: Small"))
@@ -476,6 +570,8 @@ def header_text(draft: dict, shown: dict, access: BuilderAccess, *,
     ]
     if not shown.get("blocks"):
         lines.append("Nothing here yet. Start with **Add text**.")
+    elif any(b.get("thumb") for b, *_ in walk(shown)):
+        lines.append("-# A picture beside a text counts as 3 pieces.")
     if held_back:
         lines.append(
             "Your roles do not include: " + ", ".join(held_back) + ". Those are left out."
@@ -517,13 +613,16 @@ def render_components(draft: dict, access: BuilderAccess, *,
         menu = _piece_menu(draft)
         if menu is not None:
             view.add_item(menu)
-        view.add_item(_picked_row(draft, access))
+        picked = _picked_row(draft, access)
+        if picked is not None:
+            view.add_item(picked)
+    view.add_item(_end_row(draft))
     return {"view": view}
 
 
 __all__ = [
-    "BUILDER_COMPONENTS", "COMPONENT_GATES", "KIND", "MAX_MEMBER_TEXT", "MAX_PIECES",
-    "build_posted_view", "components_problem", "data_from_components_message",
+    "BUILDER_COMPONENTS", "COMPONENT_GATES", "KIND", "MAX_GALLERY_IMAGES", "MAX_IMAGE_LINK", "MAX_MEMBER_TEXT",
+    "MAX_PIECES", "block_cost", "build_posted_view", "components_problem", "data_from_components_message",
     "effective_components", "empty_components_data", "find", "insert_block", "is_components",
     "new_block", "piece_count", "render_components", "selected_block",
     "selected_color_set", "text_limit", "text_total", "text_view", "walk",

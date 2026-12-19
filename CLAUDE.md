@@ -340,7 +340,8 @@ model and layout (no Discord calls), `helpers/embed_builder_flow.py` the presses
   open set is stored by position, so never iterate a `set` there.
 
 **The Components message builder** (2026-12-18, `helpers/components_builder.py`) is the second
-kind `/embed create` builds: text, dividers and containers (one level; no buttons or pictures).
+kind `/embed create` builds: text, dividers, containers (one level) and pictures (a gallery of
+up to 10 links, or a `thumb` link on a text piece, sent as a Section with a Thumbnail); no buttons.
 It shares the draft store, the listener and the rules above. What differs:
 
 - **Which kind:** `KIND_FEATURES` in the flow (`basic_embed`, `component_message`). Work under
@@ -358,16 +359,18 @@ It shares the draft store, the listener and the rules above. What differs:
   4000 characters and the preview shares both with the controls: `MAX_PIECES` and
   `MAX_MEMBER_TEXT` are what is left. A new control row or longer header text has to come out
   of `BUILDER_COMPONENTS` / `BUILDER_TEXT`. The member's tier limit (`max_length`) caps the
-  text of the whole message.
+  text of the whole message. A piece costs what Discord counts (`block_cost`): a text with a
+  picture beside it is 3, a gallery is 1 whatever it holds.
 - **Gating on output** is `effective_components`: a divider outside the member's roles is left
   out, a container is opened up and its text kept, pieces the posted message already had stay.
-  Gated keys: `component_containers`, `component_dividers` (`COMPONENT_GATES`).
+  Gated keys: `component_containers`, `component_dividers`, `component_images`
+  (`COMPONENT_GATES`). Image links go through the same check as embed images (`_resolve_image`).
 - **Mentions ping, on purpose** (owner ruling 2026-12-18): Post sends with
   `AllowedMentions.all()`, lifting the bot's quiet default for this one send. Admins manage
   who may build these through Feature Access. Do not "fix" it without the owner.
 - `/embed edit` takes a posted Components message only when `data_from_components_message`
-  can rebuild all of it; one with buttons, sections, pictures or a spoiler container is
-  refused, because a Save would drop those parts.
+  can rebuild all of it; one with buttons, files, a spoiler, a described picture, or more
+  than the builder holds is refused, because a Save would drop those parts.
 
 ### In-bot artwork
 
