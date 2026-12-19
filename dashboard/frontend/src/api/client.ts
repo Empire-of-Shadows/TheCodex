@@ -159,7 +159,7 @@ export const api = {
   settings: (guildId: string) =>
     apiFetch<SettingsResponse>(`/api/guilds/${guildId}/settings`),
   saveSettings: (guildId: string, patch: SettingsPatch) =>
-    apiFetch<{ config: GuildSettings }>(`/api/guilds/${guildId}/settings`, {
+    apiFetch<{ config: GuildSettings; warnings?: string[] }>(`/api/guilds/${guildId}/settings`, {
       method: "PUT",
       body: JSON.stringify(patch),
     }),

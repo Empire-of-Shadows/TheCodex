@@ -25,7 +25,7 @@ def format_announcement_status(overview: Dict[str, Any], guild: discord.Guild) -
     thread_name_format = overview.get("thread_name_format", "")
     archive_duration = overview.get("thread_auto_archive_duration", 1440)
     welcome_message = overview.get("thread_welcome_message", "")
-    auto_delete = overview.get("auto_delete_threads", True)
+    auto_delete = overview.get("auto_delete_threads", False)
 
     archive_label = _ARCHIVE_LABELS.get(archive_duration, f"{archive_duration} min")
 

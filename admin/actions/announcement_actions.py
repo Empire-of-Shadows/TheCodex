@@ -101,7 +101,7 @@ class AnnouncementActions:
     @staticmethod
     async def get_auto_delete_threads_as_list(guild_id: int) -> list:
         config = await get_config(guild_id)
-        return ["true" if config.announcement.get("auto_delete_threads", True) else "false"]
+        return ["true" if config.announcement.get("auto_delete_threads", False) else "false"]
 
     @staticmethod
     async def set_auto_delete_threads_from_list(guild_id: int, vals: list) -> bool:
@@ -126,5 +126,5 @@ class AnnouncementActions:
                 "thread_welcome_message",
                 "💬 **Discussion Thread**\n\nDiscuss this announcement here!",
             ),
-            "auto_delete_threads": ann.get("auto_delete_threads", True),
+            "auto_delete_threads": ann.get("auto_delete_threads", False),
         }

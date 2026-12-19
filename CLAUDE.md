@@ -108,6 +108,13 @@ TheHost's; unset means every house press reads as unavailable.
   these in `SWITCH_NEEDS` (`dashboard/routers/settings.py`), the one exception to its
   "changed values only" rule; `test_dashboard_enable_permissions.py` pins that table to
   the panel, so a switch added on one side fails until the other has it.
+- **The invite asks for Manage Roles and nothing else elevated** (owner, 2026-12-19, for the
+  top.gg listing). Manage Threads (Auto-Delete Threads, off by default), Kick Members
+  (Auto-Kick) and Manage Channels (the Create Channel buttons) are granted by the admin who
+  wants them, so a new feature must not assume any of them, and Mention Everyone is never
+  asked for. That last one is why a saved WYR ping role that is not mentionable gets a
+  warning, not a refusal: `wyr_ping_role_warning` (the node's `post_save_hook`) in the panel,
+  `_wyr_ping_warning` and the save's `warnings` list in the dashboard.
 - **Render bespoke flows through `cog._rebind_session_view(ctx.session, layout)`.** A freshly
   built `LayoutView` otherwise loses the panel's author lock and runs on its own 300s timeout
   instead of the session's shared idle timer. (The vendored `info_action` does not do this -

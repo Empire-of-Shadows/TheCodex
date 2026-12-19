@@ -292,7 +292,7 @@ export default function AdminSettingsPage() {
   const [query, setQuery] = useState("");
   const [pendingSlug, setPendingSlug] = useState<Slug | null>(null);
   const [message, setMessage] = useState<
-    { kind: "success" | "danger"; text: string } | null
+    { kind: "success" | "warning" | "danger"; text: string } | null
   >(null);
 
   const slug = parseSlug(searchParams.get("s"));
@@ -438,7 +438,15 @@ export default function AdminSettingsPage() {
       setDraft((prev) =>
         prev ? { ...prev, [section]: result.config[section] } : result.config,
       );
-      setMessage({ kind: "success", text: `Saved ${section.replace("_", " ")}.` });
+      const saved = `Saved ${section.replace("_", " ")}.`;
+      // A save can go through and still have something to say (a ping role
+      // Discord will not ping yet): shown with the confirmation, never instead of it.
+      const warnings = result.warnings ?? [];
+      setMessage(
+        warnings.length
+          ? { kind: "warning", text: `${saved} ${warnings.join(" ")}` }
+          : { kind: "success", text: saved },
+      );
     } catch (e) {
       setMessage({ kind: "danger", text: formatError(e, "Save failed.") });
     } finally {

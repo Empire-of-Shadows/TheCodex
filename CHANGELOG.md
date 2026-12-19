@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased] - 2026-12-19 (Fewer permissions)
+
+### Changed
+- **The bot asks for less when you add it.** The invite no longer asks for Manage Threads or
+  Kick Members. Each is only needed for one optional setting, and the bot tells you when a
+  setting you switch on needs a permission it does not have.
+- **Auto-Delete Threads is off until you turn it on.** It removes an announcement's thread when
+  the announcement is deleted, and is the only setting that needs Manage Threads. A server that
+  already has the setting saved keeps it as it is.
+
+### Added
+- **A heads-up when the daily question's ping role will not be pinged.** Discord only lets a
+  bot ping a role that anyone may mention. If you pick a role that is not set up that way, the
+  admin panel and the dashboard now save it and tell you what to switch on, instead of the
+  ping quietly never arriving.
+
 ## [Unreleased] - 2026-12-18 (Embed builder)
 
 ### Added

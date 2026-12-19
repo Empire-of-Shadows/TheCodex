@@ -130,7 +130,7 @@ There is no `/guide` command: mention the bot instead.
 
 > [!IMPORTANT]
 > If you turn on auto-kick, whitelist any new account you want to let in first. With auto-kick
-> off, the bot never removes anyone, and you can decline the Kick Members permission.
+> off, the bot never removes anyone and does not need the Kick Members permission.
 
 ## Dashboard
 
@@ -157,16 +157,27 @@ login as every Empire of Shadows site.
 |---|---|
 | View Channel, Send Messages, Embed Links | Guides, boards, questions, suggestions. |
 | Read Message History | Finding and updating its own boards, questions and embeds. |
-| Create Public Threads, Send Messages in Threads, Manage Threads | Suggestion, question and announcement threads, and cleaning them up. |
+| Create Public Threads, Send Messages in Threads | Suggestion, question and announcement threads. |
 | Attach Files | Optional. Puts the crest pictures on `/help`, the Would You Rather posts and replies, suggestion posts (a crest for each status), the guide's "How to Use" screen and search results, the Free Gaming Drops list, the "Server Boosted" post and the `/privacy` panel. Without it every one of those is still sent, just without the picture. |
 | Manage Roles | Self-roles from boards, the whitelist role, the server tag role, the question ping role. The bot's role must sit above them. |
-| Kick Members | Only used if you turn on auto-kick. |
+
+The invite link asks for the permissions above. Three more are optional and not part of the
+invite. Grant one to the bot's role only if you want what it is for; the bot tells you when a
+setting needs one it does not have.
+
+| Optional permission | Only needed for |
+|---|---|
+| Manage Threads | Auto-Delete Threads: removing an announcement's thread when the announcement is deleted. Off unless you turn it on. |
+| Kick Members | Auto-kick of accounts under your age limit. Off unless you turn it on. |
+| Manage Channels | The Create Channel buttons in the admin panel and the dashboard. |
 
 The invite link takes its permission set from the bot's Discord Developer Portal settings.
 
 **Intents:** Guilds, Server Members, Guild Messages and Message Content. Server Members is needed
-for screening joins and the tag role; Message Content for guide mentions. The bot cannot ping
-@everyone, and the only role it pings is the daily question's ping role, when you set one.
+for screening joins and the tag role; Message Content for naming announcement threads and
+counting drops posts. The bot does not ask for the Mention Everyone permission. It pings the
+daily question's ping role when you set one, and a message a member builds with `/embed create`
+can mention people and roles; who may build those is set under Feature Access.
 
 ## Development
 

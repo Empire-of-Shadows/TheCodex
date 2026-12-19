@@ -160,10 +160,11 @@ async def bot_invite_url():
 
     # Bare install link: scopes and the permission set come from the app's Default
     # Install Settings in the Discord Developer Portal, so the portal is the one place
-    # they are set and nothing here can drift from it. Portal set (verified 2026-09-26):
-    # 326686067714 - View Channel, Send Messages, Send Messages in Threads, Embed Links,
-    # Attach Files, Read Message History, Create Public Threads, Manage Threads,
-    # Manage Roles, Kick Members.
+    # they are set and nothing here can drift from it. Portal set (changed by the owner
+    # 2026-12-19): 309506198528 - View Channel, Send Messages, Send Messages in Threads,
+    # Embed Links, Attach Files, Read Message History, Create Public Threads, Manage
+    # Roles. Manage Threads (Auto-Delete Threads), Kick Members (Auto-Kick) and Manage
+    # Channels (the Create Channel buttons) are granted by the admin who wants them.
     url = f"https://discord.com/oauth2/authorize?client_id={bot_id}"
     return {"url": url}
 

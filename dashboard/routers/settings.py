@@ -298,6 +298,36 @@ async def _role_problem(gid: str, role_id: Any, label: str) -> str | None:
     return None
 
 
+async def _wyr_ping_warning(gid: str, value: dict, existing: dict) -> str | None:
+    """The warning for a newly picked WYR ping role the daily post would not ping.
+
+    Never a refusal: the role is saved and members can still get it. Discord only
+    pings a role for the bot when the role is mentionable by everyone or the bot
+    holds Mention Everyone where it posts, and the invite does not ask for that
+    permission (2026-12-19). Same rule as the panel's ``wyr_ping_role_warning``.
+    Anything unreadable gives no warning."""
+    if "ping_role_id" not in value or not _id_changed(value["ping_role_id"], existing.get("ping_role_id")):
+        return None
+    roles = await discord_cache.guild_roles_raw(gid)
+    role = next((r for r in roles if str(r["id"]) == str(value["ping_role_id"])), None)
+    if role is None or role.get("mentionable"):
+        return None
+    channel_id = value["channel_id"] if "channel_id" in value else existing.get("channel_id")
+    if _blank(channel_id):
+        perms = await discord_cache.bot_guild_permissions(gid)
+    else:
+        perms = await discord_cache.bot_channel_permissions(gid, str(channel_id))
+    if perms is None or perms & PERMISSION_BITS["mention_everyone"]:
+        return None
+    return (
+        f"The daily question will not ping @{role['name']} yet. Either allow anyone to "
+        f"mention the role (Server Settings > Roles, switch on \"Allow anyone to "
+        f"@mention this role\"), or allow TheCodex to mention all roles (give it "
+        f"\"Mention @everyone, @here, and All Roles\" in the question channel). "
+        f"Members can still get the role either way."
+    )
+
+
 def _changed_channel_ids(section: str, value: dict, existing: dict) -> list[str]:
     """Every channel id this save sets to something new, across all channel fields."""
     out: list[str] = []
@@ -680,6 +710,8 @@ async def update_settings(
 
     update_set: dict[str, Any] = {}
     audit_entries: list[dict] = []
+    # Things the admin should know about a save that went through (never refusals).
+    warnings: list[str] = []
 
     for section, value in payload.items():
         if section not in _MUTABLE_SECTIONS:
@@ -751,6 +783,11 @@ async def update_settings(
         if problems:
             raise HTTPException(status_code=400, detail=" ".join(problems))
 
+        if section == "wyr":
+            ping_warning = await _wyr_ping_warning(gid, value, existing)
+            if ping_warning:
+                warnings.append(ping_warning)
+
         # Surgical dotted $set of only the leaf keys that actually change, so a
         # concurrent edit to a different key in the same section isn't clobbered
         # by a whole-section overwrite.
@@ -804,4 +841,4 @@ async def update_settings(
             logger.warning("Audit log write failed for guild %s", gid, exc_info=True)
 
     new_doc = await db.guild_config().find_one({"guild_id": gid})
-    return {"config": _serialize_config(new_doc)}
+    return {"config": _serialize_config(new_doc), "warnings": warnings}

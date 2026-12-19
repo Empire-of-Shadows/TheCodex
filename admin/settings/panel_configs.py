@@ -824,6 +824,63 @@ WYR_CHANNEL_CONFIG = PanelNode(
 # ``add_roles`` / :301 ``remove_roles``). The engine check wants Manage Roles
 # and the role below the bot's own top role - exactly the condition this
 # description used to ask the admin to remember by hand.
+#
+# The role is saved either way; what can fail silently is the PING. Discord only
+# pings a role for the bot when the role is mentionable by everyone, or when the
+# bot holds Mention Everyone where it posts, and the invite does not ask for that
+# permission (2026-12-19). The daily post goes out on a schedule with nobody
+# watching, so the save is the one moment an admin can be told. The dashboard
+# says the same on its save (``_wyr_ping_warning`` in dashboard/routers/settings.py).
+def wyr_ping_role_warning(guild: discord.Guild, role_id, channel_id) -> str | None:
+    """The warning for a WYR ping role the daily post would not ping, or None.
+
+    Inputs:
+        guild:      Guild the role belongs to.
+        role_id:    The picked role.
+        channel_id: The stored WYR channel, or None when none is set yet (the
+                    bot's server-wide permissions are read instead).
+    """
+    try:
+        role = guild.get_role(int(role_id))
+    except (TypeError, ValueError):
+        return None
+    if role is None or role.mentionable:
+        return None
+    channel = None
+    if channel_id:
+        try:
+            channel = guild.get_channel(int(channel_id))
+        except (TypeError, ValueError):
+            channel = None
+    perms = channel.permissions_for(guild.me) if channel else guild.me.guild_permissions
+    if getattr(perms, "mention_everyone", False):
+        return None
+    name = discord.utils.escape_markdown(role.name)
+    return (
+        # A list takes a single newline before and after it (Discord adds the gap).
+        f"**@{name}** was saved, but the daily question will not ping it yet. "
+        f"Do one of these:\n"
+        f"- Allow anyone to mention the role: Server Settings > Roles > {name}, and "
+        f"switch on **Allow anyone to @mention this role**.\n"
+        f"- Allow the bot to mention all roles: give it **Mention @everyone, @here, "
+        f"and All Roles** in the question channel.\n"
+        f"Members can still get the role either way."
+    )
+
+
+async def _warn_unpingable_wyr_role(interaction, guild_id: int, selected_values: list) -> None:
+    """WYR Ping Role post-save hook: say so when the saved role will not be pinged."""
+    guild = interaction.guild
+    if guild is None or not selected_values:
+        return
+    channel_ids = await WYRConfigActions._get_channel_list(guild_id)
+    warning = wyr_ping_role_warning(
+        guild, selected_values[0], channel_ids[0] if channel_ids else None,
+    )
+    if warning:
+        await interaction.followup.send(warning, ephemeral=True)
+
+
 WYR_PING_ROLE_CONFIG = PanelNode(
     key="wyr_ping_role",
     label="WYR Ping Role",
@@ -832,6 +889,7 @@ WYR_PING_ROLE_CONFIG = PanelNode(
     get_values=WYRConfigActions.get_ping_role,
     set_values=WYRConfigActions.set_ping_role,
     clear_values=WYRConfigActions.clear_ping_role,
+    post_save_hook=_warn_unpingable_wyr_role,
     min_values=1,
     max_values=1,
     requires_role_manage=True,
@@ -1265,10 +1323,11 @@ _ANN_CHANNEL_PERMS = [
     "embed_links",
 ]
 
-# Auto-Delete Threads is the one path that needs Manage Threads, and it is on by
-# default. It stays off the channel's own list above (that would demand it even
-# with the setting off), and is asked for only while the setting is on: when the
-# channel is picked, and when the setting is switched on (2026-12-17).
+# Auto-Delete Threads is the one path that needs Manage Threads, and it is off by
+# default (owner ruling 2026-12-19: the invite does not ask for Manage Threads).
+# It stays off the channel's own list above (that would demand it even with the
+# setting off), and is asked for only while the setting is on: when the channel
+# is picked, and when the setting is switched on (2026-12-17).
 _ANN_DELETE_PERMS = ["manage_threads"]
 _ANN_DELETE_REQUIREMENT = requirement(
     "ann_thread_delete", channel_perms=_ANN_DELETE_PERMS,
@@ -1395,7 +1454,7 @@ ANN_SETTINGS_CONFIG = PanelNode(
             options=_ANN_TOGGLE_OPTIONS,
             get_values=AnnouncementActions.get_auto_delete_threads_as_list,
             set_values=AnnouncementActions.set_auto_delete_threads_from_list,
-            is_customized=_value_diverges(AnnouncementActions.get_auto_delete_threads_as_list, "true"),
+            is_customized=_value_diverges(AnnouncementActions.get_auto_delete_threads_as_list, "false"),
             value_validator=switch_on_validator(
                 AnnouncementActions.get_auto_delete_threads_as_list, _ANN_DELETE_REQUIREMENT,
             ),

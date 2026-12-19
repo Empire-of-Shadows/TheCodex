@@ -179,7 +179,9 @@ def _default_announcement() -> Dict[str, Any]:
         "thread_name_format": "💬 {message_content}",
         "thread_auto_archive_duration": 1440,
         "thread_welcome_message": "💬 **Discussion Thread**\n\nDiscuss this announcement here!",
-        "auto_delete_threads": True,
+        # Off unless an admin turns it on (owner ruling 2026-12-19): it is the one
+        # setting that needs Manage Threads, which the invite does not ask for.
+        "auto_delete_threads": False,
     }
 
 
@@ -454,7 +456,7 @@ class GuildConfig:
             "thread_name_format": stored.get("thread_name_format", "💬 {message_content}"),
             "thread_auto_archive_duration": stored.get("thread_auto_archive_duration", 1440),
             "thread_welcome_message": stored.get("thread_welcome_message", "💬 **Discussion Thread**\n\nDiscuss this announcement here!"),
-            "auto_delete_threads": stored.get("auto_delete_threads", True),
+            "auto_delete_threads": stored.get("auto_delete_threads", False),
         }
         ann = _merge_unknown_keys(ann, stored)
 
