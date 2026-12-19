@@ -60,6 +60,9 @@ MAX_PIECES = MAX_MESSAGE_COMPONENTS - BUILDER_COMPONENTS
 MAX_MEMBER_TEXT = MAX_MESSAGE_TEXT - BUILDER_TEXT
 
 EMPTY_CONTAINER_MARK = "*Empty container*"
+#: The piece menu's first entry: nothing picked, so a new piece goes to the
+#: end of the message, outside every container.
+END_VALUE = "_end"
 MAX_GALLERY_IMAGES = 10
 #: Longest image link a piece holds: ten of them, one per line, still fit the
 #: gallery form's box (4000), or Discord would refuse to open the form.
@@ -160,6 +163,46 @@ def insert_block(data: dict, block: dict, selected_id) -> None:
         picked["blocks"].append(block)
     else:
         siblings.insert(index + 1, block)
+
+
+def move_block(data: dict, block_id, step: int) -> bool:
+    """Move a piece one place up (``step`` -1) or down (+1) in reading order.
+
+    Inside a container a piece swaps with its neighbour, and at the
+    container's edge it steps OUT, to just before or after the container. At
+    the top level a text, divider or gallery steps INTO a container it meets
+    (at the near end) instead of jumping over it, so every piece can reach
+    every place. A container itself swaps with its top-level neighbour.
+    False when the piece is already first or last, or is not there.
+    """
+    found = find(data, block_id)
+    if found is None:
+        return False
+    block, siblings, index, container = found
+    target = index + step
+    if container is not None:
+        if 0 <= target < len(siblings):
+            siblings[index], siblings[target] = siblings[target], siblings[index]
+            return True
+        top = data["blocks"]
+        del siblings[index]
+        top.insert(top.index(container) + (1 if step > 0 else 0), block)
+        return True
+    if not 0 <= target < len(siblings):
+        return False
+    neighbour = siblings[target]
+    if block.get("type") != "container" and neighbour.get("type") == "container":
+        del siblings[index]
+        inside = neighbour.setdefault("blocks", [])
+        inside.insert(0 if step > 0 else len(inside), block)
+        return True
+    siblings[index], siblings[target] = siblings[target], siblings[index]
+    return True
+
+
+def can_move(data: dict, block_id, step: int) -> bool:
+    """Whether ``move_block`` would move the piece (it changes nothing here)."""
+    return move_block(copy.deepcopy(data), block_id, step)
 
 
 # -- loading a posted message --------------------------------------------------
@@ -441,6 +484,12 @@ def _piece_menu(draft: dict) -> Optional[ui.ActionRow]:
         ))
     if not options:
         return None
+    # Picking this lets go of the picked piece: the way out of a container.
+    options.insert(0, discord.SelectOption(
+        label="End of message", value=END_VALUE,
+        description="Nothing picked: new pieces go to the end, outside any container",
+        default=selected_block(draft) is None,
+    ))
     return ui.ActionRow(ui.Select(
         custom_id=custom_id("bsel", draft["slot"]),
         placeholder="Pick a piece to change, move or remove",
@@ -498,8 +547,11 @@ def _picked_row(draft: dict, access: BuilderAccess) -> Optional[ui.ActionRow]:
         row.add_item(_button("bspace", slot, "Space: Large" if block.get("large") else "Space: Small"))
     elif access.can_color:
         row.add_item(_button("bcolor", slot, "Color", style=discord.ButtonStyle.primary))
-    row.add_item(_button("bup", slot, "Move up", disabled=index == 0))
-    row.add_item(_button("bdown", slot, "Move down", disabled=index >= len(siblings) - 1))
+    data = draft["data"]
+    row.add_item(_button("bup", slot, "Move up",
+                         disabled=not can_move(data, block.get("id"), -1)))
+    row.add_item(_button("bdown", slot, "Move down",
+                         disabled=not can_move(data, block.get("id"), 1)))
     row.add_item(_button("bdel", slot, "Remove", style=discord.ButtonStyle.danger))
     return row
 
@@ -562,7 +614,8 @@ def header_text(draft: dict, shown: dict, access: BuilderAccess, *,
     lines = [
         "**Editing your message**" if edit else "**Message builder**",
         "Your message is between the two lines below. Add pieces with the buttons, pick one "
-        "in the menu to change it, then press "
+        "in the menu to change it. A new piece lands beside the picked one (inside it, for a "
+        "container); pick **End of message** to add at the end. Then press "
         + ("**Save changes**." if edit else "**Post** to send it to this channel."),
         f"-# Lost this? Run `/embed {'edit' if edit else 'create'}` again and it reopens. "
         f"Text {text_total(shown)} of {text_limit(access)} characters, "
@@ -621,8 +674,8 @@ def render_components(draft: dict, access: BuilderAccess, *,
 
 
 __all__ = [
-    "BUILDER_COMPONENTS", "COMPONENT_GATES", "KIND", "MAX_GALLERY_IMAGES", "MAX_IMAGE_LINK", "MAX_MEMBER_TEXT",
-    "MAX_PIECES", "block_cost", "build_posted_view", "components_problem", "data_from_components_message",
+    "BUILDER_COMPONENTS", "COMPONENT_GATES", "END_VALUE", "KIND", "MAX_GALLERY_IMAGES", "MAX_IMAGE_LINK", "MAX_MEMBER_TEXT",
+    "MAX_PIECES", "block_cost", "build_posted_view", "can_move", "move_block", "components_problem", "data_from_components_message",
     "effective_components", "empty_components_data", "find", "insert_block", "is_components",
     "new_block", "piece_count", "render_components", "selected_block",
     "selected_color_set", "text_limit", "text_total", "text_view", "walk",

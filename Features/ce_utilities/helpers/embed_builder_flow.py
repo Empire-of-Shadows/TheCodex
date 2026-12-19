@@ -1125,8 +1125,10 @@ def _gate_notice(feature: str) -> str:
 
 async def _press_block_select(interaction, draft, access):
     values = _values(interaction)
-    await _redraw(interaction, draft, access,
-                  ui=_with_ui(draft, block=values[0] if values else None, panel=None))
+    picked = values[0] if values else None
+    if picked == cb.END_VALUE:
+        picked = None
+    await _redraw(interaction, draft, access, ui=_with_ui(draft, block=picked, panel=None))
 
 
 async def _press_block_text(interaction, draft, access):
@@ -1240,20 +1242,34 @@ async def _press_block_space(interaction, draft, access):
                         feature="component_dividers")
 
 
+async def _move_block(interaction, draft, access, step: int) -> None:
+    """Move the picked piece one place in reading order (``cb.move_block``)."""
+    data = copy.deepcopy(draft["data"])
+    block_id = (draft.get("ui") or {}).get("block")
+    if cb.find(data, block_id) is None:
+        await _redraw(interaction, draft, access, notice=PIECE_GONE_NOTICE)
+        return
+    if not cb.move_block(data, block_id, step):
+        await _redraw(interaction, draft, access,
+                      notice="That piece is already last." if step > 0
+                      else "That piece is already first.")
+        return
+    # Stepping out of a container that then stands empty costs one more
+    # piece: the empty container still takes two.
+    if cb.piece_count(data) > cb.MAX_PIECES:
+        await _redraw(interaction, draft, access,
+                      notice=f"That would leave an empty container and pass the {cb.MAX_PIECES} "
+                             "pieces the builder holds. Remove the container or a piece first.")
+        return
+    await _redraw(interaction, draft, access, data=data)
+
+
 async def _press_block_up(interaction, draft, access):
-    def up(block, siblings, index):
-        if index == 0:
-            return "That piece is already first."
-        siblings[index - 1], siblings[index] = siblings[index], siblings[index - 1]
-    await _change_block(interaction, draft, access, up)
+    await _move_block(interaction, draft, access, -1)
 
 
 async def _press_block_down(interaction, draft, access):
-    def down(block, siblings, index):
-        if index >= len(siblings) - 1:
-            return "That piece is already last."
-        siblings[index + 1], siblings[index] = siblings[index], siblings[index + 1]
-    await _change_block(interaction, draft, access, down)
+    await _move_block(interaction, draft, access, 1)
 
 
 async def _press_block_remove(interaction, draft, access):

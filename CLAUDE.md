@@ -365,6 +365,11 @@ It shares the draft store, the listener and the rules above. What differs:
   out, a container is opened up and its text kept, pieces the posted message already had stay.
   Gated keys: `component_containers`, `component_dividers`, `component_images`
   (`COMPONENT_GATES`). Image links go through the same check as embed images (`_resolve_image`).
+- **Where a piece lands and how it moves** (2026-12-19, after the owner got stuck inside a
+  container): a new piece goes beside the picked one (`insert_block`), and the menu's first
+  entry, End of message (`END_VALUE`), lets go of the pick so it goes to the end at top level.
+  Move up / down is reading order (`move_block`): out of a container at its edge, into one it
+  meets. Keep both; without them a last container is a dead end.
 - **Mentions ping, on purpose** (owner ruling 2026-12-18): Post sends with
   `AllowedMentions.all()`, lifting the bot's quiet default for this one send. Admins manage
   who may build these through Feature Access. Do not "fix" it without the owner.

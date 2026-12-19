@@ -24,6 +24,10 @@
 - **Images in Components messages.** Add a gallery of up to 10 pictures, or put a small picture
   beside a piece of text, from image links or `pp` for your profile picture. Component Images
   is its own entry in Feature Access. A Components message now holds up to 20 pieces.
+- **Getting in and out of a container.** The piece menu has an "End of message" entry: pick it
+  and the next piece you add goes to the end, outside any container. Move up and Move down now
+  carry a piece out of a container at its edge and into one it meets, so anything can be
+  moved anywhere.
 - **Mentions in a Components message ping.** Text you write there notifies the people and roles
   it names, like a normal message would.
 
