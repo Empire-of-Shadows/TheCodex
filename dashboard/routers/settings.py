@@ -362,6 +362,42 @@ async def _foreign_channel_problem(gid: str, section: str, value: dict, existing
     return None
 
 
+def _changed_role_ids(section: str, value: dict, existing: dict) -> list[str]:
+    """Every role id this save newly sets, across all role fields of the section
+    (the single-role fields and the Panel Access role list)."""
+    out: list[str] = []
+    for key in _ROLE_ID_FIELDS.get(section, ()):
+        if key in value and _id_changed(value[key], existing.get(key)):
+            out.append(str(value[key]))
+    for key in _ROLE_ID_LIST_FIELDS.get(section, ()):
+        if isinstance(value.get(key), list):
+            stored = {str(r) for r in (existing.get(key) or [])}
+            out.extend(str(r) for r in value[key] if r not in (None, "") and str(r) not in stored)
+    return out
+
+
+async def _foreign_role_problem(gid: str, section: str, value: dict, existing: dict) -> str | None:
+    """Refuse a role that is not in THIS server (2026-12-19), for every role field.
+
+    Until now only the roles the bot hands out were looked up, and that lookup let
+    the save through when Discord did not answer; the question reviewer role, the
+    drops manager role and the Panel Access roles were stored as sent. A role id
+    grants something here (reviewing, managing, the admin panel itself), so it is
+    held to the same rule as a channel: fail CLOSED on an unreadable role list.
+    A role already stored is not judged again, so a save that leaves a deleted
+    role in place still goes through."""
+    changed = _changed_role_ids(section, value, existing)
+    if not changed:
+        return None
+    roles = await discord_cache.guild_roles_raw(gid)
+    if not roles:
+        return "Could not check that role against this server's role list. Try again in a moment."
+    ids = {str(r["id"]) for r in roles}
+    if any(rid not in ids for rid in changed):
+        return "That role is not in this server. Pick one of this server's roles."
+    return None
+
+
 # ── Switching a feature on (2026-12-17) ─────────────────────────────────────
 #
 # The panel refuses switching a feature ON while the bot is missing a permission
@@ -520,6 +556,9 @@ async def _discord_problems(gid: str, section: str, value: dict, existing: dict)
     foreign = await _foreign_channel_problem(gid, section, value, existing)
     if foreign:
         return [foreign]  # nothing else is worth checking for a channel elsewhere
+    foreign = await _foreign_role_problem(gid, section, value, existing)
+    if foreign:
+        return [foreign]
     problems: list[str] = []
     for (sec, key), needed in _CHANNEL_PERMS.items():
         if sec == section and key in value and _id_changed(value[key], existing.get(key)):
@@ -691,7 +730,9 @@ async def update_settings(
     patch: SettingsPatch,
     session: dict = Depends(get_current_user),
 ):
-    await require_panel_access(session, guild_id)
+    # A save asks Discord now, not the cached answer: access that was taken away
+    # is gone for the very next save (owner ruling 2026-12-19).
+    await require_panel_access(session, guild_id, fresh=True)
     # Both the config and the audit log are string-keyed (migrations m4 / m8).
     gid = str(int(guild_id))
     doc = await db.guild_config().find_one({"guild_id": gid})

@@ -16,6 +16,25 @@
   admin panel and the dashboard now save it and tell you what to switch on, instead of the
   ping quietly never arriving.
 
+### Security
+- **The admin panel checks your access on every action, not only when it opens.** If someone
+  loses Manage Server or their Panel Access role while their panel is still open, the next
+  button, menu pick or form they send is refused, nothing is saved, and their panel closes.
+  Panel Access Roles also checks for Manage Server again when you save it.
+- **The dashboard asks Discord again every time you save.** Saving settings, the guide, the
+  greeting or the board, and creating a role or channel, now checks your access at that
+  moment. Before, access that had just been taken away could still save for up to a minute.
+- **Only members of a server can manage it on the dashboard.** In a server that gives
+  everyone Manage Server or Administrator, someone who was not in the server could open its
+  dashboard settings. They are now turned away.
+- **The dashboard only saves roles that belong to your server.** The question reviewer role,
+  the drops manager role and the Panel Access roles are now checked against your server's
+  role list before they are saved, like every other role and channel.
+- **Question reviewers are checked again when they send a decline reason.** Someone whose
+  reviewer access was removed while the form was open can no longer decline a question.
+- **`/help` hides the Admin page as soon as you lose access**, instead of keeping it until you
+  run the command again.
+
 ## [Unreleased] - 2026-12-18 (Embed builder)
 
 ### Added

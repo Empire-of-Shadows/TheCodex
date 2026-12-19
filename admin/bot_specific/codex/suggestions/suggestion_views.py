@@ -20,6 +20,7 @@ from typing import Any, Callable, Awaitable, Dict, List, Optional
 
 import discord
 
+from ....auth import ensure_panel_access
 from ....views.base import SupportAwareModal, cid
 
 # Display labels for suggestion statuses
@@ -139,6 +140,10 @@ class SuggestionStatusReasonModal(SupportAwareModal):
         self.add_item(self.reason_input)
 
     async def on_submit(self, interaction: discord.Interaction):
+        # A form submit does not pass through the panel's press check: access is checked
+        # here, on the submit's own member, before the status is changed.
+        if not await ensure_panel_access(interaction, where="suggestion status form"):
+            return
         await self._callback(interaction, (self.reason_input.value or "").strip())
 
 

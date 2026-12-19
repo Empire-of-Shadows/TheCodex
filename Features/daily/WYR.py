@@ -1773,6 +1773,11 @@ class WYR(commands.Cog):
         submission_id = submission["submission_id"]
 
         async def _on_reason(modal_interaction, reason: str):
+            # The same gate the Decline press ran, again on the submit's own member:
+            # a reviewer who lost the right while the form was open declines nothing.
+            # (Not the admin panel check: reviewers reach this from the review post.)
+            if not await self._reviewer_gate(modal_interaction):
+                return
             if not await wyr_submissions.claim_for_review(
                 submission_id, modal_interaction.user.id
             ):

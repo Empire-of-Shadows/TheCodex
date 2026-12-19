@@ -115,6 +115,19 @@ TheHost's; unset means every house press reads as unavailable.
   asked for. That last one is why a saved WYR ping role that is not mentionable gets a
   warning, not a refusal: `wyr_ping_role_warning` (the node's `post_save_hook`) in the panel,
   `_wyr_ping_warning` and the save's `warnings` list in the dashboard.
+- **Panel access is checked on every press and every form submit, not only at open**
+  (2026-12-19, owner requirement). A press on a session view is checked by the session
+  (`synced_check` -> `auth.ensure_panel_access`): lost access answers privately, writes
+  nothing and closes the member's panels. A modal submit does NOT pass through that, so
+  every panel form calls `ensure_panel_access(interaction)` first in `on_submit`, on the
+  SUBMIT's own interaction (a `PanelFlow` handler calls `await self._still_admin(...)`).
+  A view sent outside the session carries the author lock and the check itself
+  (`_SkipInitialPostView`). The WYR decline reason re-runs the reviewer gate instead,
+  because reviewers who are not admins reach it. `test_panel_access_recheck.py` parses
+  the tree and fails on a new panel modal with no check and no written reason. The
+  dashboard twin: a write route depends on `require_guild_admin_for_write` (or
+  `require_panel_access(..., fresh=True)`), which asks Discord again instead of the 60 s
+  cache; read routes keep the cached gate.
 - **Render bespoke flows through `cog._rebind_session_view(ctx.session, layout)`.** A freshly
   built `LayoutView` otherwise loses the panel's author lock and runs on its own 300s timeout
   instead of the session's shared idle timer. (The vendored `info_action` does not do this -

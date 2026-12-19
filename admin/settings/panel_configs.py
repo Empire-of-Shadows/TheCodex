@@ -19,8 +19,9 @@ import os
 
 import discord
 
+from ..auth import ensure_panel_access
 from ..views.panel_engine import PanelNode
-from ..views.base import SupportAwareView
+from ..views.base import SupportAwareView, build_notice_layout
 from ..views.embed_views import TIER_NAMES, TIER_LABELS, FEATURE_OPTIONS
 from ..views.drops_views import format_drops_status
 from ..views.new_member_views import format_new_member_status
@@ -223,11 +224,28 @@ class _SkipInitialPostView(SupportAwareView):
 
     Lets the admin skip the first catch-up post that would fire immediately
     when WYR is enabled after the scheduled time has already passed today.
+
+    Sent as a message of its own, outside the panel session, so it carries the panel's
+    two checks itself: only the admin whose save sent it can press it, and only while
+    they still have panel access.
     """
 
-    def __init__(self, guild_id: int):
+    def __init__(self, guild_id: int, owner_id: int):
         super().__init__(timeout=120)
         self.guild_id = guild_id
+        self.owner_id = owner_id
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                view=build_notice_layout(
+                    "Access Denied",
+                    "Only the admin who opened this panel can interact with it.",
+                ),
+                ephemeral=True,
+            )
+            return False
+        return await ensure_panel_access(interaction, where="skip first WYR post")
 
     @discord.ui.button(label="Skip First Post", style=discord.ButtonStyle.secondary)
     async def skip_button(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -266,7 +284,7 @@ _FEATURE_AUTO_ENABLE = {
             "Use **WYR Schedule** to set the posting time and **WYR Thread Settings** to "
             "customize how discussions are created."
         ),
-        "view_factory": lambda guild_id: _SkipInitialPostView(guild_id),
+        "view_factory": lambda guild_id, owner_id: _SkipInitialPostView(guild_id, owner_id),
     },
     # New Members is deliberately NOT here: screening has its own Enable switch and auto-kick
     # defaults on, so switching it on because a greeting channel was saved would start kicking
@@ -301,7 +319,8 @@ async def _auto_enable_feature_if_ready(
     send_kwargs = {"ephemeral": True}
     view_factory = cfg.get("view_factory")
     if view_factory:
-        send_kwargs["view"] = view_factory(guild_id)
+        # The admin whose save switched the feature on is the only one who may press it.
+        send_kwargs["view"] = view_factory(guild_id, interaction.user.id)
     await interaction.followup.send(cfg["message"], **send_kwargs)
 
 

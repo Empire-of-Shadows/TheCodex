@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from dashboard import db
 from dashboard._engine import discord_objects as objects
 from dashboard._engine.rate_limit import rate_limit_dependency
-from dashboard.auth.panel_role import require_guild_admin
+from dashboard.auth.panel_role import require_guild_admin, require_guild_admin_for_write
 from dashboard.config import BOT_TOKEN
 from storage.log import get_logger
 
@@ -100,7 +100,7 @@ async def create_abilities(guild_id: str, _session: dict = Depends(require_guild
 async def create_role(
     guild_id: str,
     body: RoleCreate,
-    session: dict = Depends(require_guild_admin),
+    session: dict = Depends(require_guild_admin_for_write),
 ):
     _require_token()
     gid = _guild_id(guild_id)
@@ -119,7 +119,7 @@ async def create_role(
 async def create_channel(
     guild_id: str,
     body: ChannelCreate,
-    session: dict = Depends(require_guild_admin),
+    session: dict = Depends(require_guild_admin_for_write),
 ):
     _require_token()
     gid = _guild_id(guild_id)

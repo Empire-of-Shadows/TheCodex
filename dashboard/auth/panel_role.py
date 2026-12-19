@@ -50,15 +50,19 @@ async def _guild_admin_roles(guild_id: str) -> frozenset[str]:
 
 
 async def resolve_panel_role(
-    session: dict, guild_id: str, *, verify_manage_live: bool = True
+    session: dict, guild_id: str, *, verify_manage_live: bool = True, fresh: bool = False
 ) -> PanelRole:
     """Resolve the user's panel tier for `guild_id` - "admin" or "none".
 
     ``verify_manage_live=False`` uses the cheap session snapshot for the MANAGE_GUILD step
     (for guild-list probing); the default verifies it live via the bot token.
+
+    ``fresh=True`` asks Discord now instead of reading the engine's answer of up to a
+    minute ago. Every route that WRITES uses it (owner ruling 2026-12-19), so access
+    taken away is gone for the very next save; pages that only read keep the cache.
     """
     if verify_manage_live:
-        if await has_manage_guild(session, guild_id):
+        if await has_manage_guild(session, guild_id, fresh=fresh):
             return "admin"
     elif session_has_manage_guild(session, guild_id):
         return "admin"
@@ -71,7 +75,7 @@ async def resolve_panel_role(
     if not user_id:
         return "none"
 
-    member_roles = await member_role_ids(str(guild_id), str(user_id))
+    member_roles = await member_role_ids(str(guild_id), str(user_id), fresh=fresh)
     if not member_roles:
         return "none"
 
@@ -80,11 +84,24 @@ async def resolve_panel_role(
     return "none"
 
 
-async def require_panel_access(session: dict, guild_id: str) -> PanelRole:
-    role = await resolve_panel_role(session, guild_id)
+async def require_panel_access(session: dict, guild_id: str, *, fresh: bool = False) -> PanelRole:
+    """403 unless the user has panel access. Pass ``fresh=True`` in front of a write."""
+    role = await resolve_panel_role(session, guild_id, fresh=fresh)
     if role == "none":
         raise HTTPException(status_code=403, detail="No panel access for this guild")
     return role
+
+
+async def require_guild_admin_for_write(
+    guild_id: str,
+    session: dict = Depends(get_current_user),
+) -> dict:
+    """``require_guild_admin`` for a route that CHANGES something: the same rule, checked
+    against Discord now and not against the cached answer. Returns the session."""
+    role = await resolve_panel_role(session, guild_id, fresh=True)
+    if role != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required for this guild")
+    return session
 
 
 async def require_guild_admin(

@@ -95,6 +95,10 @@ class _AddQuestionFlow(PanelFlow):
 
     def _make_submit_handler(self, question_format: str):
         async def _handler(interaction: discord.Interaction, text, options, tags) -> None:
+            # The form is shared with member submissions, so the panel's access check
+            # is made here, on the submit's own member, not in the form.
+            if not await self._still_admin(interaction):
+                return
             if not self._allowed(interaction):
                 await self._too_fast(interaction)
                 return

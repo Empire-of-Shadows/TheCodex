@@ -152,9 +152,12 @@ class CodexHelpView(SupportAwareViewMixin, ui.LayoutView):
 
     async def _on_select(self, interaction: discord.Interaction) -> None:
         selected = (interaction.data or {}).get("values", [DEFAULT_CATEGORY])[0]
+        # Asked again on every pick, never taken from when /help opened: a member who
+        # lost panel access since then gets the pages everyone gets.
+        is_admin = await has_panel_access(interaction.user)
         refreshed = CodexHelpView(
             self.bot,
-            self.is_admin,
+            is_admin,
             current_key=selected,
             can_attach=can_attach_files(interaction),
             timeout=self.timeout or 300.0,

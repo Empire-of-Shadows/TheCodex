@@ -28,6 +28,7 @@ from typing import Awaitable, Callable, List, Optional
 
 import discord
 
+from ..auth import ensure_panel_access
 from .base import SupportAwareModal, cid
 from Features.ce_utilities.color_normalizer import color_int_to_hex
 from Features.ce_utilities.helpers.embed_builder import MAX_SELECT_OPTIONS as MEMBER_COLOR_PICKER_LIMIT
@@ -137,6 +138,10 @@ class DefaultColorModal(SupportAwareModal):
             self.color_input.default = current_hex
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        # A form submit does not pass through the panel's press check: access is
+        # checked here, on the submit's own member, before anything is saved.
+        if not await ensure_panel_access(interaction, where="default color form"):
+            return
         await self._callback(interaction, self.color_input.value.strip())
 
 
@@ -174,6 +179,9 @@ class ColorSetCreateModal(SupportAwareModal, title="Create Color Set"):
             self.colors_input.default = colors[:500]
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        # Checked on the submit's own member (see DefaultColorModal.on_submit).
+        if not await ensure_panel_access(interaction, where="create color set form"):
+            return
         await self._callback(
             interaction,
             self.name_input.value.strip(),
@@ -206,6 +214,9 @@ class ColorAddModal(SupportAwareModal, title="Add Colors"):
             self.colors_input.default = colors[:500]
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        # Checked on the submit's own member (see DefaultColorModal.on_submit).
+        if not await ensure_panel_access(interaction, where="add colors form"):
+            return
         await self._callback(interaction, self.colors_input.value.strip())
 
 

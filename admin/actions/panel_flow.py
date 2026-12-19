@@ -25,6 +25,7 @@ from __future__ import annotations
 import discord
 
 from storage.log import get_logger
+from ..auth import ensure_panel_access
 from ..views.base import AdminLayoutBuilder, build_failure_notice_layout, build_notice_layout
 from ..views.panel_engine import ActionContext, PanelNode
 
@@ -113,6 +114,17 @@ class PanelFlow:
     def _allowed(self, interaction: discord.Interaction) -> bool:
         """Whether this admin may write again yet (autosave cooldown)."""
         return self.cog._check_cooldown(interaction.user.id, self.node_key, self.guild.id)
+
+    async def _still_admin(self, interaction: discord.Interaction) -> bool:
+        """Whether the member behind ``interaction`` still has panel access.
+
+        A press on a flow screen is already checked by the panel session (every screen
+        is drawn through ``_render``). A form submit is not, so a submit handler that
+        writes calls this first: False means the member was answered and their panel
+        closed, and nothing may be written."""
+        return await ensure_panel_access(
+            interaction, session=self.ctx.session, where=f"{self.node_key} form",
+        )
 
     async def _too_fast(self, interaction: discord.Interaction) -> None:
         await self._notice(

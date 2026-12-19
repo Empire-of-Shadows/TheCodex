@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from dashboard import db
 from dashboard._engine.discord_cache import dangerous_role_permissions, discord_cache
-from dashboard.auth.panel_role import require_guild_admin
+from dashboard.auth.panel_role import require_guild_admin, require_guild_admin_for_write
 from storage.log import get_logger
 
 # Make project-root feature modules importable (Features.* lives above dashboard/).
@@ -108,7 +108,7 @@ async def get_guide(guild_id: str, _session: dict = Depends(require_guild_admin)
 async def put_guide(
     guild_id: str,
     body: GuidePutBody,
-    session: dict = Depends(require_guild_admin),
+    session: dict = Depends(require_guild_admin_for_write),
 ):
     """Validate and save guide data for a guild."""
     guide_data = normalize_pages(body.guide_data)
@@ -150,7 +150,7 @@ async def get_greeting(guild_id: str, _session: dict = Depends(require_guild_adm
 async def put_greeting(
     guild_id: str,
     body: GreetingPutBody,
-    session: dict = Depends(require_guild_admin),
+    session: dict = Depends(require_guild_admin_for_write),
 ):
     """Validate and save greeting components for a guild."""
     greeting_data = body.greeting_data
@@ -201,7 +201,7 @@ async def get_board(guild_id: str, _session: dict = Depends(require_guild_admin)
 async def put_board(
     guild_id: str,
     body: BoardPutBody,
-    session: dict = Depends(require_guild_admin),
+    session: dict = Depends(require_guild_admin_for_write),
 ):
     """Validate and save board data for a guild.
 
