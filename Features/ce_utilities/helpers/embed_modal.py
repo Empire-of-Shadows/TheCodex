@@ -99,6 +99,12 @@ def _is_valid_image_url(url: str) -> bool:
         logger.debug(f"URL validation failed: Invalid protocol or empty URL")
         return False
 
+    # Discord refuses a link with a space in it or without a real host (a name
+    # with a dot), and the whole builder edit fails with it.
+    if not re.fullmatch(r"https://[^\s/]+\.[^\s/]+/\S*", url):
+        logger.debug("URL validation failed: whitespace, or no host with a dot")
+        return False
+
     is_valid = bool(re.search(r"\.(png|jpe?g|gif|webp|bmp|svg)(?:\?.*)?$", url, flags=re.IGNORECASE))
     logger.debug(f"URL validation result: {is_valid}")
     return is_valid

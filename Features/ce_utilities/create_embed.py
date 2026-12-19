@@ -300,13 +300,14 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
         keeps the stored set close to what is actually live. Every read checks
         the expiry itself, so neither is needed for correctness.
         """
+        # A failure here must not skip the drafts below: each sweep stands alone.
         try:
             removed = await edit_rights.purge_expired()
         except Exception as e:
             logger.error(f"Could not clean up expired embed edit rights: {e}")
-            return
-        if removed:
-            logger.info(f"Cleaned up {removed} expired embed edit rights")
+        else:
+            if removed:
+                logger.info(f"Cleaned up {removed} expired embed edit rights")
         # Unfinished embeds past their day, same reasoning: TTL clears them
         # too, only later, and every read checks the expiry itself.
         try:
@@ -371,9 +372,11 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
                     )
                     return
 
-                await open_create(interaction)
-                from Features.usage_tracking import record_success
-                record_success(interaction, "embeds", "create_opened")
+                # False: the builder's storage did not answer and the member
+                # was told so; nothing was opened, so nothing is counted.
+                if await open_create(interaction):
+                    from Features.usage_tracking import record_success
+                    record_success(interaction, "embeds", "create_opened")
             except Exception as e:
                 logger.error(f"Error opening the embed builder for {interaction.user}: {e}", exc_info=True)
                 if not interaction.response.is_done():
@@ -447,7 +450,11 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
             try:
                 channel_id, parsed_message_id = _parse_message_ref(message_link_or_channel_id, message_id)
             except ValueError:
-                await interaction.response.send_message("❌ Invalid message link or ID format.", ephemeral=True)
+                await interaction.response.send_message(
+                    "❌ That is not a message link. Right-click the message, choose Copy Message "
+                    "Link, and paste it here.",
+                    ephemeral=True,
+                )
                 return
 
             if await is_admin_check(interaction):
@@ -465,14 +472,17 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
                     return
                 if data is None:
                     await interaction.response.send_message(
-                        "❌ You cannot edit this embed because the session has expired. Please recreate it using `/embed create`.",
+                        "❌ You can only edit an embed or message you posted with `/embed create` "
+                        "in the last hour. An admin can edit it for you.",
                         ephemeral=True,
                     )
                     return
 
                 if str(data.get("user_id")) != str(interaction.user.id):
-                    await interaction.response.send_message("❌ You are not authorized to edit this embed.",
-                                                            ephemeral=True)
+                    await interaction.response.send_message(
+                        "❌ Only the member who posted this, or an admin, can edit it.",
+                        ephemeral=True,
+                    )
                     return
                 expires_at = int(data.get("expires_at") or 0)
                 if expires_at <= now:
@@ -497,7 +507,10 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
                                 await edit_rights.revoke(parsed_message_id)
                             except Exception as e:
                                 logger.warning(f"Could not remove expired edit rights for embed {parsed_message_id}: {e}")
-                        await interaction.response.send_message("❌ Your authorization session has expired.", ephemeral=True)
+                        await interaction.response.send_message(
+                            "❌ Your hour to edit this is over. An admin can still edit it.",
+                            ephemeral=True,
+                        )
                         return
 
             try:
@@ -546,9 +559,11 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
             # The builder, loaded with the posted embed. It applies the same
             # gates the create flow applies, on every press.
             try:
-                await open_edit(interaction, message)
-                from Features.usage_tracking import record_success
-                record_success(interaction, "embeds", "edit_opened")
+                # False: the builder's storage did not answer and the member
+                # was told so; nothing was opened, so nothing is counted.
+                if await open_edit(interaction, message):
+                    from Features.usage_tracking import record_success
+                    record_success(interaction, "embeds", "edit_opened")
             except Exception as e:
                 logger.error(f"Failed to open the embed builder for an edit: {e}", exc_info=True)
                 if not interaction.response.is_done():

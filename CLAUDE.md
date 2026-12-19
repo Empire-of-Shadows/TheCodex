@@ -310,6 +310,26 @@ model and layout (no Discord calls), `helpers/embed_builder_flow.py` the presses
   there first, and the member is shown the draft as it stands. Post takes the draft with
   `claim` before sending, which is what makes two presses one embed; a Discord failure puts
   the draft back.
+- **Errors lose nothing** (2026-12-19, both kinds). A member's mistake is a notice (what is
+  wrong, what to do); only a bug or an outage carries the support line. `_redraw` takes a
+  stored change back when Discord refuses to draw it (HTTP 400) and names the part
+  (`_discord_said`); a second refusal raises. Post and Save go through `_take_draft`, which
+  answers the press (`defer`) BEFORE `claim`, so a failed answer leaves the draft stored; any
+  exception while sending goes to `_hand_back`, which puts the draft back (or closes the
+  builder saying the work could not be kept). A failure other than a 400 may have landed, so
+  the member is told to check the channel before pressing again. A refused form stores what
+  was typed in `ui["retry"]` and redraws the draft as STORED now; every form is sent through
+  `_send_form`, which prefills from it, and any successful submit, Start over and Discard
+  clear it. Storage that does not answer in `STORAGE_WAIT_SECONDS` is the one second private
+  message (`STORAGE_SLOW_NOTICE`); `open_create` / `open_edit` then return False and the
+  commands count nothing.
+- **Forms survive a restart.** A form's id is `ebf:<FormClass>:<slot>:<key or ->:<nonce>`
+  and each box's id is its attribute name. `_live_forms` (capped at 2000, a nonce forgotten
+  on the 15 minute timeout) holds what this process sent: the listener leaves those to the
+  form object and rebuilds any other from the stored draft (`_rebuild_form`, values fed
+  through `feed`). So a form reads its boxes ONLY through `self.typed(name)`, never `.value`,
+  and a new form class goes in `_FORMS` (and `_FORM_PIECE` when a piece id is its key).
+  Usage tracking counts no `ebf:` id (no rule names it), as it counted no form before.
 - **Tiers are enforced on what goes out, not by hiding buttons.** `effective_data(data, base,
   access)` is what the preview AND Post use: a part the member's roles do not include goes out
   as `base` has it (empty for a new embed, the posted embed's own on an edit). Access is
@@ -370,6 +390,12 @@ It shares the draft store, the listener and the rules above. What differs:
   entry, End of message (`END_VALUE`), lets go of the pick so it goes to the end at top level.
   Move up / down is reading order (`move_block`): out of a container at its edge, into one it
   meets. Keep both; without them a last container is a dead end.
+- **Remove on a container holding pieces asks twice** (owner ruling 2026-12-19). The first
+  press stores `ui["confirm"] = [block_id, <the revision after that write>]`; only a second
+  press on that same revision deletes, so any change in between asks again. An empty
+  container and every other piece go at once. With one piece of room left the header says a
+  container needs two (`CONTAINER_ROOM_HINT`), and a header cut for room keeps the notice
+  whole and cuts the help lines (`_fit_header`).
 - **Mentions ping, on purpose** (owner ruling 2026-12-18): Post sends with
   `AllowedMentions.all()`, lifting the bot's quiet default for this one send. Admins manage
   who may build these through Feature Access. Do not "fix" it without the owner.

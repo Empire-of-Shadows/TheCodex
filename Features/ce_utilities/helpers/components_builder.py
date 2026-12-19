@@ -60,6 +60,8 @@ MAX_PIECES = MAX_MESSAGE_COMPONENTS - BUILDER_COMPONENTS
 MAX_MEMBER_TEXT = MAX_MESSAGE_TEXT - BUILDER_TEXT
 
 EMPTY_CONTAINER_MARK = "*Empty container*"
+#: Why Add container is greyed out with one piece of room left.
+CONTAINER_ROOM_HINT = "-# A container takes 2 pieces, so it needs 2 free."
 #: The piece menu's first entry: nothing picked, so a new piece goes to the
 #: end of the message, outside every container.
 END_VALUE = "_end"
@@ -625,6 +627,9 @@ def header_text(draft: dict, shown: dict, access: BuilderAccess, *,
         lines.append("Nothing here yet. Start with **Add text**.")
     elif any(b.get("thumb") for b, *_ in walk(shown)):
         lines.append("-# A picture beside a text counts as 3 pieces.")
+    # Said where the Add container button is greyed out while Add text is not.
+    if MAX_PIECES - piece_count(draft["data"]) == 1 and access.has("component_containers"):
+        lines.append(CONTAINER_ROOM_HINT)
     if held_back:
         lines.append(
             "Your roles do not include: " + ", ".join(held_back) + ". Those are left out."
@@ -633,6 +638,20 @@ def header_text(draft: dict, shown: dict, access: BuilderAccess, *,
     if notice:
         text += "\n\n" + (notice if len(notice) <= NOTICE_LIMIT else notice[: NOTICE_LIMIT - 3] + "...")
     return text
+
+
+def _fit_header(draft: dict, shown: dict, access: BuilderAccess, held_back: list[str],
+                notice: Optional[str], room: int) -> str:
+    """The header cut to ``room`` characters: the help lines give way and the
+    notice (what just went wrong) stays whole. Without room even for that, the
+    whole text is cut."""
+    help_text = header_text(draft, shown, access, held_back=held_back, notice=None)
+    full = header_text(draft, shown, access, held_back=held_back, notice=notice)
+    tail = full[len(help_text):]  # "\n\n" + the notice, or nothing
+    left = room - len(tail)
+    if left >= 4:
+        return help_text[: left - 3] + "..." + tail
+    return full[: max(1, room - 3)] + "..."
 
 
 def render_components(draft: dict, access: BuilderAccess, *,
@@ -647,7 +666,9 @@ def render_components(draft: dict, access: BuilderAccess, *,
     )
     room = max(1, MAX_MESSAGE_TEXT - text_total(shown) - markers)
     header = header_text(draft, shown, access, held_back=held_back, notice=notice)
-    view.add_item(ui.TextDisplay(header if len(header) <= room else header[: max(1, room - 3)] + "..."))
+    if len(header) > room:
+        header = _fit_header(draft, shown, access, held_back, notice, room)
+    view.add_item(ui.TextDisplay(header))
     view.add_item(ui.Separator(spacing=discord.SeparatorSpacing.large))
     for block in shown.get("blocks") or []:
         view.add_item(_draw_block(block, preview=True))
@@ -674,7 +695,7 @@ def render_components(draft: dict, access: BuilderAccess, *,
 
 
 __all__ = [
-    "BUILDER_COMPONENTS", "COMPONENT_GATES", "END_VALUE", "KIND", "MAX_GALLERY_IMAGES", "MAX_IMAGE_LINK", "MAX_MEMBER_TEXT",
+    "BUILDER_COMPONENTS", "COMPONENT_GATES", "CONTAINER_ROOM_HINT", "END_VALUE", "KIND", "MAX_GALLERY_IMAGES", "MAX_IMAGE_LINK", "MAX_MEMBER_TEXT",
     "MAX_PIECES", "block_cost", "build_posted_view", "can_move", "move_block", "components_problem", "data_from_components_message",
     "effective_components", "empty_components_data", "find", "insert_block", "is_components",
     "new_block", "piece_count", "render_components", "selected_block",

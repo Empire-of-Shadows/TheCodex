@@ -30,6 +30,11 @@
   moved anywhere.
 - **Mentions in a Components message ping.** Text you write there notifies the people and roles
   it names, like a normal message would.
+- **Builder forms survive a bot restart.** If the bot restarts while you have one of the
+  builder's forms open, sending it still works and nothing you typed is lost.
+- **Removing a container that holds pieces asks first.** The builder says how many pieces are
+  inside; press Remove again to delete the container and everything in it. An empty container
+  is still removed straight away.
 
 ### Changed
 - **`/embed edit` opens the same builder** on the embed you posted, so every part can be
@@ -38,10 +43,29 @@
   is explained right above the preview, and nothing you typed elsewhere is lost.
 - **The Privacy page and Privacy Policy now list unfinished embeds**, which you can export or
   delete like the rest of your data.
+- **A refused form keeps what you typed.** Open the same form again and your text is already
+  in it, ready to fix.
+- **Clearer explanations.** `/embed edit` now says plainly why it cannot open a message (only
+  the member who posted it or an admin can edit it, and only for an hour) and how to copy a
+  message link. The builder says when a container needs two free pieces, that a picture beside
+  a text counts as three, when you have work of the other kind under way and how to switch,
+  and when the only thing left to do is press Discard.
+- **When the builder's storage is slow,** you get a short private note to try again in a
+  minute instead of an error. Your work is kept.
 
 ### Fixed
 - **`/embed edit` only works on embeds in the server you run it in.** A link to an embed in
   another server is now refused.
+- **An image link Discord will not take no longer breaks the builder.** Links with spaces or
+  without a real web address are refused before they reach Discord, and if Discord still
+  refuses a picture, the change is undone and the builder says which picture it was.
+- **Post and Save never lose your work.** If sending fails, the builder comes back with
+  everything as it was. When it cannot tell whether the message went out, it tells you to
+  check the channel before pressing again, so nothing is posted twice.
+- **If a post could not be set up for later editing,** the builder now says so and suggests
+  asking an admin, instead of promising an hour of editing that will not work.
+- **A description of only spaces counts as empty**, so an embed of nothing but spaces is no
+  longer accepted.
 
 ## [Unreleased] - 2026-12-18 (Embed Settings on one page)
 

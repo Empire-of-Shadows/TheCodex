@@ -144,15 +144,19 @@ def total_characters(data: dict) -> int:
 
 
 def has_content(data: dict) -> bool:
-    """Whether there is anything Discord would draw."""
+    """Whether there is anything Discord would draw. Text that is only spaces
+    or line breaks counts as nothing: Discord would refuse an embed of it."""
+    def written(text) -> bool:
+        return bool((text or "").strip())
+
     return bool(
-        data.get("title")
-        or data.get("description")
+        written(data.get("title"))
+        or written(data.get("description"))
         or data.get("fields")
         or data.get("image")
         or data.get("thumbnail")
-        or (data.get("author") or {}).get("name")
-        or (data.get("footer") or {}).get("text")
+        or written((data.get("author") or {}).get("name"))
+        or written((data.get("footer") or {}).get("text"))
     )
 
 
