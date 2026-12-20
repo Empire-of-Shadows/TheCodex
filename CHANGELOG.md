@@ -35,6 +35,12 @@
 - **`/help` hides the Admin page as soon as you lose access**, instead of keeping it until you
   run the command again.
 
+### Fixed
+- **The dashboard notices within seconds that you added the bot to a server.** After you
+  invite TheCodex and come back to the dashboard tab, that server switches from "not added"
+  to its settings on its own. Before, it could keep saying the bot was missing for up to five
+  minutes, or until you reloaded the page.
+
 ## [Unreleased] - 2026-12-18 (Embed builder)
 
 ### Added

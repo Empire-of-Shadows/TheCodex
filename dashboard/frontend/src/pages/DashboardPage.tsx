@@ -9,6 +9,7 @@ import { DashHero } from "../_engine/components/DashHero";
 import ServerPicker, { pickerMeta } from "../_engine/components/overview/ServerPicker";
 import SignalStrip from "../_engine/components/overview/SignalStrip";
 import { formatError } from "../_engine/api/formatError";
+import { useRefetchOnReturn } from "../hooks/useRefetchOnReturn";
 
 /**
  * The dashboard home.
@@ -63,6 +64,10 @@ export default function DashboardPage() {
       cancelled = true;
     };
   }, []);
+
+  // Back on the tab (say after inviting the bot), load the server list again so a
+  // server the bot just joined shows up without a reload. Only the list changes.
+  useRefetchOnReturn(api.guilds, setGuilds);
 
   // Loaded on its own rather than with the identity above: it covers every
   // server at once, so it does not need the server list, and losing one of the

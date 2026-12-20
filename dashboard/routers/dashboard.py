@@ -55,9 +55,16 @@ async def me(session: dict = Depends(get_current_user)):
     }
 
 
-async def _fetch_bot_guild_ids() -> set[str]:
-    """The set of guild IDs the bot is currently in (engine TTL + single-flight cache)."""
-    return await discord_cache.bot_guild_ids()
+async def _fetch_bot_guild_ids(max_age: float | None = None) -> set[str]:
+    """The set of guild IDs the bot is currently in (engine TTL + single-flight cache).
+
+    ``max_age`` asks for a list no older than that many seconds; the engine raises
+    it to its floor (15 s, counted per attempt). Omitted, the call is the engine's
+    plain 300 s cache, exactly as before.
+    """
+    if max_age is None:
+        return await discord_cache.bot_guild_ids()
+    return await discord_cache.bot_guild_ids(max_age=max_age)
 
 
 async def _guild_ids_with_config(guild_ids: list[str]) -> set[str]:
@@ -114,6 +121,17 @@ async def guilds(session: dict = Depends(get_current_user)):
         _guild_ids_with_config(all_ids),
         _guild_member_counts(all_ids),
     )
+
+    # A server the user manages but the bot is not in may be one they have just
+    # invited it to: the cached list can be up to 300 s old, so ask again, as fresh
+    # as the engine allows (max_age 0 is raised to its 15 s floor), and use that
+    # answer for the whole response.
+    if any(
+        (int(g.get("permissions", 0)) & MANAGE_GUILD_PERMISSION) == MANAGE_GUILD_PERMISSION
+        and g["id"] not in bot_guild_ids
+        for g in session_guilds
+    ):
+        bot_guild_ids = await _fetch_bot_guild_ids(max_age=0.0)
 
     # Resolve panel roles only for bot-present guilds (role config can't exist
     # otherwise), so the fan-out stays bounded.

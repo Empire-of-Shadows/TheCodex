@@ -17,6 +17,7 @@ import { adminSignals, memberSignals } from "../components/overview/signals";
 import { DashHero } from "../_engine/components/DashHero";
 import SignalStrip, { type Signal } from "../_engine/components/overview/SignalStrip";
 import { formatError } from "../_engine/api/formatError";
+import { useRefetchOnReturn } from "../hooks/useRefetchOnReturn";
 
 /**
  * One server, from where the member stands in it.
@@ -81,6 +82,10 @@ export default function OverviewPage() {
     };
   }, []);
 
+  // Back on the tab after inviting the bot, "Not added yet" gives way to this
+  // server's sections without a reload. Only the list changes.
+  useRefetchOnReturn(api.guilds, setGuilds);
+
   const guild = useMemo(
     () => guilds.find((g) => g.id === guildId) ?? null,
     [guilds, guildId],
@@ -94,6 +99,11 @@ export default function OverviewPage() {
     guild.bot_in_guild &&
     !guild.setup_required;
 
+  // What the pane below reads from the guild, as plain values: a refetched list
+  // hands over new guild objects, and the pane must reload only when one of
+  // these changes (the bot was added), never for a new member count or name.
+  const botReady = guild !== null && guild.bot_in_guild && !guild.setup_required;
+
   useEffect(() => {
     if (loading) return;
     let cancelled = false;
@@ -103,8 +113,8 @@ export default function OverviewPage() {
     // Entitlements are additive: a server the bot is not in has none, and a
     // failed fetch never takes the rest of the page down with it.
     const entitlementsRequest: Promise<UserEntitlements | null> =
-      guild && guild.bot_in_guild && !guild.setup_required
-        ? api.getUserEntitlements(guild.id).then(
+      botReady
+        ? api.getUserEntitlements(guildId).then(
             (entitlements) => entitlements,
             (e) => {
               console.error("Entitlements fetch failed", e);
@@ -159,7 +169,7 @@ export default function OverviewPage() {
     return () => {
       cancelled = true;
     };
-  }, [loading, isAdminPane, guild, guildId]);
+  }, [loading, isAdminPane, botReady, guildId]);
 
   if (loading) {
     return (

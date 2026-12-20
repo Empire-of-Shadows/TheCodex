@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useCallback } from "react";
 import {
   Routes,
   Route,
@@ -12,7 +12,8 @@ import DashboardPage from "./pages/DashboardPage";
 import PageSkeleton from "./components/PageSkeleton";
 import { PerGuild } from "./components/PerGuild";
 import { AppFooter } from "./_engine/components/AppFooter";
-import { GuildProvider } from "./_engine/components/overview/GuildContext";
+import { GuildProvider, useGuilds } from "./_engine/components/overview/GuildContext";
+import { useRefetchOnReturn } from "./hooks/useRefetchOnReturn";
 import { api } from "./api/client";
 import { WIKI_URL } from "./links";
 
@@ -28,6 +29,24 @@ const PrivacyPolicyPage = lazy(() => import("./pages/PrivacyPolicyPage"));
 
 const fetchCodexGuilds = () => api.guilds();
 
+const ignoreResult = () => {};
+
+/**
+ * Reloads the shared server list (the picker at the top of a server's pages)
+ * when the member comes back to the tab, so a server the bot was just added to
+ * stops reading "not added" there too. Same throttle as the pages' own refetch.
+ * Draws nothing; the provider keeps its last list if the reload fails.
+ */
+function RefreshGuildsOnReturn() {
+  const { refresh } = useGuilds();
+  const reload = useCallback(async () => {
+    refresh();
+    return null;
+  }, [refresh]);
+  useRefetchOnReturn<null>(reload, ignoreResult);
+  return null;
+}
+
 export default function App() {
   const { pathname } = useLocation();
   const isPublic = pathname === "/login" || pathname === "/privacy" || pathname === "/terms";
@@ -37,6 +56,7 @@ export default function App() {
       fetchGuilds={fetchCodexGuilds}
       enabled={!isPublic}
     >
+      <RefreshGuildsOnReturn />
       <Suspense fallback={<PageSkeleton />}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
