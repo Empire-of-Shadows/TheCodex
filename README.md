@@ -163,7 +163,9 @@ login as every Empire of Shadows site.
 
 The invite link asks for the permissions above. Three more are optional and not part of the
 invite. Grant one to the bot's role only if you want what it is for; the bot tells you when a
-setting needs one it does not have.
+setting needs one it does not have. In the admin panel that message also has a **Grant
+permissions** button, which opens Discord's own page for giving the bot just that permission
+(someone with Manage Server approves it).
 
 | Optional permission | Only needed for |
 |---|---|

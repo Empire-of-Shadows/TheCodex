@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased] - 2026-12-20 (Grant permissions button)
+
+### Added
+- **A Grant permissions button.** When the admin panel says the bot is missing a server
+  permission, for example Kick Members for Auto-Kick, Manage Threads for Auto-Delete Threads
+  or Manage Channels for the Create Channel buttons, it now shows a button that opens
+  Discord's own page for giving the bot just that permission, so nobody has to find the bot's
+  role in Server Settings. Someone with Manage Server approves it. If a channel's own settings
+  are what block the bot, there is no button and the message says which setting to change, as
+  before.
+
 ## [Unreleased] - 2026-12-20 (who can change panel access)
 
 ### Fixed

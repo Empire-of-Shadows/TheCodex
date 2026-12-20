@@ -40,7 +40,9 @@ from storage.settings.config_manager import get_config
 
 from Features.NewMembers.greeting_schema import validate_greeting_schema
 
-from ..permission_checks import check_channel_permissions
+from ..permission_checks import (
+    channel_missing_permissions, check_channel_permissions, with_grant_sentence,
+)
 from ..setup_notice import setup_notice_text
 from ..views.base import AdminLayoutBuilder, editable_container, readonly_container
 from ..views.panel_engine import ActionContext, PanelNode
@@ -78,6 +80,9 @@ class _GreetingTestFlow(PanelFlow):
         # are addressed to. Held as the object the interaction carried, so the
         # default "greet me" case works even on a member-cache miss.
         self._opener: Optional[discord.Member] = None
+        # The permissions the last preflight found missing in the greeting channel
+        # (empty when that was not the problem), for the "Grant permissions" link.
+        self._perm_missing: list[str] = []
 
     # -- entry point --------------------------------------------------------
 
@@ -97,6 +102,7 @@ class _GreetingTestFlow(PanelFlow):
         because an admin can sit on this screen while somebody else changes the
         greeting settings.
         """
+        self._perm_missing = []
         config = await get_config(self.guild.id)
         settings = config.new_members
         channel_id = settings.get("greeting_channel_id")
@@ -120,6 +126,7 @@ class _GreetingTestFlow(PanelFlow):
 
         allowed, error = check_channel_permissions(self.node, self.guild, channel.id)
         if not allowed:
+            self._perm_missing = channel_missing_permissions(self.node, self.guild, channel.id)
             return settings, channel, error or (
                 f"The bot cannot post in {channel.mention}."
             )
@@ -193,8 +200,11 @@ class _GreetingTestFlow(PanelFlow):
         builder.add_item(readonly_container(discord.ui.TextDisplay(where)))
 
         if problem:
+            grant_url = self._grant_url(self._missing)
+            if grant_url is not None:
+                problem = with_grant_sentence(problem)
             builder.add_item(readonly_container(discord.ui.TextDisplay(problem)))
-            builder.add_item(self._button_row())
+            builder.add_item(self._button_row(grant_url=grant_url))
             return builder.build()
 
         member = self._target_member()
@@ -225,8 +235,18 @@ class _GreetingTestFlow(PanelFlow):
         row.add_item(select)
         return row
 
-    def _button_row(self, *, with_send: bool = False) -> discord.ui.ActionRow:
+    def _missing(self) -> list[str]:
+        """The ``missing`` callable for ``_grant_url`` / ``_notice``."""
+        return self._perm_missing
+
+    def _button_row(
+        self, *, with_send: bool = False, grant_url: Optional[str] = None,
+    ) -> discord.ui.ActionRow:
         row = discord.ui.ActionRow()
+        if grant_url is not None:
+            row.add_item(discord.ui.Button(
+                label="Grant permissions", style=discord.ButtonStyle.link, url=grant_url,
+            ))
         if with_send:
             send = discord.ui.Button(
                 label="Send Test Greeting", style=discord.ButtonStyle.primary
@@ -261,6 +281,7 @@ class _GreetingTestFlow(PanelFlow):
         if problem:
             await self._refresh_then_notice(
                 interaction, "Nothing was sent", problem, await self._build_layout(),
+                missing=self._missing,
             )
             return
 
@@ -307,6 +328,7 @@ class _GreetingTestFlow(PanelFlow):
             if problem:
                 await self._refresh_then_notice(
                     interaction, "Nothing was sent", problem, await self._build_layout(),
+                    missing=self._missing,
                 )
                 return
             await self._render(interaction, await self._build_layout())

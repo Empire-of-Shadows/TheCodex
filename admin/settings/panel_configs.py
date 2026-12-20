@@ -31,7 +31,8 @@ from ..views.tracker_views import format_boosters_display, format_tracker_status
 from ..actions.structure import info_action
 from ..actions.features import panel_roles_pair
 from ..permission_checks import (
-    check_channel_permissions, feature_permission_problems, requirement, switch_on_validator,
+    channel_missing_permissions, check_channel_permissions, feature_missing_permissions,
+    feature_permission_problems, requirement, switch_on_validator,
 )
 from .panel_branding import PANEL_TITLE, PANEL_DESCRIPTION
 from storage.settings.config_manager import get_config_manager
@@ -1170,32 +1171,44 @@ def _is_on(values) -> bool:
 def _while_on(getter, *nodes):
     """The permission problems of ``nodes``, but only while the switch ``getter``
     reads is on. A node may be given as a zero-argument callable when it is
-    defined further down this module."""
+    defined further down this module.
+
+    The check names the permissions behind its problems (``missing_permissions``,
+    read by the engine for the "Grant permissions" link), from the same nodes
+    under the same switch."""
+    def _targets():
+        return [node if isinstance(node, PanelNode) else node() for node in nodes]
+
     async def _problems(guild: discord.Guild) -> list[str]:
         if not _is_on(await getter(guild.id)):
             return []
         found: list[str] = []
-        for node in nodes:
-            target = node if isinstance(node, PanelNode) else node()
+        for target in _targets():
             found.extend(await feature_permission_problems(target, guild))
         return found
+
+    async def _names(guild: discord.Guild) -> set[str]:
+        if not _is_on(await getter(guild.id)):
+            return set()
+        names: set[str] = set()
+        for target in _targets():
+            names |= await feature_missing_permissions(target, guild)
+        return names
+
+    _problems.missing_permissions = _names
     return _problems
 
 
-async def _nm_auto_kick_needs(guild: discord.Guild) -> list[str]:
-    return await _while_on(NewMemberActions.get_auto_kick_as_list, _NM_KICK_REQUIREMENT)(guild)
+_nm_auto_kick_needs = _while_on(NewMemberActions.get_auto_kick_as_list, _NM_KICK_REQUIREMENT)
 
+_nm_greeting_needs = _while_on(
+    NewMemberActions.get_greeting_enabled_as_list, NM_GREETING_CHANNEL_CONFIG,
+)
 
-async def _nm_greeting_needs(guild: discord.Guild) -> list[str]:
-    return await _while_on(
-        NewMemberActions.get_greeting_enabled_as_list, NM_GREETING_CHANNEL_CONFIG,
-    )(guild)
-
-
-async def _nm_whitelist_needs(guild: discord.Guild) -> list[str]:
-    return await _while_on(
-        NewMemberActions.get_whitelist_system_as_list, lambda: NM_WHITELIST_ROLE_CONFIG,
-    )(guild)
+# The whitelist role node is defined further down this module, so it is named lazily.
+_nm_whitelist_needs = _while_on(
+    NewMemberActions.get_whitelist_system_as_list, lambda: NM_WHITELIST_ROLE_CONFIG,
+)
 
 
 NM_SETTINGS_CONFIG = PanelNode(
@@ -1369,6 +1382,20 @@ async def _validate_ann_channel(guild: discord.Guild, values: list) -> str | Non
                 f"Auto-Delete Threads off under Thread Settings, then try again."
             )
     return None
+
+
+async def _ann_channel_missing(guild: discord.Guild, values: list) -> set[str]:
+    """The permission names behind a ``_validate_ann_channel`` refusal, for the
+    engine's "Grant permissions" link: the same check over the same channels."""
+    if not _is_on(await AnnouncementActions.get_auto_delete_threads_as_list(guild.id)):
+        return set()
+    names: set[str] = set()
+    for channel_id in values:
+        names |= set(channel_missing_permissions(_ANN_DELETE_REQUIREMENT, guild, int(channel_id)))
+    return names
+
+
+_validate_ann_channel.missing_permissions = _ann_channel_missing
 
 
 ANN_CHANNEL_CONFIG = PanelNode(

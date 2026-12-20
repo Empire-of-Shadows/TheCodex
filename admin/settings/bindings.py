@@ -56,6 +56,14 @@ ROLE_ACCESS_PATH = "Panel Access Roles"
 # modals a support-aware on_error. Expected refusals never carry it.
 SUPPORT_INVITE_URL: str = _SUPPORT_INVITE_URL
 
+# Opt-in (2026-12-20, for top.gg): Manage Threads, Kick Members and Manage Channels are
+# not in the invite, so a refusal for a permission the bot lacks server-wide offers a
+# "Grant permissions" link to Discord's authorize page for the server
+# (admin/permission_checks.grant_permissions_url). Codex's own checks name their
+# permissions for it: panel_configs (`_while_on`, `_validate_ann_channel`) and the
+# PanelFlow screens (drops, trackers, greeting test).
+PERMISSION_GRANT_LINKS: bool = True
+
 # The Codex panel is admin-only: there is no Mod tier. resolve_panel_role below
 # collapses anything that is not "admin" to "none". The engine's mod machinery
 # (`PanelNode.mod_allowed`, the `MOD_ALLOWED_CATEGORIES` fallback) was REMOVED

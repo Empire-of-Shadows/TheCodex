@@ -22,7 +22,7 @@ from __future__ import annotations
 import discord
 
 from storage.log import get_logger
-from ..permission_checks import check_channel_permissions
+from ..permission_checks import channel_missing_permissions, check_channel_permissions
 from ..views.drops_views import (
     TRACKER_CATEGORIES,
     build_drops_channel_view,
@@ -102,6 +102,7 @@ class _DropsChannelFlow(PanelFlow):
         if not ok:
             await self._notice(
                 interaction, "Cannot Use That Channel", err or "Please pick another channel.",
+                missing=lambda: channel_missing_permissions(self.node, self.guild, channel_id),
             )
             return
         if not self._allowed(interaction):
@@ -224,6 +225,7 @@ class _DropsTrackerFlow(PanelFlow):
         if not ok:
             await self._notice(
                 interaction, "Cannot Track That Channel", err or "Please pick another channel.",
+                missing=lambda: channel_missing_permissions(_TRACKER_PERM_NODE, self.guild, channel_id),
             )
             return
         if not self._allowed(interaction):

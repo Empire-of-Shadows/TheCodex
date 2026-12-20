@@ -26,6 +26,9 @@ import discord
 
 from storage.log import get_logger
 from ..auth import ensure_panel_access
+from ..permission_checks import (
+    grant_permissions_url, permission_grant_links_enabled, with_grant_sentence,
+)
 from ..views.base import AdminLayoutBuilder, build_failure_notice_layout, build_notice_layout
 from ..views.panel_engine import ActionContext, PanelNode
 
@@ -74,9 +77,38 @@ class PanelFlow:
 
     # -- responses ----------------------------------------------------------
 
-    async def _notice(self, interaction: discord.Interaction, title: str, body: str) -> None:
-        """Send an ephemeral notice, as a response or a followup as appropriate."""
-        view = build_notice_layout(title, body)
+    def _grant_url(self, missing) -> str | None:
+        """The "Grant permissions" link for a refusal, or None.
+
+        ``missing`` is a zero-argument callable returning the permission names behind
+        the refusal (``channel_missing_permissions`` / ``role_missing_permissions`` of
+        the same check). Called only when the bot opted in
+        (``PERMISSION_GRANT_LINKS``) and its application id is known; a failure to list
+        the names drops the link and never the refusal. None when nothing named is
+        missing server-wide (a channel overwrite, which the refusal text explains)."""
+        if missing is None or not permission_grant_links_enabled():
+            return None
+        client_id = getattr(getattr(self.cog, "bot", None), "application_id", None)
+        if not client_id:
+            return None
+        try:
+            return grant_permissions_url(self.guild, missing(), client_id)
+        except Exception:
+            logger.warning("Could not build a grant link for %s", self.node_key, exc_info=True)
+            return None
+
+    async def _notice(
+        self, interaction: discord.Interaction, title: str, body: str, *, missing=None,
+    ) -> None:
+        """Send an ephemeral notice, as a response or a followup as appropriate.
+
+        ``missing`` (see ``_grant_url``) adds the grant sentence and a "Grant
+        permissions" link button when the refusal is about a server-wide permission."""
+        url = self._grant_url(missing)
+        if url is None:
+            view = build_notice_layout(title, body)
+        else:
+            view = build_notice_layout(title, with_grant_sentence(body), link_url=url)
         try:
             if interaction.response.is_done():
                 await interaction.followup.send(view=view, ephemeral=True)
@@ -99,15 +131,16 @@ class PanelFlow:
 
     async def _refresh_then_notice(
         self, interaction: discord.Interaction, title: str, body: str,
-        layout: discord.ui.LayoutView,
+        layout: discord.ui.LayoutView, *, missing=None,
     ) -> None:
         """Re-render, then explain - for acting on data that has since changed.
 
         An interaction takes only one response, so the response goes to the refresh
         (which is what the admin needs to see) and the explanation follows up.
+        ``missing`` is passed to ``_notice``.
         """
         await self._render(interaction, layout)
-        await self._notice(interaction, title, body)
+        await self._notice(interaction, title, body, missing=missing)
 
     # -- write gating & bookkeeping -----------------------------------------
 

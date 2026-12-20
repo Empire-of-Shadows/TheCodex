@@ -21,7 +21,10 @@ from __future__ import annotations
 import discord
 
 from storage.log import get_logger
-from ..permission_checks import check_channel_permissions, check_role_permissions
+from ..permission_checks import (
+    channel_missing_permissions, check_channel_permissions, check_role_permissions,
+    role_missing_permissions,
+)
 from ..views.panel_engine import ActionContext, PanelNode
 from ..views.tracker_views import (
     NO_TAGS_TEXT,
@@ -136,7 +139,10 @@ class _TagTrackerFlow(PanelFlow):
     async def _select_role(self, interaction: discord.Interaction, role_id: int) -> None:
         ok, err = check_role_permissions(self.node, self.guild, role_id)
         if not ok:
-            await self._notice(interaction, "Cannot Use That Role", err or "Please pick another role.")
+            await self._notice(
+                interaction, "Cannot Use That Role", err or "Please pick another role.",
+                missing=lambda: role_missing_permissions(self.node, self.guild, role_id),
+            )
             return
         if not self._allowed(interaction):
             await self._too_fast(interaction)
@@ -270,6 +276,7 @@ class _BoostTrackerFlow(PanelFlow):
         if not ok:
             await self._notice(
                 interaction, "Cannot Use That Channel", err or "Please pick another channel.",
+                missing=lambda: channel_missing_permissions(self.node, self.guild, channel_id),
             )
             return
         if not self._allowed(interaction):

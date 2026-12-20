@@ -115,6 +115,16 @@ TheHost's; unset means every house press reads as unavailable.
   asked for. That last one is why a saved WYR ping role that is not mentionable gets a
   warning, not a refusal: `wyr_ping_role_warning` (the node's `post_save_hook`) in the panel,
   `_wyr_ping_warning` and the save's `warnings` list in the dashboard.
+  Codex opts in to the engine's grant links (2026-12-20, `PERMISSION_GRANT_LINKS = True` in
+  `admin/settings/bindings.py`): a panel refusal or "Missing permissions" note about a
+  permission the bot lacks SERVER-WIDE carries a "Grant permissions" link to Discord's
+  authorize page. The engine can only link what a check NAMES, so every bot-owned check
+  names its permissions from the same computation as its text: `_while_on` (the New Members
+  switches) and `_validate_ann_channel` carry `missing_permissions`, and the PanelFlow
+  screens pass `missing=` to `_notice` / `_refresh_then_notice` (drops channel and tracker,
+  Tag and Boost trackers, the greeting test page, which draws the link in its button row).
+  A new bot-owned permission refusal must do the same. Pinned by
+  `test_permission_grant_links_codex.py`.
 - **Panel access is checked on every press and every form submit, not only at open**
   (2026-12-19, owner requirement). A press on a session view is checked by the session
   (`synced_check` -> `auth.ensure_panel_access`): lost access answers privately, writes
