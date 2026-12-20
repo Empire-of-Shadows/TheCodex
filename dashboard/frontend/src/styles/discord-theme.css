@@ -463,6 +463,63 @@ a:focus-visible {
   font-size: 14px;
 }
 
+/* While a palette item is being dragged: the board is outlined as the target, and
+   a line shows where the item lands if released now. */
+.canvas-drop-zone--armed {
+  outline: 2px dashed rgba(124, 77, 255, 0.35);
+  outline-offset: 6px;
+  border-radius: var(--radius);
+}
+
+.canvas-drop-zone--over {
+  outline-color: var(--brand-light);
+  background: rgba(77, 14, 179, 0.06);
+}
+
+.canvas-empty--over {
+  border-color: var(--brand-light);
+  background: rgba(77, 14, 179, 0.12);
+  color: var(--text-1, #fff);
+}
+
+/* Takes no room: zero height, and the negative margin cancels the list's 2px gap,
+   so showing the line never moves the items around it (which would make the item
+   under the pointer, and so the line itself, flicker). */
+.drop-indicator {
+  position: relative;
+  height: 0;
+  margin: -1px 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.drop-indicator::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  top: -2px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--brand-light);
+  box-shadow: 0 0 8px rgba(124, 77, 255, 0.8);
+}
+
+.drop-indicator-label {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translate(-50%, -50%);
+  padding: 2px 10px;
+  border-radius: 10px;
+  background: var(--brand-light);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
 .component-wrapper {
   position: relative;
   border: 2px solid transparent;

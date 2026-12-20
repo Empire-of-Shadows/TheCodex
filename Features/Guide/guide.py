@@ -6,20 +6,19 @@ Guide content is stored as a JSON page tree in the guide_content collection.
 """
 
 import asyncio
-import re
 import weakref
 from typing import Dict, List, Optional, Tuple, Any, Union
 from datetime import datetime, timedelta, timezone
 
 import discord
 from discord.ext import commands, tasks
-from rapidfuzz import fuzz
 
 from startup.bot import bot
 from storage.log import get_logger, PerformanceLogger
 from storage.settings.collections import db_manager
 from Features.Guide.guide_store import guide_store
 from Features.Guide.guide_renderer import GuideRenderer
+from Features.Guide.guide_search import SearchEngine
 from Features.Guide.guide_sessions import (
 	guide_sessions,
 	has_interactive_items,
@@ -60,126 +59,8 @@ def _no_art() -> Dict[str, Any]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Search Engine - indexes V2 page trees
+# Search - the engine (indexing and scoring) lives in guide_search.py
 # ─────────────────────────────────────────────────────────────────────────────
-
-class SearchEngine:
-	"""Indexes guide page trees and performs fuzzy search."""
-
-	def __init__(self):
-		self.content_index: Dict[int, Dict[str, dict]] = {}  # guild_id -> {page_id: indexed_data}
-
-	def index_guide(self, guide_data: Dict[str, Any], guild_id: int):
-		"""Index all pages in a guide for searching."""
-		guild_index: Dict[str, dict] = {}
-
-		pages = guide_data.get("pages", [])
-		self._index_pages(pages, guild_index, path=[])
-
-		self.content_index[guild_id] = guild_index
-		logger.info(f"Indexed {len(guild_index)} pages for guild {guild_id}")
-
-	def _index_pages(self, pages: list, index: dict, path: list):
-		"""Recursively index pages."""
-		for page in pages:
-			if not isinstance(page, dict):
-				continue
-
-			page_id = page.get("id", "")
-			label = page.get("label", "")
-			description = page.get("description", "")
-
-			# Extract text from content components
-			content_text = ""
-			content = page.get("content")
-			if content and "components" in content:
-				content_text = self._extract_text_from_components(content["components"])
-
-			searchable = f"{label} {description} {content_text}".lower()
-			keywords = self._extract_keywords(searchable)
-
-			index[page_id] = {
-				"label": label,
-				"description": description,
-				"searchable": searchable,
-				"keywords": keywords,
-				"path": list(path),
-				"page": page,
-			}
-
-			# Index children
-			children = page.get("children", [])
-			if children:
-				self._index_pages(children, index, path + [label])
-
-	def _extract_text_from_components(self, components: list) -> str:
-		"""Walk V2 component trees and extract all text content."""
-		texts = []
-		for comp in components:
-			if not isinstance(comp, dict):
-				continue
-			comp_type = comp.get("type")
-			if comp_type == "text":
-				texts.append(comp.get("content", ""))
-			elif comp_type == "section":
-				for sub in comp.get("content", []):
-					if isinstance(sub, dict) and sub.get("type") == "text":
-						texts.append(sub.get("content", ""))
-			elif comp_type == "container":
-				texts.append(self._extract_text_from_components(comp.get("components", [])))
-		return " ".join(texts)
-
-	def _extract_keywords(self, text: str) -> set:
-		"""Extract meaningful keywords from text."""
-		words = re.findall(r'\b\w{3,}\b', text.lower())
-		stop_words = {
-			'the', 'and', 'for', 'are', 'but', 'not', 'you', 'all', 'can',
-			'how', 'has', 'had', 'with', 'this', 'that', 'will', 'from',
-			'they', 'been', 'have', 'were', 'said', 'each', 'which',
-		}
-		return {w for w in words if w not in stop_words}
-
-	def smart_search(self, query: str, guild_id: int, limit: int = 5) -> List[Tuple[str, int, str]]:
-		"""Search indexed content. Returns [(page_id, score, label), ...]."""
-		guild_index = self.content_index.get(guild_id, {})
-		if not guild_index:
-			return []
-
-		# Cap query length so a pathological input can't drive unbounded scoring.
-		query = (query or "")[:200]
-		query_lower = query.lower()
-		query_words = set(query_lower.split())
-		query_keywords = self._extract_keywords(query_lower)
-		results = []
-
-		for page_id, data in guild_index.items():
-			score = 0
-			label_lower = data["label"].lower()
-
-			# Exact label match
-			if query_lower == label_lower:
-				score += 200
-			elif query_lower in label_lower:
-				score += 150
-
-			# Word matches in label
-			label_words = set(label_lower.split())
-			exact_word_matches = len(query_words & label_words)
-			score += exact_word_matches * 40
-
-			# Keyword matches in content
-			keyword_matches = len(query_keywords & data["keywords"])
-			score += keyword_matches * 20
-
-			# Fuzzy match
-			fuzzy = fuzz.partial_ratio(query_lower, data["searchable"])
-			score += fuzzy // 3
-
-			if score > 20:
-				results.append((page_id, score, data["label"]))
-
-		results.sort(key=lambda x: x[1], reverse=True)
-		return results[:limit]
 
 
 # ─────────────────────────────────────────────────────────────────────────────

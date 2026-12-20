@@ -16,6 +16,12 @@ const ITEMS: PaletteItemDef[] = [
   { type: "media_gallery", label: "Media Gallery", icon: "🖼" },
 ];
 
+/** The name a palette item is shown under, from its drag id (`palette-<type>`). */
+export function paletteLabel(dragId: string): string {
+  const type = dragId.replace(/^palette-/, "");
+  return ITEMS.find((item) => item.type === type)?.label ?? type;
+}
+
 function DraggablePaletteItem({ item }: { item: PaletteItemDef }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `palette-${item.type}`,

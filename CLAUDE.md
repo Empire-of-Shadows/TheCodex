@@ -423,6 +423,27 @@ It shares the draft store, the listener and the rules above. What differs:
   can rebuild all of it; one with buttons, files, a spoiler, a described picture, or more
   than the builder holds is refused, because a Save would drop those parts.
 
+### Guide search
+
+Rewritten 2026-12-19 (`Features/Guide/guide_search.py`, no Discord or database in it; the
+mention listener and the Search form both use it). A page's score is the share of the question
+it answers, 0 to 99: filler dropped, endings folded, a word worth more the fewer pages use it,
+and worth more in the name than the description than the text. 150 is a question that is one
+part of a page's name, 200 the whole name. `guide_mention._CONFIDENCE_THRESHOLD` (30) is on
+that scale.
+
+- **Do not score filler or the whole sentence.** The old scorer counted any word of the
+  question found in a page name and added a fuzzy figure for the sentence against the page
+  text, so "how do i start uno" opened Start Here. Verbs (`ACTION_VERBS`) and a plain "help"
+  (`GENERIC_HELP`) count for 0.3 of a word.
+- **A word the guide never uses counts against every page.** That is what sends an off-topic
+  question to Home. Do not normalise over the matched words only.
+- **Typos are matched word to word** against the guide's own vocabulary, four letters and up.
+- A help word forces Home only when the question holds nothing else (`is_generic_help`).
+- `tests/test_guide_search.py` holds the reported questions on a frozen cut of the community
+  guide. To judge a change, run a list of real questions over
+  `TestsAndMigrations/DiscordServer/guides/*.json` before and after.
+
 ### In-bot artwork
 
 Wired 2026-12-09. `utils/assets.py` is the one home: an `ART_*` constant per picture (path

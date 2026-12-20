@@ -1,5 +1,30 @@
 # Changelog
 
+## [Unreleased] - 2026-12-19 (Guide answers)
+
+### Added
+- **The dashboard builder shows where a dragged item will land.** When you drag Text, a
+  Section or any other item from the list onto the guide, greeting or board, a highlighted
+  line with the item's name now marks the exact spot it will take, and the board is outlined
+  so you can see where to drop. Hold the item over the top half of something to put it above,
+  the bottom half to put it below. Before, an item could only be dropped above another one or
+  at the very end, with nothing showing which.
+
+### Fixed
+- **Asking the guide a question now opens the page the question is about.** Mentioning the bot
+  with "how do I start uno" or "how do I play hangman" used to open the Start Here page, and
+  "how do I start a game" opened the game rules. They now open the Games page. The guide looks
+  at what you are asking about and no longer gets pulled away by words like "how", "start" or
+  "play".
+- **A page answers to every part of its name.** A page called "Games: Uno, Hangman,
+  Tic-Tac-Toe" opens for "games", "uno", "hangman" or "tic tac toe" alike, however you
+  punctuate it, and "rank" finds the same page as "ranks".
+- **Small typos still find the page.** "hangmn" opens the page about Hangman.
+- **Asking for help with something opens that something.** "help me with counting" opens the
+  Counting page. Before, the word "help" anywhere in a message always opened the guide's home
+  page. "help" on its own still does.
+- **A question the guide does not cover opens the home page** instead of a loosely related one.
+
 ## [Unreleased] - 2026-12-19 (Fewer permissions)
 
 ### Changed

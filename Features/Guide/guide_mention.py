@@ -13,6 +13,7 @@ import time
 from discord.ext import commands
 
 from Features.Guide.guide import guide_manager, post_guide
+from Features.Guide.guide_search import query_terms, tokenize
 from storage.settings.config_manager import get_config
 from storage.log import get_logger
 from utils.assets import ART_GUIDE_HOME
@@ -46,8 +47,25 @@ HELP_WORDS = {
 	"usage", "tips", "learn", "details", "advice", "solution", "issues",
 }
 
-# Minimum search score to show a result (lower = more permissive)
-_CONFIDENCE_THRESHOLD = 40
+# The same words as the search reads them (folded, filler dropped).
+_HELP_TERMS = frozenset(term for word in HELP_WORDS for term in tokenize(word))
+
+# Minimum search score to open a page (lower = more permissive). The score is the
+# share of the question a page answers, 0 to 100 (see guide_search.py): 30 means a
+# page has to cover roughly a third of what was asked, weighted by how telling each
+# word is. Below it the guide opens on Home.
+_CONFIDENCE_THRESHOLD = 30
+
+
+def is_generic_help(clean: str) -> bool:
+	"""Whether a question asks for help in general and names nothing to look up.
+
+	"help", "how to", "i need some info" open Home. "help me start uno" names
+	something, so it is searched like any other question (and still opens Home
+	when nothing in the guide matches).
+	"""
+	terms = query_terms(clean)
+	return not terms or all(term in _HELP_TERMS for term in terms)
 
 # Other bots allowed to trigger guide help on a mentioned user's behalf.
 # Configured per-deployment via GUIDE_ALLOWED_BOT_IDS (comma-separated ids);
@@ -147,9 +165,12 @@ class HelpListener(commands.Cog):
 			await _post(layout, art=ART_GUIDE_HOME)
 			return
 
-		# Generic help words → guide Home page. Checked before search so a help
-		# word always lands on Home rather than jumping to a matching page.
-		if any(word in clean for word in HELP_WORDS):
+		# A question made only of generic help words (or of filler) → guide Home
+		# page, checked before search so "help" alone never jumps to a page. A
+		# question that also names something is searched (changed 2026-12-19: any
+		# help word anywhere used to force Home, so "how do i open a support
+		# ticket" never reached the page about tickets).
+		if is_generic_help(clean):
 			logger.info("Generic help triggered")
 			layout = await guide_manager.get_home_view(guild_id, path, guild=guild, member=member)
 			await _post(layout)

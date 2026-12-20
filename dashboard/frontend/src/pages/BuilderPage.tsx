@@ -7,6 +7,8 @@ import {
   useSensor,
   useSensors,
   type DragEndEvent,
+  type DragMoveEvent,
+  type DragOverEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { arrayMove } from "@dnd-kit/sortable";
@@ -31,7 +33,7 @@ import { validateGuideSchema } from "../validators/guideValidator";
 import { validateGreetingSchema } from "../validators/greetingValidator";
 import { validateBoardSchema } from "../validators/boardValidator";
 import { checkNoDangerousContent } from "../validators/safeContent";
-import ComponentPalette from "../components/builder/ComponentPalette";
+import ComponentPalette, { paletteLabel } from "../components/builder/ComponentPalette";
 import PageTreeEditor from "../components/builder/PageTreeEditor";
 import ResponseListEditor, { BOARD_MAIN_ID } from "../components/builder/ResponseListEditor";
 import Canvas from "../components/builder/Canvas";
@@ -87,6 +89,31 @@ function newComponent(type: ComponentType): ComponentDef {
     default:
       return { _id, type };
   }
+}
+
+/**
+ * Where a palette item lands if it is released now: the position it takes in the
+ * list, or null when it is not over the board (releasing then adds nothing).
+ *
+ * The line drawn on the board and the drop itself both read this, so the item
+ * always lands where the line was. Over the board's own background it goes to the
+ * end; over an item it goes above or below it, whichever half the dragged item's
+ * middle is in (so the last item's lower half means "after it").
+ */
+function paletteDropIndex(
+  event: DragMoveEvent | DragOverEvent | DragEndEvent,
+  components: ComponentDef[],
+): number | null {
+  const { active, over } = event;
+  if (!over || !active.data.current?.fromPalette) return null;
+  if (over.id === "canvas") return components.length;
+  const index = components.findIndex((c) => c._id === over.id);
+  if (index === -1) return components.length;
+  const dragged = active.rect.current.translated;
+  if (!dragged) return index;
+  const draggedMiddle = dragged.top + dragged.height / 2;
+  const overMiddle = over.rect.top + over.rect.height / 2;
+  return draggedMiddle > overMiddle ? index + 1 : index;
 }
 
 function addIds(components: any[]): ComponentDef[] {
@@ -464,6 +491,8 @@ export default function BuilderPage() {
   });
   const [loading, setLoading] = useState(true);
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
+  // Where the palette item being dragged lands if released now (see paletteDropIndex).
+  const [dropIndex, setDropIndex] = useState<number | null>(null);
   const [simulating, setSimulating] = useState(false);
   const [simPageId, setSimPageId] = useState<string | null>(null);
   const [simBreadcrumbs, setSimBreadcrumbs] = useState<string[]>([]);
@@ -924,8 +953,27 @@ export default function BuilderPage() {
     setActiveDragId(event.active.id as string);
   };
 
+  // Keeps the landing line on the board in step with the drag. Runs on every move,
+  // not only when the item under the pointer changes, because the line flips
+  // between above and below within one item. Setting the same number again does
+  // not redraw.
+  const onDragTrack = (event: DragMoveEvent | DragOverEvent) => {
+    // Guide mode with no page selected takes no drops, so it shows no line.
+    if (mode === "guide" && !currentPageId) {
+      setDropIndex(null);
+      return;
+    }
+    setDropIndex(paletteDropIndex(event, components));
+  };
+
+  const onDragCancel = () => {
+    setActiveDragId(null);
+    setDropIndex(null);
+  };
+
   const onDragEnd = (event: DragEndEvent) => {
     setActiveDragId(null);
+    setDropIndex(null);
     const { active, over } = event;
     if (!over) return;
 
@@ -937,19 +985,14 @@ export default function BuilderPage() {
     if (activeData?.fromPalette) {
       const type = activeData.componentType as ComponentType;
       const comp = newComponent(type);
-      const overId = over.id as string;
+      // The same position the landing line showed.
+      const landAt = paletteDropIndex(event, components) ?? components.length;
 
-      if (overId === "canvas") {
-        setComponents((prev) => [...prev, comp]);
-      } else {
-        setComponents((prev) => {
-          const idx = prev.findIndex((c) => c._id === overId);
-          if (idx === -1) return [...prev, comp];
-          const copy = [...prev];
-          copy.splice(idx, 0, comp);
-          return copy;
-        });
-      }
+      setComponents((prev) => {
+        const copy = [...prev];
+        copy.splice(Math.min(landAt, copy.length), 0, comp);
+        return copy;
+      });
       setSelectedId(comp._id);
       return;
     }
@@ -1537,7 +1580,14 @@ export default function BuilderPage() {
         </div>
       </header>
 
-      <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd}>
+      <DndContext
+        sensors={sensors}
+        onDragStart={onDragStart}
+        onDragMove={onDragTrack}
+        onDragOver={onDragTrack}
+        onDragEnd={onDragEnd}
+        onDragCancel={onDragCancel}
+      >
         <div
           className={`builder-layout${simulating ? " simulating" : ""}`}
           style={{ "--panel-width": `${panelWidth}px` } as React.CSSProperties}
@@ -1645,6 +1695,12 @@ export default function BuilderPage() {
                     onSelect={setSelectedId}
                     onDelete={deleteComponent}
                     emptyMessage={mode === "guide" && pages.length === 0 ? "Create a page first using the left sidebar" : undefined}
+                    dragLabel={
+                      activeDragId?.startsWith("palette-") && !(mode === "guide" && !currentPageId)
+                        ? paletteLabel(activeDragId)
+                        : null
+                    }
+                    dropIndex={dropIndex}
                   />
                 )}
                 </InheritedAccentContext.Provider>
@@ -1688,7 +1744,7 @@ export default function BuilderPage() {
         <DragOverlay>
           {activeDragId && activeDragId.startsWith("palette-") ? (
             <div className="palette-item" style={{ opacity: 0.8 }}>
-              {activeDragId.replace("palette-", "")}
+              {paletteLabel(activeDragId)}
             </div>
           ) : null}
         </DragOverlay>
