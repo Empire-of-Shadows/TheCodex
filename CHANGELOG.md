@@ -6,7 +6,9 @@
 - **Permission names now read the way Discord shows them.** When the admin panel says the bot
   is missing a permission, it uses the name you see in Server Settings > Roles. For example,
   Auto-Kick now asks for "Kick, Approve, and Reject Members", and "Send Messages in Threads"
-  is written as Discord writes it.
+  is written as Discord writes it. A role the bot will not hand out because it can kick
+  members is described the same way, on the admin panel and on the Board and Guide role
+  buttons. The web dashboard now uses the same names when it refuses a save.
 
 ## [Unreleased] - 2026-12-20 (Grant permissions button)
 

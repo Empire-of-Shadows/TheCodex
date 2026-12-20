@@ -248,7 +248,7 @@ async def _channel_problem(gid: str, channel_id: Any, perms_needed: list[str], l
         return None
     return (
         f"TheCodex is missing permissions in that {label}: "
-        f"{', '.join(permission_label(m) for m in missing)}. Grant them in the "
+        f"{', '.join(permission_label(m, "channel") for m in missing)}. Grant them in the "
         f"channel's settings, or pick another channel."
     )
 
@@ -546,7 +546,7 @@ async def _ann_delete_channel_problem(gid: str, value: dict, existing: dict) -> 
         return None
     return (
         f"Auto-Delete Threads is on, and TheCodex is missing "
-        f"{permission_label('manage_threads')} in that announcement channel. Grant it in "
+        f"{permission_label('manage_threads', "channel")} in that announcement channel. Grant it in "
         f"the channel's settings, or switch Auto-Delete Threads off, then save again."
     )
 
