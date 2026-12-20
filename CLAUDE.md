@@ -127,7 +127,11 @@ TheHost's; unset means every house press reads as unavailable.
   the tree and fails on a new panel modal with no check and no written reason. The
   dashboard twin: a write route depends on `require_guild_admin_for_write` (or
   `require_panel_access(..., fresh=True)`), which asks Discord again instead of the 60 s
-  cache; read routes keep the cached gate.
+  cache; read routes keep the cached gate. Changing "Roles with access"
+  (`roles.admin_role_ids`) on the dashboard also needs Manage Server, as the panel node's
+  engine `manage_guild_pre_check` does (2026-12-20): `_refuse_panel_access_change` in
+  `routers/settings.py` asks `has_manage_guild(..., fresh=True)` only when the set of ids
+  changes, and refuses 403. Pinned in `test_dashboard_access_role_cap.py`.
 - **Render bespoke flows through `cog._rebind_session_view(ctx.session, layout)`.** A freshly
   built `LayoutView` otherwise loses the panel's author lock and runs on its own 300s timeout
   instead of the session's shared idle timer. (The vendored `info_action` does not do this -

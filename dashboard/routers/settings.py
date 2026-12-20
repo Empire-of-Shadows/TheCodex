@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from dashboard import db
+from dashboard._engine.auth.panel_access import has_manage_guild
 from dashboard._engine.discord_cache import (
     PERMISSION_BITS,
     dangerous_role_permissions,
@@ -724,6 +725,27 @@ async def get_settings(guild_id: str, session: dict = Depends(get_current_user))
     }
 
 
+PANEL_ACCESS_NEEDS_MANAGE_SERVER = (
+    "Only members with the Manage Server permission can change who can manage this bot."
+)
+
+
+async def _refuse_panel_access_change(session: dict, guild_id: str, value: dict, existing) -> None:
+    """403 when this save changes the panel access roles and the member lacks Manage Server.
+
+    Compared as a set of string ids, so a re-save in another order or id type is no
+    change. Manage Server is asked of Discord now (fresh), like every other write gate."""
+    if "admin_role_ids" not in value:
+        return
+    existing = existing if isinstance(existing, dict) else {}
+    wanted = {str(r) for r in (value.get("admin_role_ids") or []) if r is not None}
+    stored = {str(r) for r in (existing.get("admin_role_ids") or []) if r is not None}
+    if wanted == stored:
+        return
+    if not await has_manage_guild(session, guild_id, fresh=True):
+        raise HTTPException(status_code=403, detail=PANEL_ACCESS_NEEDS_MANAGE_SERVER)
+
+
 @router.put("/guilds/{guild_id}/settings")
 async def update_settings(
     guild_id: str,
@@ -770,6 +792,12 @@ async def update_settings(
                 )
 
         _coerce_section_ids(section, value)
+
+        # Changing who has panel access needs Manage Server itself, as the panel's
+        # Roles with access node does (engine manage_guild_pre_check): otherwise a
+        # Panel Access Role holder could hand that access to anyone (2026-12-20).
+        if section == "roles":
+            await _refuse_panel_access_change(session, gid, value, (doc or {}).get("roles"))
 
         if section == "tag_tracker":
             # The tag text is the bot's to fill in; an echoed copy is ignored.

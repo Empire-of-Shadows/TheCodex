@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased] - 2026-12-20 (who can change panel access)
+
+### Fixed
+- **Only members with Manage Server can change who has panel access, on the dashboard too.**
+  The admin panel already refused this to members who only have a role with access, but the
+  dashboard's Settings page let them add or remove those roles. It now refuses the same way,
+  so nobody can hand admin access to others without Manage Server.
+
 ## [Unreleased] - 2026-12-19 (Guide answers)
 
 ### Added
