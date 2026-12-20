@@ -9,7 +9,7 @@ import { DashHero } from "../_engine/components/DashHero";
 import ServerPicker, { pickerMeta } from "../_engine/components/overview/ServerPicker";
 import SignalStrip from "../_engine/components/overview/SignalStrip";
 import { formatError } from "../_engine/api/formatError";
-import { useRefetchOnReturn } from "../hooks/useRefetchOnReturn";
+import { useRefetchOnReturn } from "../_engine/hooks/useRefetchOnReturn";
 
 /**
  * The dashboard home.

@@ -1,9 +1,15 @@
+/* VENDORED from dashboard_engine/ - DO NOT EDIT HERE.
+   Edit the master at EmpireSystems/dashboard_engine/ and run:
+     python EmpireSystems/tools/sync_dashboard_engine.py
+   Drift is enforced by:
+     python EmpireSystems/tools/sync_dashboard_engine.py --check */
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 
 /**
- * Shortest gap between two background refetches. The dashboard asks Discord for
- * a fresh server list at most once per 15 s too, so a quicker refetch could not
- * see anything newer.
+ * Shortest gap between two background refetches. The dashboard engine asks
+ * Discord for a fresh bot server list at most once per 15 s
+ * (`discord_cache._GUILDS_MIN_REFRESH`), so a quicker refetch could not see
+ * anything newer.
  */
 export const RETURN_REFETCH_MIN_MS = 15_000;
 
@@ -29,6 +35,9 @@ function sameJson(a: unknown, b: unknown): boolean {
  * arrives after unmount is dropped.
  *
  * Pass a stable `load` (for example `api.guilds`) and a state setter.
+ *
+ * Opt-in: a dashboard that imports nothing from here behaves exactly as before.
+ * Promoted from TheCodex's own copy (2026-12-20).
  */
 export function useRefetchOnReturn<T>(
   load: () => Promise<T>,

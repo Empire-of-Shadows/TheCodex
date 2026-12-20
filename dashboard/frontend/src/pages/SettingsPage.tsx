@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import type { Guild, User } from "../api/types";
 import AppHeader from "../components/AppHeader";
 import { GuildWebScene } from "../_engine/components/GuildWebScene";
-import { useRefetchOnReturn } from "../hooks/useRefetchOnReturn";
+import { useRefetchOnReturn } from "../_engine/hooks/useRefetchOnReturn";
 
 /** Real Discord icon for a guild, or null so the scene draws its generated orb.
  *  Typed on the two fields it reads rather than on codex's Guild, so it also

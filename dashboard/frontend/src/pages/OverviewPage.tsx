@@ -17,7 +17,7 @@ import { adminSignals, memberSignals } from "../components/overview/signals";
 import { DashHero } from "../_engine/components/DashHero";
 import SignalStrip, { type Signal } from "../_engine/components/overview/SignalStrip";
 import { formatError } from "../_engine/api/formatError";
-import { useRefetchOnReturn } from "../hooks/useRefetchOnReturn";
+import { useRefetchOnReturn } from "../_engine/hooks/useRefetchOnReturn";
 
 /**
  * One server, from where the member stands in it.
