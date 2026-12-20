@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased] - 2026-12-20 (permission names match Discord)
+
+### Changed
+- **Permission names now read the way Discord shows them.** When the admin panel says the bot
+  is missing a permission, it uses the name you see in Server Settings > Roles. For example,
+  Auto-Kick now asks for "Kick, Approve, and Reject Members", and "Send Messages in Threads"
+  is written as Discord writes it.
+
 ## [Unreleased] - 2026-12-20 (Grant permissions button)
 
 ### Added
