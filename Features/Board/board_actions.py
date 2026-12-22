@@ -37,6 +37,7 @@ from Features.interaction_errors import send_unexpected_failure
 from commands.help.help_content import SUPPORT_LINE
 from Features.role_safety import blocked_role_reason, is_blocked
 from ipc import get_client, is_engine_code
+from storage.permissions.guard import GuardRefused, guarded, note_refusal
 from utils.component_builders import strip_duplicate_suffix
 
 logger = get_logger("BoardActions")
@@ -233,24 +234,52 @@ async def _handle_role(interaction: discord.Interaction, role_id: str) -> None:
         )
         return
 
+    # Both role changes run under the permission guard (feature "board"): Manage Roles,
+    # an integration-managed role and the role's place below the bot's top role are
+    # checked from the cache first, and a skip or Discord's refusal is recorded for the
+    # admin. The member reads the same sentence either way (GuardRefused joins the
+    # Forbidden branch). A removal never clears the incident: taking a role away says
+    # nothing about whether the bot can give one. The incident writes run in the
+    # background (defer_incidents=True, 2026-12-21), so the member's answer never waits
+    # on the database; Codex.py drains them at shutdown. Each role keeps its own
+    # incident (target=role, the manifest's per_target, owner ruling 2026-12-21), so one
+    # role working never closes another role's failure.
     from Features.usage_tracking import record_success
     try:
         if role in member.roles:
-            await member.remove_roles(role, reason="Info board role toggle")
+            taken = await guarded(
+                guild, "board",
+                lambda: member.remove_roles(role, reason="Info board role toggle"),
+                role=role, role_use="remove", where="info board role button",
+                clear_on_success=False, defer_incidents=True, target=role,
+            )
+            if taken.refused:
+                raise GuardRefused(taken)
             record_success(interaction, "board", "role_removed")
             await interaction.response.send_message(
                 f"Removed **{role.name}** from you.", ephemeral=True
             )
         else:
             if is_blocked(role, where="info board"):
+                # The member keeps this sentence; the admin gets the same refusal as a
+                # permission incident (the manifest's verdict for the role, 2026-12-21).
+                await note_refusal(guild, "board", role=role, where="info board role button",
+                                   defer_incidents=True, target=role)
                 await interaction.response.send_message(blocked_role_reason(role), ephemeral=True)
                 return
-            await member.add_roles(role, reason="Info board role toggle")
+            given = await guarded(
+                guild, "board",
+                lambda: member.add_roles(role, reason="Info board role toggle"),
+                role=role, role_use="assign", where="info board role button",
+                defer_incidents=True, target=role,
+            )
+            if given.refused:
+                raise GuardRefused(given)
             record_success(interaction, "board", "role_added")
             await interaction.response.send_message(
                 f"Gave you **{role.name}**!", ephemeral=True
             )
-    except discord.Forbidden:
+    except (discord.Forbidden, GuardRefused):
         await interaction.response.send_message(
             "I don't have permission to manage that role.", ephemeral=True
         )

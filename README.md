@@ -130,7 +130,8 @@ There is no `/guide` command: mention the bot instead.
 
 > [!IMPORTANT]
 > If you turn on auto-kick, whitelist any new account you want to let in first. With auto-kick
-> off, the bot never removes anyone and does not need the Kick Members permission.
+> off, the bot never removes anyone and does not need the Kick, Approve, and Reject Members
+> permission.
 
 ## Dashboard
 
@@ -155,23 +156,28 @@ login as every Empire of Shadows site.
 
 | Permission | Why |
 |---|---|
-| View Channel, Send Messages, Embed Links | Guides, boards, questions, suggestions. |
+| View Channels, Send Messages, Embed Links | Guides, boards, questions, suggestions. |
 | Read Message History | Finding and updating its own boards, questions and embeds. |
 | Create Public Threads, Send Messages in Threads | Suggestion, question and announcement threads. |
-| Attach Files | Optional. Puts the crest pictures on `/help`, the Would You Rather posts and replies, suggestion posts (a crest for each status), the guide's "How to Use" screen and search results, the Free Gaming Drops list, the "Server Boosted" post and the `/privacy` panel. Without it every one of those is still sent, just without the picture. |
-| Manage Roles | Self-roles from boards, the whitelist role, the server tag role, the question ping role. The bot's role must sit above them. |
+| Attach Files | Optional in effect. Puts the crest pictures on `/help`, the Would You Rather posts and replies, suggestion posts (a crest for each status), the guide's "How to Use" screen and search results, the Free Gaming Drops list, the "Server Boosted" post and the `/privacy` panel. Without it every one of those is still sent, just without the picture. |
 
-The invite link asks for the permissions above. Three more are optional and not part of the
-invite. Grant one to the bot's role only if you want what it is for; the bot tells you when a
-setting needs one it does not have. In the admin panel that message also has a **Grant
-permissions** button, which opens Discord's own page for giving the bot just that permission
-(someone with Manage Server approves it).
+The invite link asks for exactly the permissions above, none of which lets the bot change your
+server. The ones below are not part of the invite. Grant one to the bot's role only if you want
+what it is for; the bot tells you when a setting needs one it does not have. In the admin panel
+and on the dashboard that message has a **Grant permissions** button, which opens Discord's own
+page for giving the bot just that permission (someone with Manage Server approves it).
 
 | Optional permission | Only needed for |
 |---|---|
+| Manage Roles | Self-role buttons on info boards and in the guide, the whitelist role, the server tag role, the daily question ping role, and the Create Role buttons in the admin panel and the dashboard. The bot's own role must sit above every role it hands out. |
+| Kick, Approve, and Reject Members | Auto-kick of accounts under your age limit. Off unless you turn it on. |
 | Manage Threads | Auto-Delete Threads: removing an announcement's thread when the announcement is deleted. Off unless you turn it on. |
-| Kick Members | Auto-kick of accounts under your age limit. Off unless you turn it on. |
 | Manage Channels | The Create Channel buttons in the admin panel and the dashboard. |
+
+If one of these is taken away later and a feature stops working because of it, the admin panel
+names that feature in its **Needs attention** line and the feature's page says what the bot
+needs. The dashboard shows the same on that feature's settings and on the server overview. Both
+carry the Grant permissions button when granting the permission would fix it.
 
 The invite link takes its permission set from the bot's Discord Developer Portal settings.
 

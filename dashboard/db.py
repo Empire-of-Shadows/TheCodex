@@ -274,6 +274,39 @@ def color_set_assignments():
     return _get_client()["Settings"]["ColorSetAssignments"]
 
 
+def permission_incidents():
+    """Settings.PermissionIncidents - the bot's open runtime permission failures, one
+    record per server and manifest feature (``guild_id`` is a STRING). Written and cleared
+    by the bot (the vendored ``storage.permissions.guard``); read here, for the overview
+    and the settings pages, by the engine's ``GET /guilds/{id}/permission-incidents``,
+    which takes this raw collection and reads it through ``find`` only, at most
+    ``INCIDENTS_READ_LIMIT`` (100) records (it never writes). The dashboard's one write is
+    ``clear_permission_incident`` below. Registry: storage/settings/collections.py
+    ``permission_incidents``."""
+    return _get_client()["Settings"]["PermissionIncidents"]
+
+
+async def clear_permission_incident(guild_id, feature: str) -> None:
+    """Delete one server's open incident for one manifest feature: ONE ``delete_one`` by
+    its ``_id`` (``"<guild_id>:<feature>"``, the engine's ``incident_id``). The dashboard's
+    only incident write (2026-12-21, as on TheHost's dashboard): a settings save that
+    changes the role an incident was about (``routers/settings.py``
+    ``_clear_changed_role_incidents``), since the role that failed is no longer
+    configured. Raises on a database error; the caller logs it and never fails the save
+    over it.
+
+    A feature that keeps one incident per role (the manifest's ``per_target``: the Info
+    Board and Guide role buttons, 2026-12-21) has a record per role, ``_id``
+    ``"<guild_id>:<feature>:<role_id>"``, so closing the feature (Guide Enabled saved
+    off) is ONE ``delete_many`` of every record of that feature in that server."""
+    from storage.settings.permissions import MANIFEST
+
+    if MANIFEST.is_per_target(feature):
+        await permission_incidents().delete_many({"guild_id": str(guild_id), "feature": feature})
+        return
+    await permission_incidents().delete_one({"_id": f"{guild_id}:{feature}"})
+
+
 def updates_monthly():
     """Updates-Drops.StatsMonthly - drop counts pre-bucketed into a compound _id."""
     return _get_client()["Updates-Drops"]["StatsMonthly"]

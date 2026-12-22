@@ -14,6 +14,7 @@ The panel is admin-only: `bindings.resolve_panel_role` never returns "mod", so
 and the engine's `mod_allowed` node flag was removed fleet-wide on 2026-08-06.
 """
 
+import dataclasses
 import json
 import os
 
@@ -30,10 +31,7 @@ from ..views.announcement_views import format_announcement_status
 from ..views.tracker_views import format_boosters_display, format_tracker_status
 from ..actions.structure import info_action
 from ..actions.features import panel_roles_pair
-from ..permission_checks import (
-    channel_missing_permissions, check_channel_permissions, feature_missing_permissions,
-    feature_permission_problems, requirement, switch_on_validator,
-)
+from ..permission_checks import feature_verdict, permission_core, verdict_notice
 from .panel_branding import PANEL_TITLE, PANEL_DESCRIPTION
 from storage.settings.config_manager import get_config_manager
 from ..actions.embed_config_actions import EmbedConfigActions
@@ -802,24 +800,12 @@ async def _wyr_toggle_guard(guild_id: int, enabled: bool) -> str | None:
     return None
 
 
-# Everything the daily WYR post actually exercises in its channel.
-# ``Features/daily/WYR.py`` sends content + embed + view (:894-899), creates a
-# public thread on that message (:917-920) and posts the starter line inside it
-# (:922). Its ``except`` (:928-930) turns a Forbidden into a log line and the
-# scheduler simply tries again the next day, forever.
-#
+# What the daily WYR post exercises in its channel is declared once, in the permission
+# manifest (storage/settings/permissions.py, feature "wyr", setting "wyr.channel_id").
 # The post is fired by a schedule, not by anyone standing in the channel, so a
 # failure there is invisible to the members and to the admin who configured it.
 # That is what makes a pre-save check worth having on this leaf: it is the only
 # moment a human is present to be told.
-_WYR_CHANNEL_PERMS = [
-    "view_channel",
-    "send_messages",
-    "embed_links",
-    "create_public_threads",
-    "send_messages_in_threads",
-]
-
 WYR_CHANNEL_CONFIG = PanelNode(
     key="wyr_channel",
     label="WYR Channel",
@@ -831,7 +817,8 @@ WYR_CHANNEL_CONFIG = PanelNode(
     post_save_hook=_wyr_channel_saved,
     min_values=1,
     max_values=1,
-    required_channel_perms=_WYR_CHANNEL_PERMS,
+    permission_feature="wyr",
+    permission_setting="wyr.channel_id",
     # The picker used to offer forums, voice, stages and categories, none of
     # which this send path can post an embed and a thread into. Only the bot
     # posts here (members answer in the thread), so an announcement channel
@@ -839,52 +826,42 @@ WYR_CHANNEL_CONFIG = PanelNode(
     channel_types=[discord.ChannelType.text, discord.ChannelType.news],
 )
 
-# ``requires_role_manage=True`` is right here because the bot genuinely hands
-# this role out and takes it back (``Features/daily/wyr_notify.py`` :295
-# ``add_roles`` / :301 ``remove_roles``). The engine check wants Manage Roles
-# and the role below the bot's own top role - exactly the condition this
-# description used to ask the admin to remember by hand.
+# The bot genuinely hands this role out and takes it back
+# (``Features/daily/wyr_notify.py`` :303 ``add_roles`` / :310 ``remove_roles``), so the
+# manifest declares it as an ``assign`` role of feature "wyr": a save needs Manage Roles
+# and the role below the bot's own top role.
 #
 # The role is saved either way; what can fail silently is the PING. Discord only
 # pings a role for the bot when the role is mentionable by everyone, or when the
 # bot holds Mention Everyone where it posts, and the invite does not ask for that
-# permission (2026-12-19). The daily post goes out on a schedule with nobody
-# watching, so the save is the one moment an admin can be told. The dashboard
-# says the same on its save (``_wyr_ping_warning`` in dashboard/routers/settings.py).
-def wyr_ping_role_warning(guild: discord.Guild, role_id, channel_id) -> str | None:
-    """The warning for a WYR ping role the daily post would not ping, or None.
+# permission (2026-12-19). The manifest declares the same role as a ``ping`` role, so the
+# core warns about it with both fixes; a save never refuses for it (warnings never
+# refuse), so the post-save hook below shows that warning. The daily post goes out on a
+# schedule with nobody watching, so the save is the one moment an admin can be told. The
+# dashboard says the same on its save: the core's same ping warning, returned as
+# ``permission_warnings`` by dashboard/routers/settings.py.
 
-    Inputs:
-        guild:      Guild the role belongs to.
-        role_id:    The picked role.
-        channel_id: The stored WYR channel, or None when none is set yet (the
-                    bot's server-wide permissions are read instead).
-    """
-    try:
-        role = guild.get_role(int(role_id))
-    except (TypeError, ValueError):
+#: The title of the notice shown after saving a ping role whose ping would be dropped.
+WYR_PING_WARNING_TITLE = "Saved With a Warning"
+
+
+async def wyr_ping_role_notice(interaction, guild: discord.Guild) -> discord.ui.LayoutView | None:
+    """The notice for the STORED WYR ping role when the daily post would not ping it, or
+    None (it would, nothing is stored, or the check could not run).
+
+    The core's ``ping`` warning for ``wyr.ping_role_id`` (feature "wyr" read as if
+    switched on, against the stored WYR channel, or the bot's server-wide permissions
+    when there is none): it names both fixes, and carries a Grant permissions link when
+    Mention Everyone is missing server-wide."""
+    verdict = await feature_verdict("wyr", guild, overrides={"wyr.enabled": True})
+    if verdict is None:
         return None
-    if role is None or role.mentionable:
+    warnings = tuple(w for w in verdict.warnings if w.setting == "wyr.ping_role_id")
+    if not warnings:
         return None
-    channel = None
-    if channel_id:
-        try:
-            channel = guild.get_channel(int(channel_id))
-        except (TypeError, ValueError):
-            channel = None
-    perms = channel.permissions_for(guild.me) if channel else guild.me.guild_permissions
-    if getattr(perms, "mention_everyone", False):
-        return None
-    name = discord.utils.escape_markdown(role.name)
-    return (
-        # A list takes a single newline before and after it (Discord adds the gap).
-        f"**@{name}** was saved, but the daily question will not ping it yet. "
-        f"Do one of these:\n"
-        f"- Allow anyone to mention the role: Server Settings > Roles > {name}, and "
-        f"switch on **Allow anyone to @mention this role**.\n"
-        f"- Allow the bot to mention all roles: give it **Mention @everyone, @here, "
-        f"and All Roles** in the question channel.\n"
-        f"Members can still get the role either way."
+    client_id = getattr(getattr(interaction, "client", None), "application_id", None)
+    return verdict_notice(
+        WYR_PING_WARNING_TITLE, permission_core().Verdict(warnings=warnings), guild, client_id,
     )
 
 
@@ -893,14 +870,14 @@ async def _warn_unpingable_wyr_role(interaction, guild_id: int, selected_values:
     guild = interaction.guild
     if guild is None or not selected_values:
         return
-    channel_ids = await WYRConfigActions._get_channel_list(guild_id)
-    warning = wyr_ping_role_warning(
-        guild, selected_values[0], channel_ids[0] if channel_ids else None,
-    )
-    if warning:
-        await interaction.followup.send(warning, ephemeral=True)
+    notice = await wyr_ping_role_notice(interaction, guild)
+    if notice is not None:
+        await interaction.followup.send(view=notice, ephemeral=True)
 
 
+# A CHANGED (or unset) ping role closes the ``wyr`` incident (2026-12-21, owner ruling):
+# the engine does it after the picker's save or Clear went through, from the manifest
+# (the ``RoleNeed``s reading ``wyr.ping_role_id``).
 WYR_PING_ROLE_CONFIG = PanelNode(
     key="wyr_ping_role",
     label="WYR Ping Role",
@@ -912,7 +889,8 @@ WYR_PING_ROLE_CONFIG = PanelNode(
     post_save_hook=_warn_unpingable_wyr_role,
     min_values=1,
     max_values=1,
-    requires_role_manage=True,
+    permission_feature="wyr",
+    permission_setting="wyr.ping_role_id",
 )
 
 _WYR_TOGGLE_OPTIONS = [("true", "Enabled"), ("false", "Disabled")]
@@ -1098,10 +1076,11 @@ _NM_ACCOUNT_AGE_OPTIONS = [
 
 _NM_TOGGLE_OPTIONS = [("true", "Enabled"), ("false", "Disabled")]
 
-# Deliberately lean, and deliberately the SAME set the Send a Test Greeting node
-# checks (``admin/actions/greeting_nodes.py`` :52-56). The two screens sit one
-# click apart, so the panel must never accept a channel here and then refuse to
-# send a test greeting into it on the next screen.
+# What the greeting needs in its channel is declared once, in the permission manifest
+# (feature "new_members_greeting", setting "new_members.greeting_channel_id"), and the
+# Send a Test Greeting node checks the SAME need (``admin/actions/greeting_nodes.py``).
+# The two screens sit one click apart, so the panel must never accept a channel here
+# and then refuse to send a test greeting into it on the next screen.
 #
 # ``embed_links`` is deliberately not demanded. What a Components v2 greeting
 # needs in order to render is not settled evidence - EcomRebuild chose otherwise
@@ -1111,8 +1090,6 @@ _NM_TOGGLE_OPTIONS = [("true", "Enabled"), ("false", "Disabled")]
 # The greeting fires on a join with nobody watching for it, so a silent Forbidden
 # in that channel is seen by no one; the pre-save check is the only moment a
 # human is there to be told.
-_NM_GREETING_CHANNEL_PERMS = ["view_channel", "send_messages"]
-
 NM_GREETING_CHANNEL_CONFIG = PanelNode(
     key="nm_greeting_channel",
     label="Greeting Channel",
@@ -1125,7 +1102,8 @@ NM_GREETING_CHANNEL_CONFIG = PanelNode(
     clear_values=NewMemberActions.clear_greeting_channel,
     min_values=1,
     max_values=1,
-    required_channel_perms=_NM_GREETING_CHANNEL_PERMS,
+    permission_feature="new_members_greeting",
+    permission_setting="new_members.greeting_channel_id",
     # Only the bot posts a greeting, so a text or an announcement channel
     # works; the picker used to offer forums, voice, stages and categories
     # the sender cannot use.
@@ -1151,64 +1129,24 @@ NM_GREETING_TEXT_CONFIG = PanelNode(
     template_data=_greeting_template_data,
 )
 
-# ── Switching a New Members feature on (2026-12-17) ──────────────────────────
-# The join handler runs with nobody watching, so a missing permission is seen by
-# no one. Each switch below is refused when it goes from off to on while the bot
-# cannot do what that switch starts. A need is only asked for while the settings
-# that use it are on (an over-ask is a wrong answer, see the greeting channel
-# above): nothing runs while New Members Processing is off, so the three
-# sub-switches check only while it is on, and switching Processing on checks
-# whichever of the three are on at that moment.
-
-# Features/NewMembers/joining.py kicks with member.kick(), a server-wide permission.
-_NM_KICK_REQUIREMENT = requirement("nm_kick", guild_perms=["kick_members"])
-
-
-def _is_on(values) -> bool:
-    return "true" in {str(v) for v in values or []}
-
-
-def _while_on(getter, *nodes):
-    """The permission problems of ``nodes``, but only while the switch ``getter``
-    reads is on. A node may be given as a zero-argument callable when it is
-    defined further down this module.
-
-    The check names the permissions behind its problems (``missing_permissions``,
-    read by the engine for the "Grant permissions" link), from the same nodes
-    under the same switch."""
-    def _targets():
-        return [node if isinstance(node, PanelNode) else node() for node in nodes]
-
-    async def _problems(guild: discord.Guild) -> list[str]:
-        if not _is_on(await getter(guild.id)):
-            return []
-        found: list[str] = []
-        for target in _targets():
-            found.extend(await feature_permission_problems(target, guild))
-        return found
-
-    async def _names(guild: discord.Guild) -> set[str]:
-        if not _is_on(await getter(guild.id)):
-            return set()
-        names: set[str] = set()
-        for target in _targets():
-            names |= await feature_missing_permissions(target, guild)
-        return names
-
-    _problems.missing_permissions = _names
-    return _problems
-
-
-_nm_auto_kick_needs = _while_on(NewMemberActions.get_auto_kick_as_list, _NM_KICK_REQUIREMENT)
-
-_nm_greeting_needs = _while_on(
-    NewMemberActions.get_greeting_enabled_as_list, NM_GREETING_CHANNEL_CONFIG,
-)
-
-# The whitelist role node is defined further down this module, so it is named lazily.
-_nm_whitelist_needs = _while_on(
-    NewMemberActions.get_whitelist_system_as_list, lambda: NM_WHITELIST_ROLE_CONFIG,
-)
+# ── Switching a feature on from an on/off option (2026-12-17, manifest 2026-12-21) ──
+# The join handler and the announcement threads run with nobody watching, so a
+# missing permission is seen by no one. Each on/off option below is refused when it
+# goes from off to on while the bot cannot do what that switch starts. What each
+# switch starts is a feature of the permission manifest (storage/settings/
+# permissions.py), and a need is only asked for while the settings that use it are on
+# (an over-ask is a wrong answer, see the greeting channel above): the three New
+# Members sub-features each need New Members Processing AND their own switch, so a
+# sub-switch checks nothing while Processing is off, and switching Processing on
+# checks whichever of the three are on at that moment.
+#
+# The engine does all of it from the manifest (2026-12-21, owner ruling: New Members is one
+# feature with extensions, and drift is not acceptable): each option names the switch it
+# saves in ``permission_switch``, the engine checks every feature that switch starts
+# (``Manifest.switch_check_features``, Thread Auto-Create's through the Announcements
+# feature's ``rechecked_by``) and refuses under "Cannot Enable" with the Grant permissions
+# link, and a save that leaves the switch off closes the incidents of every feature it
+# switched off.
 
 
 NM_SETTINGS_CONFIG = PanelNode(
@@ -1231,10 +1169,9 @@ NM_SETTINGS_CONFIG = PanelNode(
             get_values=NewMemberActions.get_enabled_as_list,
             set_values=NewMemberActions.set_enabled_from_list,
             is_customized=_value_diverges(NewMemberActions.get_enabled_as_list, "false"),
-            value_validator=switch_on_validator(
-                NewMemberActions.get_enabled_as_list,
-                _nm_auto_kick_needs, _nm_greeting_needs, _nm_whitelist_needs,
-            ),
+            # Starts Auto-Kick, Greeting Messages and the Whitelist System; saved off,
+            # their incidents close (2026-12-21).
+            permission_switch="new_members.enabled",
             min_values=1,
             max_values=1,
         ),
@@ -1259,10 +1196,7 @@ NM_SETTINGS_CONFIG = PanelNode(
             get_values=NewMemberActions.get_auto_kick_as_list,
             set_values=NewMemberActions.set_auto_kick_from_list,
             is_customized=_value_diverges(NewMemberActions.get_auto_kick_as_list, "true"),
-            value_validator=switch_on_validator(
-                NewMemberActions.get_auto_kick_as_list,
-                _while_on(NewMemberActions.get_enabled_as_list, _NM_KICK_REQUIREMENT),
-            ),
+            permission_switch="new_members.auto_kick",
             min_values=1,
             max_values=1,
         ),
@@ -1275,10 +1209,7 @@ NM_SETTINGS_CONFIG = PanelNode(
             get_values=NewMemberActions.get_greeting_enabled_as_list,
             set_values=NewMemberActions.set_greeting_enabled_from_list,
             is_customized=_value_diverges(NewMemberActions.get_greeting_enabled_as_list, "true"),
-            value_validator=switch_on_validator(
-                NewMemberActions.get_greeting_enabled_as_list,
-                _while_on(NewMemberActions.get_enabled_as_list, NM_GREETING_CHANNEL_CONFIG),
-            ),
+            permission_switch="new_members.greeting_enabled",
             min_values=1,
             max_values=1,
         ),
@@ -1291,21 +1222,25 @@ NM_SETTINGS_CONFIG = PanelNode(
             get_values=NewMemberActions.get_whitelist_system_as_list,
             set_values=NewMemberActions.set_whitelist_system_from_list,
             is_customized=_value_diverges(NewMemberActions.get_whitelist_system_as_list, "true"),
-            value_validator=switch_on_validator(
-                NewMemberActions.get_whitelist_system_as_list,
-                _while_on(NewMemberActions.get_enabled_as_list, lambda: NM_WHITELIST_ROLE_CONFIG),
-            ),
+            permission_switch="new_members.whitelist_enabled",
             min_values=1,
             max_values=1,
         ),
     },
 )
 
-# ``requires_role_manage=True``: the bot hands this role out in four separate
-# places (``Features/NewMembers/joining.py`` :470, ``whitelist.py`` :758,
-# ``tasks/whitelist_role_cleanup.py`` :123 and the panel's own
-# ``admin/actions/whitelist_nodes.py`` :294), so it needs Manage Roles and needs
-# this role to sit below its own top role.
+# The bot hands this role out in four separate places (``Features/NewMembers/joining.py``
+# :608, ``whitelist.py``, ``tasks/whitelist_role_cleanup.py`` :123 and the panel's own
+# ``admin/actions/whitelist_nodes.py`` :294), so the manifest declares it an ``assign``
+# role of feature "new_members_whitelist": it needs Manage Roles and needs this role to
+# sit below its own top role. A CHANGED (or unset) role closes the incidents of
+# "new_members_whitelist": the engine does it after the picker's save or Clear went
+# through (2026-12-21, owner ruling). The bot never creates this role (owner ruling
+# 2026-12-21, "Admin picks or creates"): the Whitelist System switch is refused going on
+# while none is set (the manifest's ``required``), so an admin picks one here or makes
+# one with Create.
+
+
 NM_WHITELIST_ROLE_CONFIG = PanelNode(
     key="nm_whitelist_role",
     label="Whitelist Role",
@@ -1318,7 +1253,8 @@ NM_WHITELIST_ROLE_CONFIG = PanelNode(
     clear_values=NewMemberActions.clear_whitelist_role,
     min_values=1,
     max_values=1,
-    requires_role_manage=True,
+    permission_feature="new_members_whitelist",
+    permission_setting="new_members.whitelist_role_id",
 )
 
 
@@ -1333,71 +1269,28 @@ _ANN_ARCHIVE_OPTIONS = [
     ("10080", "1 Week"),
 ]
 
-# What the announcement thread flow actually exercises.
-# ``Features/announcements/announcements.py`` re-fetches the message over REST
-# (:81), opens a public thread on a MEMBER's message (:90-96) and sends the
-# welcome embed inside that thread (:147).
+# What the announcement thread flow exercises is declared once, in the permission
+# manifest: feature "announcements" on "announcement.channel_id" (re-fetch the message,
+# open a public thread on a MEMBER's message, send the welcome embed inside it).
 #
-# ``manage_threads`` is deliberately absent. The only path that needs it is the
-# optional Auto-Delete Threads setting (:176), and demanding a permission that
-# an optional setting uses is the over-ask defect class - it refuses channels
-# the feature would work perfectly well in (TheHost's ``manage_threads``,
-# cleared 2026-08-20).
+# ``manage_threads`` is deliberately NOT on that feature. The only path that needs it
+# is the optional Auto-Delete Threads setting, off by default (owner ruling 2026-12-19:
+# the invite does not ask for Manage Threads), and demanding a permission that an
+# optional setting uses is the over-ask defect class - it refuses channels the feature
+# would work perfectly well in (TheHost's ``manage_threads``, cleared 2026-08-20). It is
+# its own feature, "announcement_auto_delete", switched by Auto-Delete Threads, so it is
+# asked for only while that setting is on: when the setting is switched on, and when the
+# channel is picked.
 #
 # The thread opens on somebody else's announcement, minutes after they posted
 # and stopped looking, so a Forbidden here is seen by nobody. The pre-save check
 # is the one moment a human is present to be told.
-_ANN_CHANNEL_PERMS = [
-    "view_channel",
-    "read_message_history",
-    "create_public_threads",
-    "send_messages_in_threads",
-    "embed_links",
-]
-
-# Auto-Delete Threads is the one path that needs Manage Threads, and it is off by
-# default (owner ruling 2026-12-19: the invite does not ask for Manage Threads).
-# It stays off the channel's own list above (that would demand it even with the
-# setting off), and is asked for only while the setting is on: when the channel
-# is picked, and when the setting is switched on (2026-12-17).
-_ANN_DELETE_PERMS = ["manage_threads"]
-_ANN_DELETE_REQUIREMENT = requirement(
-    "ann_thread_delete", channel_perms=_ANN_DELETE_PERMS,
-    get_channels=AnnouncementActions.get_announcement_channel_as_list,
-)
-
-
-async def _validate_ann_channel(guild: discord.Guild, values: list) -> str | None:
-    """Refuse a channel where the bot cannot delete threads, while Auto-Delete
-    Threads is on. The way out is named, because the setting is optional."""
-    if not _is_on(await AnnouncementActions.get_auto_delete_threads_as_list(guild.id)):
-        return None
-    for channel_id in values:
-        ok, _err = check_channel_permissions(_ANN_DELETE_REQUIREMENT, guild, int(channel_id))
-        if not ok:
-            return (
-                f"**Auto-Delete Threads** is on, and the bot is missing "
-                f"**Manage Threads** in <#{int(channel_id)}>.\n\n"
-                f"Grant it to the bot in that channel's settings, or turn "
-                f"Auto-Delete Threads off under Thread Settings, then try again."
-            )
-    return None
-
-
-async def _ann_channel_missing(guild: discord.Guild, values: list) -> set[str]:
-    """The permission names behind a ``_validate_ann_channel`` refusal, for the
-    engine's "Grant permissions" link: the same check over the same channels."""
-    if not _is_on(await AnnouncementActions.get_auto_delete_threads_as_list(guild.id)):
-        return set()
-    names: set[str] = set()
-    for channel_id in values:
-        names |= set(channel_missing_permissions(_ANN_DELETE_REQUIREMENT, guild, int(channel_id)))
-    return names
-
-
-_validate_ann_channel.missing_permissions = _ann_channel_missing
-
-
+#
+# The picker's save is the engine's manifest save (2026-12-21, owner ruling: the engine
+# words each need its own way): the channel's own needs ("announcements"), then, while
+# Auto-Delete Threads is on, Manage Threads in the "announcement_auto_delete" need's own
+# words (its ``Refusal``, titled "Invalid Selection"), which name the way out because the
+# setting is optional, with the Grant permissions link.
 ANN_CHANNEL_CONFIG = PanelNode(
     key="ann_channel",
     label="Announcement Channel",
@@ -1408,8 +1301,8 @@ ANN_CHANNEL_CONFIG = PanelNode(
     clear_values=AnnouncementActions.clear_announcement_channel,
     min_values=1,
     max_values=1,
-    required_channel_perms=_ANN_CHANNEL_PERMS,
-    value_validator=_validate_ann_channel,
+    permission_feature="announcements",
+    permission_setting="announcement.channel_id",
     # News (announcement) channels are a normal choice here and threads work in
     # them; forums, voice, stages and categories do not fit this flow.
     channel_types=[discord.ChannelType.text, discord.ChannelType.news],
@@ -1432,10 +1325,9 @@ ANN_SETTINGS_CONFIG = PanelNode(
             get_values=AnnouncementActions.get_thread_auto_create_as_list,
             set_values=AnnouncementActions.set_thread_auto_create_from_list,
             is_customized=_value_diverges(AnnouncementActions.get_thread_auto_create_as_list, "true"),
-            # Switching thread creation back on re-checks the stored channel.
-            value_validator=switch_on_validator(
-                AnnouncementActions.get_thread_auto_create_as_list, ANN_CHANNEL_CONFIG,
-            ),
+            # Switching thread creation back on re-checks the stored channel (the
+            # Announcements feature's ``rechecked_by``).
+            permission_switch="announcement.thread_auto_create",
             min_values=1,
             max_values=1,
         ),
@@ -1501,9 +1393,7 @@ ANN_SETTINGS_CONFIG = PanelNode(
             get_values=AnnouncementActions.get_auto_delete_threads_as_list,
             set_values=AnnouncementActions.set_auto_delete_threads_from_list,
             is_customized=_value_diverges(AnnouncementActions.get_auto_delete_threads_as_list, "false"),
-            value_validator=switch_on_validator(
-                AnnouncementActions.get_auto_delete_threads_as_list, _ANN_DELETE_REQUIREMENT,
-            ),
+            permission_switch="announcement.auto_delete_threads",
             min_values=1,
             max_values=1,
         ),
@@ -1513,22 +1403,14 @@ ANN_SETTINGS_CONFIG = PanelNode(
 
 # ── Suggestions ──────────────────────────────────────────────────────────────
 
-# What posting a suggestion actually exercises: ``Features/suggestion/suggest.py``
-# :1589-1608 sends content + embed + view, opens a public thread on that message
-# and posts the discussion opener inside it.
+# What posting a suggestion exercises (content + embed + view, a public thread on that
+# message and the discussion opener inside it) is declared once, in the permission
+# manifest: feature "suggestions" on "suggestions.channel_id".
 #
 # The member who wrote the suggestion is looking at their own ephemeral reply in
 # whatever channel they ran the command from, so a Forbidden in the destination
 # is invisible to them and to everyone else. The pre-save check is where an admin
 # can still be told.
-_SUG_CHANNEL_PERMS = [
-    "view_channel",
-    "send_messages",
-    "embed_links",
-    "create_public_threads",
-    "send_messages_in_threads",
-]
-
 SUG_CHANNEL_CONFIG = PanelNode(
     key="sug_channel",
     label="Suggestion Channel",
@@ -1539,7 +1421,8 @@ SUG_CHANNEL_CONFIG = PanelNode(
     clear_values=SuggestionActions.clear_suggestion_channel,
     min_values=1,
     max_values=1,
-    required_channel_perms=_SUG_CHANNEL_PERMS,
+    permission_feature="suggestions",
+    permission_setting="suggestions.channel_id",
     # Forums, voice, stages and categories cannot take this embed-plus-thread
     # post, so the picker no longer offers them. Members suggest with /suggest
     # and talk in the thread; only the bot posts in the channel, so an
@@ -1601,6 +1484,9 @@ GUIDE_ENABLED_CONFIG = PanelNode(
     get_values=GuideActions.get_enabled_as_list,
     set_values=GuideActions.set_enabled_from_list,
     is_customized=_value_diverges(GuideActions.get_enabled_as_list, "true"),
+    # Saved off, the guide's role-button incident closes (2026-12-21). Switching it on
+    # checks the manifest's "guide" feature, which needs nothing panel-side.
+    permission_switch="guide.enabled",
     min_values=1,
     max_values=1,
 )
@@ -1620,8 +1506,18 @@ GUIDE_ENABLED_CONFIG = PanelNode(
 # leaf reads and writes holds INTS. Writing strings here would put strings into the
 # cached in-memory config, silently breaking the int comparisons in
 # `is_admin_role` / `has_admin_role` until the cache expired.
+#
+# Who may be picked (never @everyone, never a role an integration manages) is manifest
+# feature "panel_access" (a ``grant_access`` role need), checked by the engine's save
+# path, so the factory's own delegation validator is retired here, as in TheHost. The
+# refusal keeps its "Invalid Selection" title (the engine's ACCESS_ROLE_SAVE_TITLE).
 _PANEL_ROLE_NODES = panel_roles_pair(str_ids=False)
-ADMIN_ROLES_CONFIG = _PANEL_ROLE_NODES["admin_roles"]
+ADMIN_ROLES_CONFIG = dataclasses.replace(
+    _PANEL_ROLE_NODES["admin_roles"],
+    permission_feature="panel_access",
+    permission_setting="roles.admin_role_ids",
+    value_validator=None,
+)
 ADMIN_ROLES_CONFIG.category_group = "main"
 
 
@@ -1781,6 +1677,11 @@ _EMBED_SETTINGS_GROUP = PanelNode(
     # holders use ``/embed create``, so there is nothing it must wait for.
     toggle_get=EmbedConfigActions.get_enabled,
     toggle_set=EmbedConfigActions.set_enabled,
+    # Deliberately names no ``permission_feature``: manifest feature "embed" needs
+    # nothing from Discord, so naming it would refuse nothing and draw nothing, and
+    # would only add the engine's failure notice to Enable when the settings cannot be
+    # read (it is let through today). Listed with this reason in
+    # test_codex_permission_manifest.py.
     # Everything on one message (2026-12-18): Role Tier Mapping, Description Limits
     # and Feature Access each draw a section on this page (see "Embed Settings
     # sections" above), with the page's buttons kept under its own dropdown.
@@ -1810,8 +1711,11 @@ _WYR_SETTINGS_GROUP = PanelNode(
     toggle_guard=_wyr_toggle_guard,
     # Enable is also refused while the bot is missing a permission in the stored
     # WYR Channel or cannot hand out the stored ping role, and the page says so
-    # while WYR is on (2026-12-17).
-    enforce_permissions=True,
+    # while WYR is on (2026-12-17). Both come from manifest feature "wyr", whose
+    # ping-role warning (a role the daily post could not ping) is shown on the page
+    # too. Member Suggestions' runtime failures show here as well.
+    permission_feature="wyr",
+    permission_incident_features=("wyr_submissions",),
     children={
         "wyr_channel": WYR_CHANNEL_CONFIG,
         "wyr_questions": build_wyr_questions_group(),
@@ -1832,6 +1736,13 @@ _NEW_MEMBERS_GROUP = PanelNode(
     inline_pickers=True,
     description="Configure greeting messages, account age, and whitelist.",
     category_group="feature",
+    # No feature of its own (naming one would add Enable refusals and page notes the
+    # parity fixture forbids), but the runtime failures of Auto-Kick and the Whitelist
+    # Role show here, each re-checked and closed like a feature page's (2026-12-21). The
+    # greeting is a plain send and records nothing.
+    permission_incident_features=(
+        "new_members_auto_kick", "new_members_whitelist",
+    ),
     children={
         "nm_greeting_channel": NM_GREETING_CHANNEL_CONFIG,
         "nm_greeting_builder": NM_GREETING_TEXT_CONFIG,
@@ -1849,6 +1760,9 @@ _TRACKERS_GROUP = PanelNode(
     kind="menu",
     description="Configure boost tracker and tag tracker.",
     category_group="feature",
+    # The Tag Tracker's runtime failures show here (2026-12-21); the Boost Tracker is a
+    # plain send and records nothing.
+    permission_incident_features=("tag_tracker",),
     children={
         "tag_tracker": build_tag_tracker_node(),
         "boost_tracker": build_boost_tracker_node(),
@@ -1881,8 +1795,11 @@ _ANNOUNCEMENTS_GROUP = PanelNode(
     description="Configure announcement thread auto-creation.",
     category_group="feature",
     # No switch of its own: a picked channel is the feature being on, so the page
-    # shows a note whenever the bot is missing a permission there (2026-12-17).
-    enforce_permissions=True,
+    # shows a note whenever the bot is missing a permission there (2026-12-17), from
+    # manifest feature "announcements". Auto-Delete Threads' runtime failures show
+    # here as well.
+    permission_feature="announcements",
+    permission_incident_features=("announcement_auto_delete",),
     children={
         "ann_channel": ANN_CHANNEL_CONFIG,
         "ann_settings": ANN_SETTINGS_CONFIG,
@@ -1898,7 +1815,7 @@ _SUGGESTIONS_GROUP = PanelNode(
     description="Configure suggestion channel and view stats.",
     category_group="feature",
     # As for Announcements: a picked channel is the feature being on.
-    enforce_permissions=True,
+    permission_feature="suggestions",
     children={
         "sug_channel": SUG_CHANNEL_CONFIG,
         "sug_update_status": build_suggestion_update_status_node(),
@@ -1914,6 +1831,8 @@ _GUIDE_SETTINGS_GROUP = PanelNode(
     inline_pickers=True,
     description="Configure the server guide system.",
     category_group="feature",
+    # The guide's role buttons' runtime failures show here (2026-12-21).
+    permission_incident_features=("guide",),
     children={
         "guide_channel": GUIDE_CHANNEL_CONFIG,
         "guide_upload": GUIDE_UPLOAD_CONFIG,
@@ -1951,6 +1870,8 @@ _BOARD_GROUP = PanelNode(
     kind="menu",
     description="A static info message with buttons that reply privately.",
     category_group="feature",
+    # The board's role buttons' runtime failures show here (2026-12-21).
+    permission_incident_features=("board",),
     children={
         "board_builder": BOARD_UPLOAD_CONFIG,
         "board_publish": build_board_publish_node(),

@@ -28,12 +28,12 @@ from Features.daily.wyr_bank import FORMAT_LABELS
 from Features.daily.wyr_question_form import QuestionFormModal
 from Features.daily.wyr_schema import build_import_template, validate_wyr_import_schema
 
+from ..flow import PanelFlow
 from ..views.panel_engine import ActionContext, PanelNode
 from ..views.wyr_question_views import (
     build_add_question_view,
     build_add_result_view,
 )
-from .panel_flow import PanelFlow
 from .structure import member_action
 from .wyr_question_actions import (
     QUESTION_FORMAT_OPTIONS,
@@ -307,15 +307,15 @@ _MAX_PENDING_OPTIONS = [
     ("10", "10"),
 ]
 
-# What posting a submission for review actually exercises: ``Features/daily/WYR.py``
-# :1115-1118 sends an embed plus the Approve/Decline view, and its ``except``
-# turns a failure into a log line and a False.
+# What posting a submission for review exercises (an embed plus the Approve/Decline
+# view, ``Features/daily/WYR.py``, whose ``except`` turns a failure into a log line and a
+# False) is declared once, in the permission manifest: feature ``wyr_submissions`` on
+# ``wyr.submission_review_channel_id``.
 #
 # The member who submitted the question is looking at their own reply somewhere
 # else entirely, and the reviewers are not watching an empty channel, so a
 # Forbidden here means the submission simply never reaches anybody. The pre-save
 # check is the one moment a human is present to be told.
-_WYR_REVIEW_CHANNEL_PERMS = ["view_channel", "send_messages", "embed_links"]
 
 WYR_REVIEW_CHANNEL_CONFIG = PanelNode(
     key="wyr_review_channel",
@@ -327,7 +327,10 @@ WYR_REVIEW_CHANNEL_CONFIG = PanelNode(
     clear_values=WYRQuestionActions.clear_review_channel,
     min_values=1,
     max_values=1,
-    required_channel_perms=_WYR_REVIEW_CHANNEL_PERMS,
+    # Named on the picker too, so its save is checked against this one setting
+    # (``build_wyr_submissions_group`` names the same feature for Enable and the page).
+    permission_feature="wyr_submissions",
+    permission_setting="wyr.submission_review_channel_id",
     # Review posts carry an embed and buttons, so the picker no longer offers
     # forums, voice, stages and categories. Only the bot posts here, so an
     # announcement channel is offered too.
@@ -676,6 +679,11 @@ def build_wyr_submissions_group() -> PanelNode:
         ),
         toggle_get=WYRQuestionActions.get_submissions_enabled,
         toggle_set=WYRQuestionActions.set_submissions_enabled,
+        # Manifest feature ``wyr_submissions`` (2026-12-21, the approved "permission
+        # feature everywhere" plan item): Enable re-checks the bot's permissions in the
+        # STORED review channel, as Tag, Boost and Drops do, and this page shows a
+        # "Missing permissions" note while suggestions are on.
+        permission_feature="wyr_submissions",
         summary_builder=WYRQuestionActions.submissions_summary,
         children={
             "wyr_review_queue": build_wyr_review_queue_node(),

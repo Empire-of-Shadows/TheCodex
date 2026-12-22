@@ -7,13 +7,17 @@ were written, but nothing connected them, so either entry rendered a description
 button with no controls.
 
 Both are single-screen flows (no sub-navigation), so each is one layout plus its handlers.
-Shared session/cooldown/audit plumbing comes from ``PanelFlow``; see ``panel_flow.py``.
+Shared session/cooldown/audit plumbing comes from the engine's ``PanelFlow``
+(``admin/flow.py``).
 
-These two nodes opt into the engine's Discord-permission pre-checks
-(``check_role_permissions`` / ``check_channel_permissions``), which the generic
-``role_select`` / ``channel_select`` leaves get for free. Both features fail silently at
-runtime without them: the Tag Tracker cannot assign a role that outranks the bot, and the
-Boost Tracker cannot post to a channel it cannot see.
+What each feature needs from Discord is declared once, in the permission manifest
+(``storage/settings/permissions.py``: ``tag_tracker`` on ``tag_tracker.role_id``,
+``boost_tracker`` on ``boost.channel_id``). An ``action`` node gets none of the engine's
+automatic checks, so the flows ask the manifest themselves, on the two moments an admin is
+there to be told: picking the role or channel (the engine's save check,
+``feature_save_refusal``), and switching the feature on (``verdict_for``, against what is
+stored). Both features fail silently at runtime without them: the Tag Tracker cannot assign
+a role that outranks the bot, and the Boost Tracker cannot post to a channel it cannot see.
 """
 
 from __future__ import annotations
@@ -21,10 +25,8 @@ from __future__ import annotations
 import discord
 
 from storage.log import get_logger
-from ..permission_checks import (
-    channel_missing_permissions, check_channel_permissions, check_role_permissions,
-    role_missing_permissions,
-)
+from ..flow import PanelFlow
+from ..permission_checks import feature_save_refusal
 from ..views.panel_engine import ActionContext, PanelNode
 from ..views.tracker_views import (
     NO_TAGS_TEXT,
@@ -32,19 +34,16 @@ from ..views.tracker_views import (
     build_boost_tracker_settings_view,
     build_tag_tracker_settings_view,
 )
-from .panel_flow import PanelFlow
 from .tracker_actions import TrackerActions
 
 logger = get_logger("TrackerNodes")
 
-# Permissions the bot needs in the boost log channel to actually log a boost.
-#
-# ``embed_links`` used to be on this list and was an over-ask: the only sender is
-# ``Features/trackers/boosts/boost_tracker.py`` :365, a plain ``channel.send(message)``
-# with a string and no embed. Asking for a permission the code never uses refuses
-# channels the boost log would work perfectly well in, which is a wrong answer
-# rather than a cautious one.
-_BOOST_CHANNEL_PERMS = ["view_channel", "send_messages"]
+# The boost log channel needs View Channel and Send Messages (manifest feature
+# ``boost_tracker``). ``embed_links`` used to be asked for and was an over-ask: the only
+# sender is ``Features/trackers/boosts/boost_tracker.py``, a plain
+# ``channel.send(message)`` with a string and no embed. Asking for a permission the code
+# never uses refuses channels the boost log would work perfectly well in, which is a
+# wrong answer rather than a cautious one.
 
 
 # ── Tag Tracker ───────────────────────────────────────────────────────────────
@@ -124,6 +123,10 @@ class _TagTrackerFlow(PanelFlow):
                     "It is the role members get while they wear this server's tag.",
                 )
                 return
+            # The stored role must still be one the bot can hand out (2026-12-21).
+            verdict = await self.verdict_for("tag_tracker", overrides={"tag_tracker.enabled": True})
+            if await self.refuse(interaction, verdict, title="Cannot Enable"):
+                return
 
         if not self._allowed(interaction):
             await self._too_fast(interaction)
@@ -133,16 +136,18 @@ class _TagTrackerFlow(PanelFlow):
                 interaction, "Failed to Save", "Could not change the Tag Tracker setting.",
             )
             return
+        if not enabled:
+            # Off, the sweep does not run, so its incident closes (2026-12-21).
+            await self.forget_switched_off("tag_tracker.enabled", False)
         await self._after_write(interaction, "toggle", not enabled, enabled)
         await self._render(interaction, await self._layout())
 
     async def _select_role(self, interaction: discord.Interaction, role_id: int) -> None:
-        ok, err = check_role_permissions(self.node, self.guild, role_id)
-        if not ok:
-            await self._notice(
-                interaction, "Cannot Use That Role", err or "Please pick another role.",
-                missing=lambda: role_missing_permissions(self.node, self.guild, role_id),
-            )
+        refusal = await feature_save_refusal(
+            self.cog, self.node, "tag_tracker", self.guild, [role_id], title="Cannot Use That Role",
+        )
+        if refusal is not None:
+            await self._send_ephemeral(interaction, refusal, "refusal")
             return
         if not self._allowed(interaction):
             await self._too_fast(interaction)
@@ -152,6 +157,8 @@ class _TagTrackerFlow(PanelFlow):
         if not await TrackerActions.set_tag_tracker_role(self.guild.id, role_id):
             await self._failure_notice(interaction, "Failed to Save", "Could not save that role.")
             return
+        # A CHANGED role clears the tag_tracker incident (2026-12-21, owner ruling).
+        await self.forget_changed_role("tag_tracker.role_id", old, role_id)
         await self._after_write(interaction, "set", old, role_id)
         await self._render(interaction, await self._layout())
 
@@ -197,7 +204,9 @@ def build_tag_tracker_node() -> PanelNode:
         get_values=tag_tracker_summary_values,
         summary_builder=tag_tracker_summary_text,
         counts_as_setting=True,
-        requires_role_manage=True,
+        # The role picker's save is checked by the manifest (``_select_role``).
+        permission_feature="tag_tracker",
+        permission_setting="tag_tracker.role_id",
     )
     return node
 
@@ -259,6 +268,10 @@ class _BoostTrackerFlow(PanelFlow):
                     "on - otherwise there is nowhere for boost events to be posted.",
                 )
                 return
+            # The stored channel must still be one the bot can post in (2026-12-21).
+            verdict = await self.verdict_for("boost_tracker", overrides={"boost.enabled": True})
+            if await self.refuse(interaction, verdict, title="Cannot Enable"):
+                return
 
         if not self._allowed(interaction):
             await self._too_fast(interaction)
@@ -272,12 +285,12 @@ class _BoostTrackerFlow(PanelFlow):
         await self._render(interaction, await self._layout())
 
     async def _select_channel(self, interaction: discord.Interaction, channel_id: int) -> None:
-        ok, err = check_channel_permissions(self.node, self.guild, channel_id)
-        if not ok:
-            await self._notice(
-                interaction, "Cannot Use That Channel", err or "Please pick another channel.",
-                missing=lambda: channel_missing_permissions(self.node, self.guild, channel_id),
-            )
+        refusal = await feature_save_refusal(
+            self.cog, self.node, "boost_tracker", self.guild, [channel_id],
+            title="Cannot Use That Channel",
+        )
+        if refusal is not None:
+            await self._send_ephemeral(interaction, refusal, "refusal")
             return
         if not self._allowed(interaction):
             await self._too_fast(interaction)
@@ -306,6 +319,8 @@ def build_boost_tracker_node() -> PanelNode:
         get_values=boost_tracker_summary_values,
         summary_builder=boost_tracker_summary_text,
         counts_as_setting=True,
-        required_channel_perms=_BOOST_CHANNEL_PERMS,
+        # The channel picker's save is checked by the manifest (``_select_channel``).
+        permission_feature="boost_tracker",
+        permission_setting="boost.channel_id",
     )
     return node

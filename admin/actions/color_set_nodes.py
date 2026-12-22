@@ -76,7 +76,7 @@ from ..views.color_views import (
 from .color_set_actions import ColorSetActions
 from .embed_config_actions import EmbedConfigActions
 from .embed_section_nodes import fit_option_text, warn_tiers_without_roles
-from .panel_flow import PanelFlow
+from ..flow import PanelFlow
 
 from Features.ce_utilities.color_normalizer import (
     color_int_to_hex,

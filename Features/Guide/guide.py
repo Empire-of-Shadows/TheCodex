@@ -37,6 +37,7 @@ from admin.setup_notice import setup_notice_text
 from Features.interaction_errors import SupportAwareModalMixin, send_unexpected_failure
 from commands.help.help_content import SUPPORT_LINE
 from Features.role_safety import blocked_role_reason, is_blocked
+from storage.permissions.guard import GuardRefused, guarded, note_refusal
 from utils.component_builders import strip_duplicate_suffix
 from utils.assets import (
 	ART_GUIDE_SEARCH,
@@ -498,20 +499,46 @@ async def _handle_role_action(interaction: discord.Interaction, role_id: str, re
 		await reply(interaction, "That role no longer exists.")
 		return
 
+	# Both role changes run under the permission guard (feature "guide"), as the info
+	# board's do: Manage Roles, a managed role and the role's place below the bot are
+	# checked first, a skip or Discord's refusal is recorded for the admin, and the
+	# member reads the same sentence either way. A removal never clears the incident.
+	# The incident writes run in the background (defer_incidents=True, 2026-12-21), so
+	# the member's answer never waits on the database; Codex.py drains them at shutdown.
+	# Each role keeps its own incident (target=role, the manifest's per_target, owner
+	# ruling 2026-12-21), so one role working never closes another role's failure.
 	from Features.usage_tracking import record_success
 	try:
 		if role in member.roles:
-			await member.remove_roles(role, reason="Guide role toggle")
+			taken = await guarded(
+				guild, "guide",
+				lambda: member.remove_roles(role, reason="Guide role toggle"),
+				role=role, role_use="remove", where="guide role button",
+				clear_on_success=False, defer_incidents=True, target=role,
+			)
+			if taken.refused:
+				raise GuardRefused(taken)
 			record_success(interaction, "guide", "role_removed")
 			await reply(interaction, f"Removed **{role.name}** from you.")
 		else:
 			if is_blocked(role, where="guide"):
+				# The member keeps this sentence; the admin gets the same refusal as a
+				# permission incident (the manifest's verdict for the role, 2026-12-21).
+				await note_refusal(guild, "guide", role=role, where="guide role button",
+								   defer_incidents=True, target=role)
 				await reply(interaction, blocked_role_reason(role))
 				return
-			await member.add_roles(role, reason="Guide role toggle")
+			given = await guarded(
+				guild, "guide",
+				lambda: member.add_roles(role, reason="Guide role toggle"),
+				role=role, role_use="assign", where="guide role button",
+				defer_incidents=True, target=role,
+			)
+			if given.refused:
+				raise GuardRefused(given)
 			record_success(interaction, "guide", "role_added")
 			await reply(interaction, f"Gave you **{role.name}**!")
-	except discord.Forbidden:
+	except (discord.Forbidden, GuardRefused):
 		await reply(interaction, "I don't have permission to manage that role.")
 	except discord.HTTPException as e:
 		logger.error(f"Role toggle error: {e}", exc_info=True)

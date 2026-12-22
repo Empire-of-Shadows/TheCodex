@@ -23,8 +23,8 @@ who may run them, neither of which is worth a screen inside a panel that only
 those people can already open. A second status node would be a duplicate entry
 in the same menu.
 
-The flow subclasses ``PanelFlow`` so the render goes through
-``cog._rebind_session_view``: a LayoutView built here and shown directly would
+The flow subclasses the engine's ``PanelFlow`` (``admin/flow.py``) so the render goes
+through ``cog._rebind_session_view``: a LayoutView built here and shown directly would
 lose the panel's author lock and run on its own 300s timeout instead of the
 session's shared idle timer.
 """
@@ -40,24 +40,24 @@ from storage.settings.config_manager import get_config
 
 from Features.NewMembers.greeting_schema import validate_greeting_schema
 
-from ..permission_checks import (
-    channel_missing_permissions, check_channel_permissions, with_grant_sentence,
-)
+from ..flow import PanelFlow
+from ..permission_checks import with_grant_sentence
 from ..setup_notice import setup_notice_text
 from ..views.base import AdminLayoutBuilder, editable_container, readonly_container
 from ..views.panel_engine import ActionContext, PanelNode
-from .panel_flow import PanelFlow
 
 logger = get_logger("GreetingNodes")
 
 NODE_KEY = "nm_greeting_test"
 NODE_LABEL = "Send a Test Greeting"
 
-# Only what is strictly required to post at all. The live join greeting does no
+# Only what is strictly required to post at all: the greeting channel's need in the
+# permission manifest (feature ``new_members_greeting``, View Channel and Send Messages),
+# the same need the Greeting Channel picker checks. The live join greeting does no
 # permission check whatsoever, so demanding more here would refuse to test a
 # greeting that Discord would in fact deliver - a wrong answer is worse than no
 # answer on a screen whose whole job is telling an admin whether this works.
-_GREETING_CHANNEL_PERMS = ["view_channel", "send_messages"]
+_GREETING_FEATURE = "new_members_greeting"
 
 
 class _GreetingTestFlow(PanelFlow):
@@ -80,9 +80,11 @@ class _GreetingTestFlow(PanelFlow):
         # are addressed to. Held as the object the interaction carried, so the
         # default "greet me" case works even on a member-cache miss.
         self._opener: Optional[discord.Member] = None
-        # The permissions the last preflight found missing in the greeting channel
-        # (empty when that was not the problem), for the "Grant permissions" link.
-        self._perm_missing: list[str] = []
+        # The manifest verdict that refused the last preflight (None when the greeting
+        # channel's permissions were not the problem). The screen's "Grant permissions"
+        # link and the "Nothing was sent" notice both come from it through the engine
+        # (``grant_link_for`` / ``refuse``, 2026-12-21), so they name one thing.
+        self._refusal = None
 
     # -- entry point --------------------------------------------------------
 
@@ -102,7 +104,7 @@ class _GreetingTestFlow(PanelFlow):
         because an admin can sit on this screen while somebody else changes the
         greeting settings.
         """
-        self._perm_missing = []
+        self._refusal = None
         config = await get_config(self.guild.id)
         settings = config.new_members
         channel_id = settings.get("greeting_channel_id")
@@ -124,10 +126,16 @@ class _GreetingTestFlow(PanelFlow):
                 f"Pick a new one under **New Members -> Greeting Channel**."
             )
 
-        allowed, error = check_channel_permissions(self.node, self.guild, channel.id)
-        if not allowed:
-            self._perm_missing = channel_missing_permissions(self.node, self.guild, channel.id)
-            return settings, channel, error or (
+        # The test sends whatever the switches say, so the need is read as if New
+        # Members Processing and Greeting Messages were on, in this channel.
+        verdict = await self.verdict_for(_GREETING_FEATURE, overrides={
+            "new_members.enabled": True,
+            "new_members.greeting_enabled": True,
+            "new_members.greeting_channel_id": channel.id,
+        })
+        if verdict is not None and not verdict.ok:
+            self._refusal = verdict
+            return settings, channel, verdict.text() or (
                 f"The bot cannot post in {channel.mention}."
             )
 
@@ -200,7 +208,7 @@ class _GreetingTestFlow(PanelFlow):
         builder.add_item(readonly_container(discord.ui.TextDisplay(where)))
 
         if problem:
-            grant_url = self._grant_url(self._missing)
+            grant_url = self.grant_link_for(self._refusal)
             if grant_url is not None:
                 problem = with_grant_sentence(problem)
             builder.add_item(readonly_container(discord.ui.TextDisplay(problem)))
@@ -235,9 +243,18 @@ class _GreetingTestFlow(PanelFlow):
         row.add_item(select)
         return row
 
-    def _missing(self) -> list[str]:
-        """The ``missing`` callable for ``_grant_url`` / ``_notice``."""
-        return self._perm_missing
+    async def _nothing_sent(self, interaction: discord.Interaction, problem: str) -> None:
+        """Re-render, then say why nothing was sent: a refusal of the greeting
+        channel's permissions through the engine (``refuse``: the verdict's text, the
+        grant sentence and the Grant permissions link it carries), anything else as a
+        plain notice. The layout is built first, from the same preflight as ``problem``
+        (building it runs the preflight again, so the verdict is read before)."""
+        refusal = self._refusal
+        layout = await self._build_layout()
+        if refusal is not None:
+            await self.refuse(interaction, refusal, title="Nothing was sent", layout=layout)
+            return
+        await self._refresh_then_notice(interaction, "Nothing was sent", problem, layout)
 
     def _button_row(
         self, *, with_send: bool = False, grant_url: Optional[str] = None,
@@ -279,10 +296,7 @@ class _GreetingTestFlow(PanelFlow):
 
         settings, channel, problem = await self._preflight()
         if problem:
-            await self._refresh_then_notice(
-                interaction, "Nothing was sent", problem, await self._build_layout(),
-                missing=self._missing,
-            )
+            await self._nothing_sent(interaction, problem)
             return
 
         member = self._target_member()
@@ -326,10 +340,7 @@ class _GreetingTestFlow(PanelFlow):
             )
             _settings, _channel, problem = await self._preflight()
             if problem:
-                await self._refresh_then_notice(
-                    interaction, "Nothing was sent", problem, await self._build_layout(),
-                    missing=self._missing,
-                )
+                await self._nothing_sent(interaction, problem)
                 return
             await self._render(interaction, await self._build_layout())
             await self._failure_notice(
@@ -363,9 +374,9 @@ def build_greeting_test_node() -> PanelNode:
     understate the New Members category badge. The engine renders an ``action``
     row as a bare label with no summary, which is what this should look like.
 
-    ``required_channel_perms`` is declared for ``check_channel_permissions``,
-    which the flow calls itself - an ``action`` node gets none of the engine's
-    automatic permission pre-checks.
+    The channel's permission need is the manifest's (``new_members_greeting``), which
+    the flow asks itself (``_preflight``) - an ``action`` node gets none of the
+    engine's automatic permission pre-checks.
     """
 
     async def _on_run(cog, interaction, guild, ctx: ActionContext) -> None:
@@ -380,6 +391,6 @@ def build_greeting_test_node() -> PanelNode:
             "looks, without waiting for somebody to join."
         ),
         on_run=_on_run,
-        required_channel_perms=_GREETING_CHANNEL_PERMS,
+        permission_feature=_GREETING_FEATURE,
     )
     return node

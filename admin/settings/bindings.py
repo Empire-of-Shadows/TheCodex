@@ -56,13 +56,99 @@ ROLE_ACCESS_PATH = "Panel Access Roles"
 # modals a support-aware on_error. Expected refusals never carry it.
 SUPPORT_INVITE_URL: str = _SUPPORT_INVITE_URL
 
-# Opt-in (2026-12-20, for top.gg): Manage Threads, Kick Members and Manage Channels are
-# not in the invite, so a refusal for a permission the bot lacks server-wide offers a
-# "Grant permissions" link to Discord's authorize page for the server
-# (admin/permission_checks.grant_permissions_url). Codex's own checks name their
-# permissions for it: panel_configs (`_while_on`, `_validate_ann_channel`) and the
-# PanelFlow screens (drops, trackers, greeting test).
+# Opt-in (2026-12-20, for top.gg): Manage Roles, Manage Threads, Kick Members and Manage
+# Channels are not in the invite, so a refusal for a permission the bot lacks server-wide
+# offers a "Grant permissions" link to Discord's authorize page for the server
+# (admin/permission_checks.grant_permissions_url). The manifest-backed checks carry it
+# from their verdict (the Send a Test Greeting screen too, through
+# PanelFlow.grant_link_for since 2026-12-21); this flag still turns it on for the
+# engine's older, non-manifest notices.
 PERMISSION_GRANT_LINKS: bool = True
+
+
+# ── Permission manifest (2026-12-21) ───────────────────────────────────────────
+# The panel's permission checks come from storage/settings/permissions.py (MANIFEST)
+# through the engine's evaluator ("Manifest-backed features" in admin/permission_checks).
+
+# The on/off settings the manifest reads, as their default when the guild config section
+# lacks the key entirely (the defaults in storage/settings/config_manager.py).
+# ``GuildConfig.from_dict`` already fills every modelled key, so this only matters for a
+# config built some other way.
+def _switch_default(path: str):
+    from storage.settings.config_manager import DEFAULT_CONFIG
+
+    section, _, key = path.partition(".")
+    return (DEFAULT_CONFIG.get(section) or {}).get(key, False)
+
+
+async def PERMISSION_VALUES(guild_id: int, paths: list[str]) -> dict:
+    """The RESOLVED settings at ``paths`` (dotted, into the guild config), read through
+    the typed config manager so the check sees what the bot acts on:
+
+    - a manifest switch: True/False as the bot reads it, the default filled in when the
+      server never set it (Auto-Kick, Greeting Messages, Whitelist System and the guide
+      are on by default);
+    - anything else: the value as the config manager resolved it (a channel or role id,
+      a list of ids, the tracked channels' dict, Thread Auto-Create's default True), None
+      when unset.
+
+    A read that fails raises, which the engine turns into its failure notice."""
+    from storage.permissions import read_path
+    from storage.settings.permissions import MANIFEST
+
+    cm = await get_config_manager()
+    cfg = await cm.get_config(guild_id)
+    switches = {switch.path for feature in MANIFEST.features.values() for switch in feature.when}
+    values: dict = {}
+    for path in paths:
+        section_name, _, key = path.partition(".")
+        section = getattr(cfg, section_name, None)
+        if not isinstance(section, dict) or not key:
+            values[path] = None
+        elif path in switches:
+            values[path] = bool(section[key] if key in section else _switch_default(path))
+        else:
+            values[path] = read_path(section, key)
+    return values
+
+
+def PERMISSION_INCIDENTS():
+    """The process-wide ``PermissionIncidents`` (storage/settings/incidents.py)."""
+    from storage.settings.incidents import get_incidents
+
+    return get_incidents()
+
+
+def _role_button_targets(node) -> set[str]:
+    """Every role id a guide or board layout's buttons toggle, at any depth (the
+    content shape the dashboard builder's ``_role_targets`` reads)."""
+    found: set[str] = set()
+    if isinstance(node, dict):
+        if node.get("action") == "role" and node.get("target"):
+            found.add(str(node["target"]).strip())
+        for value in node.values():
+            found |= _role_button_targets(value)
+    elif isinstance(node, list):
+        for value in node:
+            found |= _role_button_targets(value)
+    return found
+
+
+async def PERMISSION_TARGETS(guild_id: int, feature_key: str):
+    """The roles the Info Board (``board``) and the Guide (``guide``) role buttons hand
+    out in this server, read from their uploaded content (owner ruling 2026-12-21,
+    "Notice per role"): a role's incident closes on the panel once it is on no button.
+    None for any other feature, and when the content cannot be read (nothing is
+    closed then). A server with no board or guide offers no role."""
+    if feature_key == "board":
+        from Features.Board.board_store import board_store
+
+        return _role_button_targets(await board_store.get_board(guild_id) or {})
+    if feature_key == "guide":
+        from Features.Guide.guide_store import guide_store
+
+        return _role_button_targets(await guide_store.get_guide(guild_id) or {})
+    return None
 
 # The Codex panel is admin-only: there is no Mod tier. resolve_panel_role below
 # collapses anything that is not "admin" to "none". The engine's mod machinery

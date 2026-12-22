@@ -639,6 +639,24 @@ COLLECTIONS: dict[str, CollectionConfig] = {
         ]
     ),
 
+    # Open permission incidents (the storage engine's PermissionIncidents,
+    # storage/settings/incidents.py): one document per server and feature that stopped
+    # working for a missing Discord permission, {_id "<guild_id>:<feature>", guild_id
+    # (STRING), feature, missing, where, text, server_scope, first_seen, last_seen,
+    # count (integer Unix seconds)}. The Info Board and Guide role buttons keep one per
+    # role (the manifest's per_target, 2026-12-21): _id "<guild_id>:<feature>:<role_id>"
+    # plus a target field; no index change. The admin panel shows a feature's open incident on
+    # its page and closes it when the permission is back. Server-scoped: a departed
+    # server's incidents belong in the wipe (delete_many by string guild_id).
+    'permission_incidents': CollectionConfig(
+        name='PermissionIncidents',
+        database='Settings',
+        connection='primary',
+        indexes=[
+            IndexModel([('guild_id', 1)], name='guild_id_1'),
+        ]
+    ),
+
     'color_color_set_assignments': CollectionConfig(
         name='ColorSetAssignments',
         database='Settings',

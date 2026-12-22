@@ -6,6 +6,7 @@ import logging
 
 from storage.settings.config_manager import get_config
 from storage.log import get_logger
+from storage.permissions.guard import GuardRefused, guarded
 from Features.announcements.thread_name import render_thread_name
 
 logger = get_logger("Announcements")
@@ -181,7 +182,17 @@ class AnnouncementThreadCog(commands.Cog):
 
             thread = guild.get_thread(payload.message_id)
             if thread:
-                await thread.delete(reason="Parent announcement message was deleted")
+                # Under the permission guard (feature "announcement_auto_delete"):
+                # Manage Threads in the announcement channel is checked first, and a
+                # skip or Discord's refusal is recorded for the admin and logged
+                # below, as Forbidden was.
+                deleted = await guarded(
+                    guild, "announcement_auto_delete",
+                    lambda: thread.delete(reason="Parent announcement message was deleted"),
+                    channel=channel, where="announcement thread auto-delete",
+                )
+                if deleted.refused:
+                    raise GuardRefused(deleted)
                 logger.info(f"Deleted thread {thread.name} because parent message was deleted")
             else:
                 logger.debug(f"No thread found for deleted message {payload.message_id}")

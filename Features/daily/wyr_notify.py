@@ -32,6 +32,7 @@ from storage.settings.collections import db_manager
 from storage.settings.config_manager import get_config
 from admin.setup_notice import setup_notice_text
 from Features.role_safety import blocked_role_reason, is_blocked
+from storage.permissions.guard import GuardRefused, guarded, note_refusal
 
 logger = get_logger("WYRNotify")
 
@@ -294,25 +295,49 @@ async def apply_subscription(interaction: discord.Interaction, *, subscribe: boo
     already_has = role in member.roles
 
     if subscribe and not already_has and is_blocked(role, where="WYR notifications"):
+        # The member keeps this sentence; the admin gets the same refusal as a permission
+        # incident (the manifest's verdict for the role, 2026-12-21).
+        await note_refusal(guild, "wyr", role=role, where="WYR ping role opt-in",
+                           defer_incidents=True)
         await _reply(interaction, blocked_role_reason(role), None)
         return
 
+    # Both role changes run under the permission guard (feature "wyr", handed only the
+    # role: a WYR Channel problem never blocks them). A skip or Discord's refusal is
+    # recorded for the admin and answered with the same sentence (GuardRefused joins the
+    # Forbidden branch). A removal never clears the incident. The incident writes run in
+    # the background (defer_incidents=True, 2026-12-21), so the member's answer never
+    # waits on them; Codex.py drains them at shutdown.
     from Features.usage_tracking import record_success
     try:
         if subscribe and not already_has:
-            await member.add_roles(role, reason="WYR notifications: member opted in")
+            given = await guarded(
+                guild, "wyr",
+                lambda: member.add_roles(role, reason="WYR notifications: member opted in"),
+                role=role, role_use="assign", where="WYR ping role opt-in",
+                defer_incidents=True,
+            )
+            if given.refused:
+                raise GuardRefused(given)
             record_success(interaction, "wyr", "pings_on")
             logger.info(f"Gave WYR ping role to {member} ({member.id}) in guild {guild.id}")
             # Opting in clears any earlier "not interested" so the prompt works
             # normally again if they later opt back out and change their mind.
             await set_dismissed(guild.id, member.id, False)
         elif not subscribe and already_has:
-            await member.remove_roles(role, reason="WYR notifications: member opted out")
+            taken = await guarded(
+                guild, "wyr",
+                lambda: member.remove_roles(role, reason="WYR notifications: member opted out"),
+                role=role, role_use="remove", where="WYR ping role opt-out",
+                clear_on_success=False, defer_incidents=True,
+            )
+            if taken.refused:
+                raise GuardRefused(taken)
             record_success(interaction, "wyr", "pings_off")
             logger.info(f"Removed WYR ping role from {member} ({member.id}) in guild {guild.id}")
             # An explicit opt-out is an answer, not an accident - stop offering.
             await set_dismissed(guild.id, member.id, True)
-    except discord.Forbidden:
+    except (discord.Forbidden, GuardRefused):
         logger.warning(f"Forbidden managing WYR ping role for {member.id} in guild {guild.id}")
         await _reply(
             interaction,

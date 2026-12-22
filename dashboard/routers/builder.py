@@ -41,6 +41,15 @@ router = APIRouter(tags=["builder"])
 # A board button with action "house" is deliberately NOT checked here: this bot
 # never gives that role. TheHost does, and it refuses a house role with those
 # permissions both when an admin picks it and when a member joins.
+#
+# The check FAILS CLOSED (owner ruling 2026-12-21, design note "Permission System
+# Design" section 5: anything that gives a role fails closed): a layout with role
+# buttons is refused while the server's role list cannot be read, because the
+# dangerous-role rule cannot be judged without it. Until then it let the save through.
+
+ROLE_LIST_UNREADABLE = (
+    "Could not check the button roles against this server's role list. Try again in a moment."
+)
 
 
 def _role_targets(node: Any) -> set[str]:
@@ -62,7 +71,9 @@ async def _refuse_dangerous_role_buttons(guild_id: str, data: Any) -> None:
     if not targets:
         return
     roles = await discord_cache.guild_roles_raw(str(int(guild_id)))
-    for role in roles:  # empty when Discord could not be reached: let it through
+    if not roles:  # Discord could not be reached: fail closed
+        raise HTTPException(status_code=422, detail=ROLE_LIST_UNREADABLE)
+    for role in roles:
         if str(role["id"]) in targets:
             found = dangerous_role_permissions(role.get("permissions"))
             if found:

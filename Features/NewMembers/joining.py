@@ -10,6 +10,7 @@ from storage.settings.config_manager import get_config, GuildConfig
 from storage.settings.collections import db_manager
 from storage.settings.config_manager import get_guild_config_manager
 from storage.log import get_logger
+from storage.permissions.guard import GuardRefused, guarded, note_refusal
 from Features.role_safety import is_blocked
 from Features.NewMembers.dm_rate_limits import DmRateLimitStore
 from Features.NewMembers.pending_wipes import PendingWipeStore, aware as pending_wipe_aware
@@ -585,7 +586,6 @@ class GuildEventHandler:
                         # whitelist while away. Trusting it let a whitelisted member
                         # back in without the role.
                         try:
-                            from Features.NewMembers.admin.whitelist import WHITELIST_ROLE_COLOR
                             whitelist_role_name = guild_config.new_members["whitelist_role_name"]
                             role = None
                             if guild_config.new_members["whitelist_role_id"]:
@@ -593,19 +593,31 @@ class GuildEventHandler:
                             if not role:
                                 role = discord.utils.get(guild.roles, name=whitelist_role_name)
                             if not role:
-                                # Create role if it doesn't exist
-                                role = await guild.create_role(
-                                    name=whitelist_role_name,
-                                    color=WHITELIST_ROLE_COLOR,
-                                    reason="Whitelist role for new members with new accounts",
-                                    mentionable=False,
-                                    hoist=True
+                                # No whitelist role: the bot never creates one (owner
+                                # ruling 2026-12-21, "Admin picks or creates"; the panel
+                                # refuses switching the Whitelist System on without one).
+                                # The member still bypasses the kick and is greeted; no
+                                # role is given and nothing is recorded as assigned.
+                                raise RuntimeError(
+                                    "no whitelist role is set (New Members -> Whitelist Role)"
                                 )
                             if is_blocked(role, where="whitelist on join"):
+                                # The admin gets the same refusal as a permission
+                                # incident (the manifest's verdict, 2026-12-21).
+                                await note_refusal(guild, "new_members_whitelist", role=role,
+                                                   where="whitelist role on join")
                                 raise RuntimeError(
                                     f"whitelist role {role.name} carries moderator permissions"
                                 )
-                            await member.add_roles(role, reason="Whitelisted new member")
+                            # Under the permission guard: a skip or Discord's refusal is
+                            # recorded for the admin and logged below, as Forbidden was.
+                            given = await guarded(
+                                guild, "new_members_whitelist",
+                                lambda: member.add_roles(role, reason="Whitelisted new member"),
+                                role=role, role_use="assign", where="whitelist role on join",
+                            )
+                            if given.refused:
+                                raise GuardRefused(given)
 
                             # Update database
                             await whitelist_collection.update_one(
@@ -670,16 +682,26 @@ class GuildEventHandler:
             else:
                 self.logger.info(f"\n{s}Skipped DM to {member} due to rate limiting: {reason}\n")
 
+            # Under the permission guard (feature "new_members_auto_kick"): Kick Members
+            # is checked from the cache only, so the kick costs no extra request, and
+            # the incident record or clear is written in the background
+            # (defer_incidents) so the kick never waits on the database. A skip or
+            # Discord's refusal is logged as Forbidden always was.
             try:
-                await member.kick(
-                    reason=f"Account too new ({account_age.days} days old, requires {guild_config.new_members['account_age_requirement_days']})"
+                kicked = await guarded(
+                    guild, "new_members_auto_kick",
+                    lambda: member.kick(
+                        reason=f"Account too new ({account_age.days} days old, requires {guild_config.new_members['account_age_requirement_days']})"
+                    ),
+                    where="auto-kick on join", defer_incidents=True,
                 )
-                await self.update_guild_metrics(guild, "member_kick", member=member)
-                self.logger.info(f"\n{s}Kicked {member} due to account age ({account_age.days} days).\n")
-            except discord.Forbidden:
-                self.logger.error(
-                    f"\n{s}Cannot kick {member}: missing Kick Members permission or role hierarchy too low.\n"
-                )
+                if kicked.refused:
+                    self.logger.error(
+                        f"\n{s}Cannot kick {member}: missing Kick Members permission or role hierarchy too low.\n"
+                    )
+                else:
+                    await self.update_guild_metrics(guild, "member_kick", member=member)
+                    self.logger.info(f"\n{s}Kicked {member} due to account age ({account_age.days} days).\n")
             except Exception as e:
                 self.logger.error(f"\n{s}Failed to kick {member}: {e}\n")
             return
@@ -1671,6 +1693,12 @@ class GuildEventHandler:
             totals["embed_edit_rights"] = await col("embed_edit_rights").delete_many({"guild_id": gid_str})
             # Members' unposted embeds from the builder (kept 24 h after their last change).
             totals["embed_drafts"] = await col("embed_drafts").delete_many({"guild_id": gid_str})
+
+            # --- Permission incidents (stored since 2026-12-21) ---
+            # The open "the bot is missing a permission" records the panel and the
+            # dashboard show. Deleted straight from the collection, as every step
+            # here is, so a failure stops the pass and the wipe is retried.
+            totals["permission_incidents"] = await col("permission_incidents").delete_many({"guild_id": gid_str})
 
             # --- Usage counts and server list (stored since 2026-12-06) ---
             # The daily feature counts (their own 400 day TTL is no reason to keep

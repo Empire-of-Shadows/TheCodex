@@ -33,6 +33,7 @@ import { validateGuideSchema } from "../validators/guideValidator";
 import { validateGreetingSchema } from "../validators/greetingValidator";
 import { validateBoardSchema } from "../validators/boardValidator";
 import { checkNoDangerousContent } from "../validators/safeContent";
+import { useRefetchOnReturn } from "../_engine/hooks/useRefetchOnReturn";
 import ComponentPalette, { paletteLabel } from "../components/builder/ComponentPalette";
 import PageTreeEditor from "../components/builder/PageTreeEditor";
 import ResponseListEditor, { BOARD_MAIN_ID } from "../components/builder/ResponseListEditor";
@@ -567,6 +568,15 @@ export default function BuilderPage() {
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
   }, [canvasWidth]);
+
+  // Back on the tab (after renaming the server, or the bot joining it), the server
+  // shown in the header is read again. Only that guild entry changes; the editors and
+  // any unsaved work are untouched, and a failed read keeps what is shown.
+  const reloadGuild = useCallback(
+    () => api.guilds().then((list) => list.find((g) => g.id === guildId) ?? null),
+    [guildId],
+  );
+  useRefetchOnReturn(reloadGuild, setGuild);
 
   // ── Load data (one DB call on mount) ───────────────────────────────────
 

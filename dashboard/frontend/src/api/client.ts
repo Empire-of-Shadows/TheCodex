@@ -72,6 +72,14 @@ export interface PrivacyChanges {
 export const api = {
   me: () => apiFetch<User>("/api/me", { suppressAuthHandler: true }),
   guilds: () => apiFetch<Guild[]>("/api/guilds"),
+  // The same list while an invite watcher waits on one server: the backend asks Discord
+  // about that server first (`prefer`, engine bot_guild_ids_with).
+  guildsPreferring: (gid: string) =>
+    apiFetch<Guild[]>(`/api/guilds?prefer=${encodeURIComponent(gid)}`),
+  // Reads the member's own server list from Discord again (engine freshness route, at
+  // most once per 15 s per session server-side): a server just created or joined shows.
+  refreshSessionGuilds: () =>
+    apiFetch<{ refreshed: boolean }>("/api/session/refresh-guilds", { method: "POST" }),
   botInviteUrl: () => apiFetch<{ url: string }>("/api/bot-invite-url"),
   getUserActivity: (guildId?: string) =>
     apiFetch<UserActivity>(guildId ? `/api/user-activity?guild_id=${guildId}` : "/api/user-activity"),
@@ -158,11 +166,23 @@ export const api = {
 
   settings: (guildId: string) =>
     apiFetch<SettingsResponse>(`/api/guilds/${guildId}/settings`),
+  // `permission_warnings`: what the save found without refusing (a WYR ping role Discord
+  // will not ping), the engine's detail, or null. A refusal over the bot's permissions is
+  // the engine's detail too, read from the error with `permissionDetail`.
   saveSettings: (guildId: string, patch: SettingsPatch) =>
-    apiFetch<{ config: GuildSettings; warnings?: string[] }>(`/api/guilds/${guildId}/settings`, {
-      method: "PUT",
-      body: JSON.stringify(patch),
-    }),
+    apiFetch<{ config: GuildSettings; permission_warnings?: unknown }>(
+      `/api/guilds/${guildId}/settings`,
+      {
+        method: "PUT",
+        body: JSON.stringify(patch),
+      },
+    ),
+  /** What the switched-on features named could use but lack (the panel's warnings
+   *  block): `{warnings}`, the engine's detail or null. A read; asks Discord's cache. */
+  permissionWarnings: (guildId: string, features: readonly string[]) =>
+    apiFetch<{ warnings: unknown }>(
+      `/api/guilds/${guildId}/permission-warnings?features=${encodeURIComponent(features.join(","))}`,
+    ),
 
   auditLog: (
     guildId: string,

@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 from storage.settings.collections import db_manager
 from storage.log import get_logger
 from storage.settings.config_manager import get_config
-from admin.setup_notice import permission_notice_embed
+from storage.permissions.guard import GuardRefused, guarded, note_refusal
+from admin.setup_notice import permission_notice_embed, setup_notice_embed
 from admin.actions.whitelist_nodes import WhitelistPanelActions
 from Features.error_handler import mark_error_handled
 from Features.interaction_errors import (
@@ -22,8 +23,16 @@ logger = get_logger("WhitelistManager")
 
 # Configuration
 WHITELIST_ROLE_NAME = "Whitelisted New Member"
-WHITELIST_ROLE_COLOR = discord.Color.blue()
 ACCOUNT_AGE_REQUIREMENT_DAYS = 90  # Must match the age check in joining.py
+
+# With no whitelist role set the bot gives none and creates none (owner ruling
+# 2026-12-21, "Admin picks or creates"); /whitelist still saves the entry and tells the
+# admin where to set the role up.
+NO_WHITELIST_ROLE_DETAIL = "**Role Assigned:** No (no whitelist role is set)"
+WHITELIST_ROLE_SETUP_DETAIL = (
+    "The entry is saved, but new accounts get no whitelist role until one is picked "
+    "or created."
+)
 
 
 def has_whitelist_admin_app():
@@ -118,6 +127,17 @@ class WhitelistReasonModal(SupportAwareModalMixin, discord.ui.Modal, title="Whit
         # outcome of the write arrives as a followup.
         await self.card.refresh(interaction)
         await interaction.followup.send(embed=embed, ephemeral=True)
+        if result.get('setup_notice'):
+            # The entry was saved, but there is no whitelist role to give (the bot never
+            # creates one, owner ruling 2026-12-21): say where to set it up.
+            notice = await setup_notice_embed(
+                interaction.guild,
+                what="a whitelist role",
+                path="New Members -> Whitelist Role",
+                viewer=interaction.user,
+                detail=WHITELIST_ROLE_SETUP_DETAIL,
+            )
+            await interaction.followup.send(embed=notice, ephemeral=True)
 
 
 class WhitelistStateCard(SupportAwareViewMixin, discord.ui.LayoutView):
@@ -194,10 +214,9 @@ class WhitelistStateCard(SupportAwareViewMixin, discord.ui.LayoutView):
     def _resolve_whitelist_role(self) -> Optional[discord.Role]:
         """The configured whitelist role, if it exists. Read-only.
 
-        Same lookup order as ``_ensure_whitelist_role`` - configured id first,
-        then name - but this one never creates the role: "there is no such role"
-        is a legitimate answer here, and creating one while reporting on a
-        removal would be absurd.
+        Same lookup order as ``WhitelistGroup._find_whitelist_role`` - configured
+        id first, then name. Neither ever creates the role (owner ruling
+        2026-12-21): "there is no such role" is a legitimate answer.
         """
         role_id = self.new_members.get("whitelist_role_id")
         if role_id:
@@ -266,6 +285,11 @@ class WhitelistStateCard(SupportAwareViewMixin, discord.ui.LayoutView):
         """Whether whitelisting this person would hand them the role."""
         if self.account_age_days >= self.age_requirement_days:
             return f"**{self.role_name}:** not needed at their account age."
+        if self._resolve_whitelist_role() is None:
+            return (
+                "**Whitelist role:** none is set, so whitelisting them gives no "
+                "role. Pick or create one under **New Members -> Whitelist Role**."
+            )
         if self.in_guild:
             return (
                 f"**{self.role_name}:** whitelisting them now also gives them "
@@ -603,8 +627,11 @@ class WhitelistGroup(commands.Cog):
         except Exception as e:
             logger.debug(f"Could not deliver whitelist permission notice: {e}")
 
-    async def _ensure_whitelist_role(self, guild: discord.Guild) -> discord.Role:
-        """Ensure the whitelist role exists, create if needed."""
+    async def _find_whitelist_role(self, guild: discord.Guild) -> Optional[discord.Role]:
+        """The whitelist role: the configured one, else a role of the stored whitelist
+        role name (a server whose role the bot created before 2026-12-21 finds it this
+        way, as it always did). None when neither exists: the bot never creates the
+        role (owner ruling 2026-12-21, "Admin picks or creates")."""
         guild_config = await get_config(guild.id)
         role_name = guild_config.new_members["whitelist_role_name"]
 
@@ -613,24 +640,7 @@ class WhitelistGroup(commands.Cog):
             existing_role = guild.get_role(guild_config.new_members["whitelist_role_id"])
             if existing_role:
                 return existing_role
-        existing_role = discord.utils.get(guild.roles, name=role_name)
-        if existing_role:
-            return existing_role
-
-        # Create the role
-        try:
-            role = await guild.create_role(
-                name=role_name,
-                color=WHITELIST_ROLE_COLOR,
-                reason="Whitelist role for new members with new accounts",
-                mentionable=False,
-                hoist=True  # Display separately in member list
-            )
-            logger.info(f"Created whitelist role '{role_name}' in guild {guild.name}")
-            return role
-        except Exception as e:
-            logger.error(f"Failed to create whitelist role: {e}")
-            raise
+        return discord.utils.get(guild.roles, name=role_name)
 
     async def _resolve_user_identifier(self, guild: discord.Guild, identifier: str) -> Optional[tuple[int, str, bool]]:
         """
@@ -753,10 +763,13 @@ class WhitelistGroup(commands.Cog):
                         )
                         if assigned:
                             details += f"\n**Role Assigned:** Yes (account age: {age} days)"
+                        elif assigned is None:
+                            details += f"\n{NO_WHITELIST_ROLE_DETAIL}"
                     return {
                         'success': True,
                         'message': f"**{username}** (`{user_id}`) has been reactivated on the whitelist.",
-                        'details': details
+                        'details': details,
+                        'setup_notice': bool(member) and assigned is None,
                     }
 
             # Add to whitelist
@@ -785,6 +798,8 @@ class WhitelistGroup(commands.Cog):
             details = f"**User:** {username} (`{user_id}`)\n**Reason:** {reason}"
             if role_assigned:
                 details += f"\n**Role Assigned:** Yes (account age: {account_age} days)"
+            elif member and role_assigned is None:
+                details += f"\n{NO_WHITELIST_ROLE_DETAIL}"
             elif member:
                 details += f"\n**Role Assigned:** No (account age: {(datetime.now(timezone.utc) - member.created_at).days} days - no role needed)"
             else:
@@ -795,7 +810,8 @@ class WhitelistGroup(commands.Cog):
             return {
                 'success': True,
                 'message': f"Successfully added **{username}** to the whitelist!",
-                'details': details
+                'details': details,
+                'setup_notice': bool(member) and role_assigned is None,
             }
 
         except Exception as e:
@@ -811,17 +827,34 @@ class WhitelistGroup(commands.Cog):
         """Give an in-server member the whitelist role if their account is still new.
 
         Returns ``(assigned, account_age_days)``. Shared by a first add and a
-        reactivation, so both follow one rule.
+        reactivation, so both follow one rule. ``assigned`` is None (falsy, like
+        False) when the member needed the role but no whitelist role is set: nothing
+        is given or created, and the caller shows the admin the setup notice.
         """
         guild_config = await get_config(guild.id)
         account_age = (datetime.now(timezone.utc) - member.created_at).days
         if account_age >= guild_config.new_members["account_age_requirement_days"]:
             return False, account_age
         try:
-            role = await self._ensure_whitelist_role(guild)
+            role = await self._find_whitelist_role(guild)
+            if role is None:
+                logger.info(f"No whitelist role set in guild {guild.id}; {member} gets no role")
+                return None, account_age
             if is_blocked(role, where="whitelist"):
+                # The admin gets the same refusal as a permission incident (the
+                # manifest's verdict, 2026-12-21); the reply is unchanged.
+                await note_refusal(guild, "new_members_whitelist", role=role,
+                                   where="whitelist role by /whitelist")
                 return False, account_age
-            await member.add_roles(role, reason=f"Whitelisted by {interaction.user}")
+            # Under the permission guard: a skip or Discord's refusal is recorded for the
+            # admin and reported below as "not assigned", as Forbidden was.
+            given = await guarded(
+                guild, "new_members_whitelist",
+                lambda: member.add_roles(role, reason=f"Whitelisted by {interaction.user}"),
+                role=role, role_use="assign", where="whitelist role by /whitelist",
+            )
+            if given.refused:
+                raise GuardRefused(given)
             await whitelist_collection.update_one(
                 {'guild_id': str(guild.id), 'user_id': str(member.id)},
                 {'$set': {

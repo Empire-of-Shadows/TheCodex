@@ -32,6 +32,7 @@ from typing import Any, Dict, List
 import discord
 
 from storage.log import get_logger
+from storage.permissions.guard import GuardRefused, guarded
 from storage.settings.collections import db_manager
 from storage.settings.config_manager import get_config
 
@@ -291,7 +292,17 @@ class WhitelistPanelActions:
             if role is None or role not in member.roles:
                 return
 
-            await member.remove_roles(role, reason=reason)
+            # Under the permission guard (feature "new_members_whitelist"): a skip or
+            # Discord's refusal is recorded for the admin and lands in the except below,
+            # as Forbidden did, so the flag stays set. A removal never clears the incident.
+            taken = await guarded(
+                guild, "new_members_whitelist",
+                lambda: member.remove_roles(role, reason=reason),
+                role=role, role_use="remove", where="whitelist role taken back on removal",
+                clear_on_success=False,
+            )
+            if taken.refused:
+                raise GuardRefused(taken)
             # The role is off, so the stored flag has to follow it. The hourly
             # cleanup task clears the flag the same way when it removes the role;
             # leaving it set would tell a later re-add that the member still has

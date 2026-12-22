@@ -9,12 +9,16 @@ The third dead entry, ``drops_manager_role``, needs no module of its own: it is 
 single-role setting, so ``panel_configs.py`` builds it with the engine's ``role_leaf``
 factory straight onto the ``drops.manager_role_id`` config path.
 
-Shared session/cooldown/audit plumbing comes from ``PanelFlow``; see ``panel_flow.py``.
+Shared session/cooldown/audit plumbing comes from the engine's ``PanelFlow``
+(``admin/flow.py``).
 
-Note ``drops_manager_role`` deliberately does NOT set ``requires_role_manage``: the bot only
-ever *checks* whether a member holds that role (``DropsActions.has_drops_management``), it
-never assigns it, so it does not need Manage Roles or to outrank it. The drops posting
-channel does declare ``required_channel_perms`` - the daily post fails silently otherwise.
+Note ``drops_manager_role`` deliberately declares no permission need: the bot only ever
+*checks* whether a member holds that role (``DropsActions.has_drops_management``), it never
+assigns it, so it does not need Manage Roles or to outrank it. The drops posting channel and
+the tracked channels are declared in the permission manifest (feature ``drops``:
+``drops.channel_id`` and ``drops.tracker_channels``), and both flows ask it on a pick
+(``feature_save_refusal``) and on switching Updates & Drops on (``verdict_for``) - the daily
+post fails silently otherwise.
 """
 
 from __future__ import annotations
@@ -22,7 +26,8 @@ from __future__ import annotations
 import discord
 
 from storage.log import get_logger
-from ..permission_checks import channel_missing_permissions, check_channel_permissions
+from ..flow import PanelFlow
+from ..permission_checks import feature_save_refusal
 from ..views.drops_views import (
     TRACKER_CATEGORIES,
     build_drops_channel_view,
@@ -30,21 +35,18 @@ from ..views.drops_views import (
 )
 from ..views.panel_engine import ActionContext, PanelNode
 from .drops_actions import DropsActions
-from .panel_flow import PanelFlow
 
 logger = get_logger("DropsNodes")
 
-# Permissions the bot needs in the drops posting channel to publish the daily post.
-DROPS_CHANNEL_PERMS = ["view_channel", "send_messages", "embed_links"]
-
-# Tracked channels are only read for statistics, so the bot just needs to see them.
+# The drops posting channel needs View Channel, Send Messages and Embed Links for the
+# daily post (manifest feature ``drops``, ``drops.channel_id``).
 #
-# ``read_message_history`` used to be on this list and was an over-ask: the
-# tracker counts events straight off the gateway in ``on_message`` /
+# Tracked channels are only read for statistics, so the bot just needs to see them
+# (``drops.tracker_channels``). ``read_message_history`` used to be asked for and was an
+# over-ask: the tracker counts events straight off the gateway in ``on_message`` /
 # ``on_message_edit`` (``Features/updates-drops/drops-tracker.py`` :123, :180) and
 # never fetches a channel's history. Demanding it refuses channels the tracker
 # would count perfectly well, which is a wrong answer rather than a cautious one.
-_TRACKER_CHANNEL_PERMS = ["view_channel"]
 
 
 # ── Drops Channel ─────────────────────────────────────────────────────────────
@@ -98,12 +100,11 @@ class _DropsChannelFlow(PanelFlow):
         await self._render(interaction, await self._layout())
 
     async def _select_channel(self, interaction: discord.Interaction, channel_id: int) -> None:
-        ok, err = check_channel_permissions(self.node, self.guild, channel_id)
-        if not ok:
-            await self._notice(
-                interaction, "Cannot Use That Channel", err or "Please pick another channel.",
-                missing=lambda: channel_missing_permissions(self.node, self.guild, channel_id),
-            )
+        refusal = await feature_save_refusal(
+            self.cog, self.node, "drops", self.guild, [channel_id], title="Cannot Use That Channel",
+        )
+        if refusal is not None:
+            await self._send_ephemeral(interaction, refusal, "refusal")
             return
         if not self._allowed(interaction):
             await self._too_fast(interaction)
@@ -131,6 +132,11 @@ class _DropsChannelFlow(PanelFlow):
                 "otherwise the daily post has nowhere to go.",
             )
             return
+        if not enabled:
+            # The stored channels must still be ones the bot can use (2026-12-21).
+            verdict = await self.verdict_for("drops", overrides={"drops.enabled": True})
+            if await self.refuse(interaction, verdict, title="Cannot Enable"):
+                return
         if not self._allowed(interaction):
             await self._too_fast(interaction)
             return
@@ -159,7 +165,9 @@ def build_drops_channel_node() -> PanelNode:
         get_values=drops_channel_summary_values,
         summary_builder=drops_channel_summary_text,
         counts_as_setting=True,
-        required_channel_perms=DROPS_CHANNEL_PERMS,
+        # The channel picker's save is checked by the manifest (``_select_channel``).
+        permission_feature="drops",
+        permission_setting="drops.channel_id",
     )
     return node
 
@@ -220,13 +228,13 @@ class _DropsTrackerFlow(PanelFlow):
             )
             return
 
-        # Tracked channels are read for stats, so the bot needs to see their history.
-        ok, err = check_channel_permissions(_TRACKER_PERM_NODE, self.guild, channel_id)
-        if not ok:
-            await self._notice(
-                interaction, "Cannot Track That Channel", err or "Please pick another channel.",
-                missing=lambda: channel_missing_permissions(_TRACKER_PERM_NODE, self.guild, channel_id),
-            )
+        # Tracked channels are read for stats, so the bot needs to see them.
+        refusal = await feature_save_refusal(
+            self.cog, self.node, "drops", self.guild, [channel_id],
+            title="Cannot Track That Channel",
+        )
+        if refusal is not None:
+            await self._send_ephemeral(interaction, refusal, "refusal")
             return
         if not self._allowed(interaction):
             await self._too_fast(interaction)
@@ -284,16 +292,8 @@ def build_drops_tracker_node() -> PanelNode:
         get_values=drops_tracker_summary_values,
         summary_builder=drops_tracker_summary_text,
         counts_as_setting=True,
+        # Each tracked-channel pick is checked by the manifest (``_set_category``).
+        permission_feature="drops",
+        permission_setting="drops.tracker_channels",
     )
     return node
-
-
-# Permission-check carrier for the tracked-channel selects. `check_channel_permissions`
-# reads its requirement list off a PanelNode, and the tracker node itself needs a
-# different (read-only) set than the posting channel, so hand it a node declaring those.
-_TRACKER_PERM_NODE = PanelNode(
-    key="drops_tracker",
-    label="Tracked Channels",
-    kind="action",
-    required_channel_perms=_TRACKER_CHANNEL_PERMS,
-)

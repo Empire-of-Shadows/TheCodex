@@ -9,7 +9,7 @@ Unified startup sequence (mirrors Ecom / TheHost / ImperialReminder):
        → start the Uptime Kuma status push (only when KUMA_PUSH_URL_BOT is set)
     5. start_services(): bot.start raced against shutdown_event
     6. on_ready (idempotent via _init_done): Database Attachment → Cog Loading → Command Sync → Status Setup
-    7. shutdown_handler(): status push → health → DB → bot
+    7. shutdown_handler(): status push → health → IPC client → bot → permission incident writes → DB
 """
 
 import asyncio
@@ -43,6 +43,7 @@ from health_endpoint import (  # noqa: E402
 )
 from status_push import start_status_push, stop_status_push  # noqa: E402
 from ipc import close_client as close_ipc_client  # noqa: E402
+from storage.permissions.guard import drain_incidents  # noqa: E402
 from storage.settings.collections import db_manager  # noqa: E402
 
 # Guild that owns the private, guild-scoped slash commands (/status, /wyrbank).
@@ -56,6 +57,10 @@ HEALTH_PORT = 50010
 
 # The bot's Uptime Kuma push monitor. The dashboard pushes its own (KUMA_PUSH_URL_DASHBOARD).
 _status_push_task = None
+
+# How long shutdown waits for permission incident writes made in the background (the
+# Auto-Kick's defer_incidents) before cancelling them; they need the database.
+INCIDENT_DRAIN_SECONDS = 5
 
 app_logger = setup_application_logging(
     app_name=APPLICATION_NAME,
@@ -149,10 +154,14 @@ bot.event(on_ready)  # Register the event
 
 
 async def shutdown_handler():
-    """Graceful shutdown: status push → health server → IPC client → bot → database.
+    """Graceful shutdown: status push → health server → IPC client → bot →
+    permission incident writes → database.
 
     The bot closes BEFORE the database: ``bot.close()`` runs every cog_unload hook
-    (the usage counts' final flush among them), and those still write.
+    (the usage counts' final flush among them), and those still write. Permission
+    incident writes handed to the background (the Auto-Kick's ``defer_incidents``,
+    ``storage/permissions/guard.py`` ``drain_incidents``) get INCIDENT_DRAIN_SECONDS
+    after the bot closed, then are cancelled; they need the database too.
     """
     shutdown_start = time.perf_counter()
     logger.info("🛑 Initiating graceful shutdown...")
@@ -181,6 +190,13 @@ async def shutdown_handler():
             logger.info("✅ Bot connection closed")
     except Exception as shutdown_error:
         logger.error(f"❌ Error during bot shutdown: {shutdown_error}")
+
+    try:
+        # A record or clear the Auto-Kick handed to the background still needs the
+        # database: give it a moment before the connections close.
+        await drain_incidents(timeout=INCIDENT_DRAIN_SECONDS)
+    except Exception as e:
+        logger.error(f"❌ Error finishing permission incident writes: {type(e).__name__}")
 
     try:
         logger.info("🔄 Closing database connections...")

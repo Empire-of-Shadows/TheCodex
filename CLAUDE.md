@@ -37,7 +37,7 @@ master-owned `admin/bot_specific/codex/` subtree (edit that at
 
 | Dir | Vendored | Bot-owned |
 |---|---|---|
-| `admin/actions/` | the subpackages `collections/ config/ data/ discord_objects/ features/ structure/` | `__init__.py`, `*_actions.py`, `*_nodes.py`, `panel_flow.py` |
+| `admin/actions/` | the subpackages `collections/ config/ data/ discord_objects/ features/ structure/` | `__init__.py`, `*_actions.py`, `*_nodes.py` |
 | `admin/views/` | `__init__.py`, `base.py`, `panel_engine.py`, `panel_views.py` | the per-feature view modules |
 
 **Changing an engine master is a 7-repo operation.** `EmpireSystems/` is its **own git repo**,
@@ -94,37 +94,116 @@ TheHost's; unset means every house press reads as unavailable.
   yourself, or the setting saves and then fails silently at runtime.
 - **Switching a feature on re-checks the bot's permissions against what is STORED**
   (2026-12-17, after a sibling bot's feature was enabled where the bot could not work and
-  nobody was told). WYR's Enable button does it through `enforce_permissions=True` on its
-  menu; the on/off options (`nm_enabled`, `nm_auto_kick`, `nm_greeting_msg`,
-  `nm_whitelist_system`, `ann_thread_auto_create`, `ann_auto_delete`) through the engine's
-  `switch_on_validator`. A need is asked for only while the settings that use it are on:
+  nobody was told). WYR's Enable button does it through `permission_feature="wyr"` on its
+  menu, Member Suggestions' through `permission_feature="wyr_submissions"` on its menu
+  (2026-12-21: Enable is refused while the bot cannot post in the stored review channel);
+  the on/off options (`nm_enabled`, `nm_auto_kick`, `nm_greeting_msg`,
+  `nm_whitelist_system`, `ann_thread_auto_create`, `ann_auto_delete`, plus `guide_enabled`
+  for its switch-off clear) through the engine (2026-12-21, owner ruling, no drift): each
+  names its manifest switch in `permission_switch`, and the engine checks every feature
+  that switch starts (`Manifest.switch_check_features`; Thread Auto-Create through the
+  Announcements feature's `rechecked_by`),
+  refused "Cannot Enable" (it was "Invalid Selection" under the retired bot-owned
+  `_switch_on_check`; 23 approved parity entries record the title change).
+  A need is asked for only while the settings that use it are on:
   the three New Members sub-switches check nothing while Processing is off, and Manage
   Threads is asked for only while Auto-Delete Threads is on (on the switch, and on picking
-  the Announcement Channel through `_validate_ann_channel`), never on the channel's own
-  list. Announcements and Suggestions have no switch, so their flag only draws the
+  the Announcement Channel: the picker is a manifest save since 2026-12-21, and the
+  `announcement_auto_delete` need words its refusal itself through its `Refusal`, titled
+  "Invalid Selection", byte-identical to the retired `_validate_ann_channel`), never on
+  the channel's own list. Announcements and Suggestions have no switch, so their flag only draws the
   "Missing permissions" note on the page. A new on/off option must be wired or listed with
-  its reason in `test_panel_enable_permissions.py`, which fails otherwise. The guide stays
-  unchecked on purpose (see `GUIDE_CHANNEL_CONFIG`). The dashboard mirrors every one of
-  these in `SWITCH_NEEDS` (`dashboard/routers/settings.py`), the one exception to its
-  "changed values only" rule; `test_dashboard_enable_permissions.py` pins that table to
-  the panel, so a switch added on one side fails until the other has it.
-- **The invite asks for Manage Roles and nothing else elevated** (owner, 2026-12-19, for the
-  top.gg listing). Manage Threads (Auto-Delete Threads, off by default), Kick Members
-  (Auto-Kick) and Manage Channels (the Create Channel buttons) are granted by the admin who
-  wants them, so a new feature must not assume any of them, and Mention Everyone is never
-  asked for. That last one is why a saved WYR ping role that is not mentionable gets a
-  warning, not a refusal: `wyr_ping_role_warning` (the node's `post_save_hook`) in the panel,
-  `_wyr_ping_warning` and the save's `warnings` list in the dashboard.
+  its reason in `test_panel_enable_permissions.py`, which fails otherwise. Every permission
+  text the panel shows is pinned by `test_permission_adoption_parity.py` against a fixture
+  recorded before the manifest (never hand-edit it); a deliberate change is an entry in
+  `permission_parity_approved.json` with its reason. The guide stays
+  unchecked on purpose (see `GUIDE_CHANNEL_CONFIG`). The dashboard reads the same
+  manifest (2026-12-21, `dashboard/routers/settings.py` `_refuse_unusable`): every
+  switch the panel re-checks, the Tag Tracker, Boost Tracker, Updates & Drops and Member
+  Suggestions Enables included, is in `SWITCH_FEATURES` (the one exception to its
+  "changed values only" rule), and every picker setting in `SETTING_FEATURES`;
+  `test_dashboard_enable_permissions.py` pins both tables to the panel's own wiring, so a
+  switch or picker added on one side fails until the other has it.
+- **The invite asks for nothing elevated** (owner, 2026-12-21, for the top.gg listing:
+  309237763072, `INSTALL_PERMISSIONS_VALUE` in `storage/settings/permissions.py`, set in the
+  Developer Portal). Manage Roles (the WYR ping role, the whitelist and tag roles, the guide
+  and board role buttons), Manage Threads (Auto-Delete Threads, off by default), Kick
+  Members (Auto-Kick) and Manage Channels (the Create Channel buttons) are granted by the
+  admin who wants them, so a new feature must not assume any of them, and Mention Everyone
+  is never asked for. That last one is why a saved WYR ping role that is not mentionable
+  gets a warning, not a refusal: `wyr_ping_role_notice` (the node's `post_save_hook`) in the
+  panel, the save's `permission_warnings` (the manifest's ping warning) in the dashboard.
   Codex opts in to the engine's grant links (2026-12-20, `PERMISSION_GRANT_LINKS = True` in
   `admin/settings/bindings.py`): a panel refusal or "Missing permissions" note about a
   permission the bot lacks SERVER-WIDE carries a "Grant permissions" link to Discord's
   authorize page. The engine can only link what a check NAMES, so every bot-owned check
-  names its permissions from the same computation as its text: `_while_on` (the New Members
-  switches) and `_validate_ann_channel` carry `missing_permissions`, and the PanelFlow
-  screens pass `missing=` to `_notice` / `_refresh_then_notice` (drops channel and tracker,
-  Tag and Boost trackers, the greeting test page, which draws the link in its button row).
+  names its permissions from the same computation as its text: the on/off options and the
+  Announcement Channel are engine checks over the manifest (2026-12-21), the PanelFlow
+  screens of the drops channel and tracker and the Tag and Boost trackers refuse from the
+  manifest verdict (`verdict_for` / `refuse`, `feature_save_refusal`), which carries its
+  link, and the greeting test page draws its button from the same verdict
+  (`PanelFlow.grant_link_for`, 2026-12-21) and answers a refused Send with the engine's
+  `refuse` ("Nothing was sent"), so neither is behind `PERMISSION_GRANT_LINKS` any more.
   A new bot-owned permission refusal must do the same. Pinned by
   `test_permission_grant_links_codex.py`.
+- **Every elevated Discord call runs under the permission guard** (2026-12-21). Giving or
+  taking a role, kicking and deleting a thread go through the vendored
+  `storage.permissions.guard.guarded(guild, feature, action, ...)`, which checks the
+  manifest feature against the cache first (a skip makes no call), turns `Forbidden` into
+  a stored incident (`Settings.PermissionIncidents`, shown in the panel's "Needs
+  attention" line and on the dashboard, see the dashboard paragraph below),
+  and clears it on success. Every recorded feature is shown, re-checked and closed by a
+  panel page (2026-12-21): WYR Settings (`wyr`), Announcements (`announcement_auto_delete`)
+  and, through the engine's opt-in for a menu WITHOUT a feature,
+  `permission_incident_features` on New Members (Auto-Kick, Whitelist), Trackers
+  (`tag_tracker`), Guide (`guide`) and Info Board (`board`); their
+  "Missing permissions" notes are unchanged. `test_runtime_permission_guard.py`
+  `test_every_feature_a_site_names_is_shown_by_a_page` fails on a guarded feature no page
+  shows; `test_related_incident_pages.py` drives the four pages. The sites: board and
+  guide role buttons (`board` / `guide`), the WYR ping role (`wyr`), the tag tracker
+  (`tag_tracker`), the whitelist role on join, by `/whitelist`, by the hourly cleanup and
+  by the panel's removal (`new_members_whitelist`), Auto-Kick (`new_members_auto_kick`)
+  and the announcement thread delete (`announcement_auto_delete`, channel = the
+  announcement channel). The board and guide keep one incident PER ROLE (owner ruling
+  2026-12-21, "Notice per role": the manifest's `per_target`, every site passes
+  `target=role`), because their roles live in the uploaded content, not the settings: a
+  member given role B never closes role A's incident. Each role is its own block on the
+  page; a role deleted from the server or no longer a role button in the stored board or
+  guide (`PERMISSION_TARGETS` in `admin/settings/bindings.py`) is closed when the page is
+  drawn (a board edited but not re-posted still has the old buttons, so a press can open
+  it again). **The bot never creates the whitelist role** (owner ruling 2026-12-21, "Admin
+  picks or creates", as EcomRebuild): with no Whitelist Role picked it still finds a role
+  of the stored `whitelist_role_name` (servers whose role the bot created before keep
+  working, no data change), else gives none: the join logs it and still bypasses the kick,
+  `/whitelist` saves the entry, says no role was given and sends the setup notice. The
+  Whitelist System switch is refused going on while no Whitelist Role is set (the
+  manifest's `required` on `new_members_whitelist`, `test_whitelist_role_required.py`);
+  New Members Processing and a Clear of the role are not. Rules: the member reads exactly what a `Forbidden` gave them (a refusal
+  raises `GuardRefused` into the old `except discord.Forbidden` branch); `record_success`
+  only after the change landed; `is_blocked` stays BEFORE the guard; a removal never
+  clears an incident (`clear_on_success=False`); a loop over many members passes
+  `clear_on_success=False` and calls `clear_incident` once, only when it gave at least one
+  role and every change worked (the tag sweep's `_SweepTally`); a change the guard
+  refused mutated nothing, so the tag sweep does not throttle for it (`_sync_member`
+  returns False, as when the 403 raised past it); Auto-Kick and the
+  board, guide and WYR ping role presses pass `defer_incidents=True` so the kick or the
+  member's answer never waits on the database, and `Codex.py` drains
+  those writes after `bot.close()` and before the database closes. Where `is_blocked`
+  refuses a role with moderator powers (board, guide, WYR opt-in, whitelist on join and by
+  `/whitelist`, the tag tracker once per sweep), the engine's `note_refusal` records that
+  refusal under the site's feature so the admin sees it; the member's words do not change.
+  A switch saved OFF closes the incidents of every feature it switches off, since an off
+  feature does not run: the engine does it from the manifest (2026-12-21,
+  `Manifest.incidents_cleared_by_switch`) for the `permission_switch` options, Guide Enabled
+  among them, and the Tag Tracker flow's Disable (`PanelFlow.forget_switched_off`); the
+  bot-owned `admin/actions/switch_incidents.py` is retired. The dashboard's
+  `_clear_switched_off_incidents` is still its own copy until the dashboard round, pinned
+  equal to the manifest's by `test_switch_off_clears_incident.py`.
+  `where=` is a short call-site note, never member data. `test_runtime_permission_guard.py` walks every
+  bot-owned file (VENDORED copies and `dashboard/` left out) and fails on an elevated call
+  outside the guard that is not listed in its `UNGUARDED` with a reason;
+  `test_runtime_guard_sites.py` pins each site's behaviour. Known gap (engine): a dropped
+  WYR ping is only a warning in the engine's ping rules, so nothing records it yet.
 - **Panel access is checked on every press and every form submit, not only at open**
   (2026-12-19, owner requirement). A press on a session view is checked by the session
   (`synced_check` -> `auth.ensure_panel_access`): lost access answers privately, writes
@@ -142,6 +221,50 @@ TheHost's; unset means every house press reads as unavailable.
   engine `manage_guild_pre_check` does (2026-12-20): `_refuse_panel_access_change` in
   `routers/settings.py` asks `has_manage_guild(..., fresh=True)` only when the set of ids
   changes, and refuses 403. Pinned in `test_dashboard_access_role_cap.py`.
+- **The dashboard's settings save refuses what the panel refuses, in the panel's words**
+  (2026-12-21, the engine's dashboard permission pieces). After the section checks
+  (whitelists, types, list caps, the Manage Server re-ask), each changed or added role and
+  channel must be one of this server's, in plain text and FAILING CLOSED
+  (`_refuse_foreign_ids`); then `_refuse_unusable` judges, over ONE Discord read
+  (`dashboard_facts`), every changed picker setting (`SETTING_FEATURES`, the core's
+  `evaluate_setting`; Panel Access judges only the roles it adds, the drops tracker only
+  the channels it changes) and every switch going on (`SWITCH_FEATURES`, against what is stored), with values
+  built as the bot's `PERMISSION_VALUES` builds them, plus the Announcement Channel's
+  Manage Threads while Auto-Delete Threads is on in the dashboard's own words
+  (`_ann_delete_problem`; the panel's text is the manifest need's `Refusal` since
+  2026-12-21, and the dashboard moves onto it in the dashboard round). A refusal keeps the 400 status these refusals always had, with the engine's
+  detail `{message, problems, warnings, grant_url}` (message "Invalid Selection" when every
+  problem is Panel Access's): Panel Access refuses a managed role and @everyone, and a role
+  the bot hands out fails closed when the role list or the bot's place cannot be read (a
+  role tied with the bot's top role is accepted, Discord's lower-id tie-break). The board
+  builder keeps its own dangerous-role check and refuses role buttons (422) while the role
+  list cannot be read. A save that went through answers `permission_warnings` (the
+  manifest's ping warning), and one that CHANGED the WYR ping role, whitelist role or tag
+  role clears that feature's incident (`_clear_changed_role_incidents`, one `delete_one`
+  per feature through `db.clear_permission_incident`, never failing the save; a
+  per-role feature, the guide or board, is one `delete_many` of every role's record). The
+  panel does the same
+  (owner ruling 2026-12-21, as TheHost), through the engine since 2026-12-21: the WYR Ping
+  Role and Whitelist Role pickers' save, Clear and Create (`feature_after_save` /
+  `feature_after_clear`) and the Tag Tracker flow's role pick
+  (`PanelFlow.forget_changed_role`) close the incidents of the features the manifest names
+  (`Manifest.incidents_cleared_by_role`), only after a save that went through and
+  only when the stored ids changed, through the guard's write ordering; the bot-owned
+  `admin/actions/role_incidents.py` is retired. The dashboard's `_ROLE_INCIDENT_FEATURES`
+  is pinned equal to the manifest's by `test_role_change_clears_incident.py`. `GET /guilds/{id}/permission-warnings?features=` (read gate) answers the warnings
+  of the named features that are on. `app.py` mounts the engine's
+  `make_permission_router` (incidents, read-only through `db.permission_incidents()`, at
+  most 100) and `make_freshness_router` (forget-cache, refresh-guilds). The page shows a
+  refusal or warnings under the section through the engine `PermissionProblem` (Grant
+  permissions is a `WatchedLink` that re-sends the exact refused save while the section is
+  unchanged), each section's open incidents (`SECTION_FEATURES` in `AdminSettingsPage.tsx`,
+  `components/PermissionIncidents.tsx`) and every incident on the server overview; the
+  invite links are `WatchedLink`s and `GET /guilds?prefer=` asks Discord about that server
+  first (`bot_guild_ids_with`). Pinned by `test_dashboard_permission_parity.py` (138 cases
+  recorded from the code before the move; a change is an entry in
+  `dashboard_permission_parity_approved.json` of an allowed kind, never a re-record),
+  `test_dashboard_enable_permissions.py`, `test_dashboard_required_and_create.py` and
+  `test_dashboard_permission_routes.py`.
 - **Render bespoke flows through `cog._rebind_session_view(ctx.session, layout)`.** A freshly
   built `LayoutView` otherwise loses the panel's author lock and runs on its own 300s timeout
   instead of the session's shared idle timer. (The vendored `info_action` does not do this -
@@ -174,8 +297,10 @@ TheHost's; unset means every house press reads as unavailable.
   not reliably land.
 - **One response per interaction.** To both refresh a screen and explain something, spend the
   response on the re-render and deliver the explanation as a `followup`.
-- `admin/actions/panel_flow.py` (`PanelFlow`) exists so you do not re-derive the six points
-  above. Subclass it for any new bespoke action flow.
+- `PanelFlow` (`from admin.flow import PanelFlow`; engine-owned and VENDORED since
+  2026-12-21, it was the bot-owned `admin/actions/panel_flow.py`) exists so you do not
+  re-derive the six points above. Subclass it for any new bespoke action flow; change it in
+  the engine master.
 
 ### Storage / config
 
@@ -317,7 +442,8 @@ TheHost's; unset means every house press reads as unavailable.
   `_cleanup_guild_data` deletes the four collections above, `PendingGuildWipes` LAST (a failed
   wipe keeps its record for the retry); since 2026-12-08 it also deletes the server's
   `ServerData.UsageDaily` rows (otherwise kept 400 days by their TTL) and its
-  `ServerData.GuildDirectory` record; m19's `FULL_WIPE` mirrors the list and
+  `ServerData.GuildDirectory` record, and since 2026-12-21 its open permission incidents
+  (`Settings.PermissionIncidents`); m19's `FULL_WIPE` mirrors the list and
   `test_m19_full_wipe.py` pins the parity. Per-member documents (`DmRateLimits`,
   `EmbedEditRights`, `EmbedDrafts`) are in the dashboard's `distinct_guild_ids` / `export_all` / `delete_all`
   (`dashboard/services/user_data.py`, accessors in `dashboard/db.py`) and on the Privacy and

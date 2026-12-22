@@ -16,8 +16,10 @@ import MemberEntitlements from "../components/overview/MemberEntitlements";
 import { adminSignals, memberSignals } from "../components/overview/signals";
 import { DashHero } from "../_engine/components/DashHero";
 import SignalStrip, { type Signal } from "../_engine/components/overview/SignalStrip";
+import { WatchedLink } from "../_engine/components/overview/WatchedLink";
 import { formatError } from "../_engine/api/formatError";
 import { useRefetchOnReturn } from "../_engine/hooks/useRefetchOnReturn";
+import { PermissionIncidents, usePermissionIncidents } from "../components/PermissionIncidents";
 
 /**
  * One server, from where the member stands in it.
@@ -103,6 +105,9 @@ export default function OverviewPage() {
   // hands over new guild objects, and the pane must reload only when one of
   // these changes (the bot was added), never for a new member count or name.
   const botReady = guild !== null && guild.bot_in_guild && !guild.setup_required;
+
+  // What the bot was refused while running (admins only; the route is admin-gated).
+  const [incidents, setIncidents] = usePermissionIncidents(guildId, isAdminPane);
 
   useEffect(() => {
     if (loading) return;
@@ -233,14 +238,17 @@ export default function OverviewPage() {
               </p>
               <div className="admin-actions">
                 {inviteUrl ? (
-                  <a
+                  // Watched: once the bot is in, the page changes within about 5 s.
+                  <WatchedLink<Guild[]>
                     className="btn btn-primary"
                     href={`${inviteUrl}&guild_id=${guild.id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    load={() => api.guildsPreferring(guild.id)}
+                    done={(list) => list.some((g) => g.id === guild.id && g.bot_in_guild)}
+                    onValue={setGuilds}
+                    watchingChildren="Waiting for TheCodex to join..."
                   >
                     Invite TheCodex
-                  </a>
+                  </WatchedLink>
                 ) : (
                   <span className="guild-invite-hint">Bot not in this server yet.</span>
                 )}
@@ -283,6 +291,7 @@ export default function OverviewPage() {
             <h2 className="section-title" style={{ margin: "28px 0 12px" }}>
               Server overview
             </h2>
+            <PermissionIncidents guildId={guildId} incidents={incidents} onIncidents={setIncidents} />
             <AdminOverview overview={pane.overview} />
             {pane.entitlements && (
               <>

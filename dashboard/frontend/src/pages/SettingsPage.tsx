@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import type { Guild, User } from "../api/types";
 import AppHeader from "../components/AppHeader";
 import { GuildWebScene } from "../_engine/components/GuildWebScene";
+import { WatchedLink } from "../_engine/components/overview/WatchedLink";
 import { useRefetchOnReturn } from "../_engine/hooks/useRefetchOnReturn";
 
 /** Real Discord icon for a guild, or null so the scene draws its generated orb.
@@ -64,7 +65,16 @@ export default function SettingsPage() {
         {inviteUrl && (
           <>
             {" "}
-            <a href={inviteUrl} target="_blank" rel="noreferrer">Invite TheCodex to a server</a>.
+            {/* Watched: a server the bot joins shows within about 5 s. */}
+            <WatchedLink<Guild[]>
+              href={inviteUrl}
+              load={api.guilds}
+              done={(list) => list.some((g) => g.panel_role !== "none" && g.bot_in_guild)}
+              onValue={setGuilds}
+              forget={api.refreshSessionGuilds}
+            >
+              Invite TheCodex to a server
+            </WatchedLink>.
           </>
         )}
       </p>
@@ -117,6 +127,7 @@ export default function SettingsPage() {
                     guild={selected}
                     inviteUrl={inviteUrl}
                     onNavigate={(path) => navigate(path)}
+                    onGuilds={setGuilds}
                   />
                 </>
               )}
@@ -132,10 +143,13 @@ function SettingsActionPanel({
   guild,
   inviteUrl,
   onNavigate,
+  onGuilds,
 }: {
   guild: Guild;
   inviteUrl: string | null;
   onNavigate: (path: string) => void;
+  /** Takes the server list the invite watch reads, so the node changes once the bot is in. */
+  onGuilds: (list: Guild[]) => void;
 }) {
   const iconUrl = guildIconUrl(guild);
 
@@ -156,14 +170,16 @@ function SettingsActionPanel({
       <div className="settings-blob__actions">
         {!guild.bot_in_guild ? (
           inviteUrl && (
-            <a
+            <WatchedLink<Guild[]>
               className="btn btn-primary"
               href={`${inviteUrl}&guild_id=${guild.id}`}
-              target="_blank"
-              rel="noopener noreferrer"
+              load={() => api.guildsPreferring(guild.id)}
+              done={(list) => list.some((g) => g.id === guild.id && g.bot_in_guild)}
+              onValue={onGuilds}
+              watchingChildren="Waiting for TheCodex to join..."
             >
               Invite TheCodex
-            </a>
+            </WatchedLink>
           )
         ) : (
           <>

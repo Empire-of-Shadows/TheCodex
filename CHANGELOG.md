@@ -1,5 +1,55 @@
 # Changelog
 
+## [Unreleased] - 2026-12-21 (permission problems you can see and fix)
+
+### Added
+- **Admins are told when a missing permission stops the bot.** If the bot cannot hand out or
+  take back a role (Board and Guide role buttons, the WYR ping role, the whitelist role, the
+  server tag role), cannot kick a too-new account for Auto-Kick, or cannot remove an
+  announcement's thread, the admin panel now shows it under "Needs attention" and on that
+  feature's page with a Grant permissions button, and the web dashboard shows it on the
+  server overview and on that feature's settings. Board and Guide role buttons show each
+  broken role on its own, so one working role never hides another. A notice clears by itself
+  once the bot manages it again, when you switch the feature off, or when you pick a
+  different role. Before, these failed quietly and only showed in the bot's logs.
+- **A role with moderator powers that the bot refuses to hand out is reported too.** When a
+  role button, the WYR ping role, the whitelist or the tag tracker would give out such a role,
+  the admin panel now says so under "Needs attention". Members see the same message as
+  before.
+
+### Changed
+- **The bot no longer asks for Manage Roles when it is invited.** It asks for it only when you
+  use something that gives out roles, with a button to grant it. The invite now holds only the
+  basic permissions every server gives.
+- **Board and Guide role buttons check the bot's role first.** A role placed above the bot's
+  own role is now caught before the bot tries, and the admin is told. Members see the same
+  message as before.
+- **Switching on Tag Tracker, Boost Tracker, Updates & Drops or Member Suggestions now checks
+  the bot can do the job first,** in the admin panel and on the dashboard, and tells you what
+  is missing (with a Grant permissions button) instead of switching on and quietly doing
+  nothing.
+- **The warning about a WYR ping role the daily question cannot ping now offers both fixes:**
+  a button to let the bot mention it, or making the role mentionable.
+- **The web dashboard checks settings the same way the admin panel does,** uses the same words,
+  lists every problem at once, and shows a Grant permissions button. It notices within a few
+  seconds when you invite the bot or grant a permission, and the embed builder page picks up a
+  newly added server when you come back to it.
+- **Changing a role in the panel or on the dashboard clears an old problem about the previous
+  role,** so the bot judges the new one fresh.
+- **The bot no longer makes a whitelist role by itself.** Pick or create one under New Members
+  > Whitelist Role. The Whitelist System cannot be switched on until one is set, and
+  `/whitelist` tells you when no role was given. A whitelist role the bot made earlier keeps
+  working.
+- **Switching on New Members Processing, Auto-Kick, Greeting Messages, the Whitelist System
+  or the announcement thread options** now refuses under the heading "Cannot Enable", the
+  same heading every other switch uses. The message itself is unchanged.
+
+### Fixed
+- **The dashboard no longer lets an integration-managed role or @everyone open the admin
+  panel.** The panel already refused these; the dashboard's Settings page accepted them.
+- **The dashboard no longer saves a role setting or embed builder role buttons it could not
+  check** against the server's roles. It asks you to try again instead.
+
 ## [Unreleased] - 2026-12-20 (permission names match Discord)
 
 ### Changed

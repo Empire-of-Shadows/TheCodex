@@ -34,8 +34,13 @@ from dashboard.routers.user_data import router as user_data_router
 from dashboard.routers.entitlements import router as entitlements_router
 from dashboard.routers.discord_objects import router as discord_objects_router
 from dashboard.routers.staff import router as staff_router
+from dashboard._engine.freshness import make_freshness_router
+from dashboard._engine.permissions import make_permission_router
+from dashboard.auth.dependencies import get_current_user
+from dashboard.auth.panel_role import require_guild_admin, require_guild_admin_for_write
 from status_push import start_status_push, stop_status_push
 from storage.log import get_logger
+from storage.settings.permissions import MANIFEST
 
 # Configure the sinks before anything logs. Without this the process keeps
 # loguru's default DEBUG handler and prints every library's debug output; with
@@ -138,6 +143,28 @@ app.include_router(user_data_router, prefix="/api")
 app.include_router(entitlements_router, prefix="/api")
 app.include_router(discord_objects_router, prefix="/api")
 app.include_router(staff_router, prefix="/api")
+# The permission system's engine routes (2026-12-21, as on TheHost's dashboard).
+# GET /guilds/{id}/permission-incidents: the bot's open runtime permission failures for
+# one server, behind the read gate, reading Settings.PermissionIncidents through
+# ``find`` only (never a write). POST /session/refresh-guilds and
+# POST /guilds/{id}/forget-cache: what the invite and Grant permissions watchers call,
+# the second behind the write gate (fresh). Both POSTs are covered by the CSRF
+# middleware like every other mutating request.
+app.include_router(
+    make_permission_router(
+        guild_admin=require_guild_admin,
+        incidents_collection=db.permission_incidents,
+        manifest_getter=lambda: MANIFEST,
+    ),
+    prefix="/api",
+)
+app.include_router(
+    make_freshness_router(
+        current_user=get_current_user,
+        guild_admin=require_guild_admin_for_write,
+    ),
+    prefix="/api",
+)
 
 
 # Each database gets this long to answer. Both pings run at once, so /health stays inside

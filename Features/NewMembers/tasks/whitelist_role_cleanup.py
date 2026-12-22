@@ -5,6 +5,7 @@ from typing import List
 
 from storage.settings.collections import db_manager
 from storage.log import get_logger
+from storage.permissions.guard import GuardRefused, guarded
 from storage.settings.config_manager import get_config
 
 logger = get_logger("WhitelistRoleCleanup")
@@ -119,8 +120,23 @@ class WhitelistRoleCleanupTask(commands.Cog):
                         if not role:
                             role = discord.utils.get(guild.roles, name=guild_config.new_members["whitelist_role_name"])
                         if role and role in member.roles:
+                            # Under the permission guard (feature
+                            # "new_members_whitelist"): a skip or Discord's refusal is
+                            # recorded for the admin and counted as an error below, as
+                            # Forbidden was. Only removals run here and a removal never
+                            # clears the incident, so this loop clears nothing.
                             try:
-                                await member.remove_roles(role, reason=f"Account aged out ({account_age_days} days old)")
+                                taken = await guarded(
+                                    guild, "new_members_whitelist",
+                                    lambda: member.remove_roles(
+                                        role, reason=f"Account aged out ({account_age_days} days old)"
+                                    ),
+                                    role=role, role_use="remove",
+                                    where="whitelist role taken back when the account aged out",
+                                    clear_on_success=False,
+                                )
+                                if taken.refused:
+                                    raise GuardRefused(taken)
                                 logger.info(f"Removed whitelist role from {member} (account age: {account_age_days} days)")
                             except Exception as role_error:
                                 logger.error(f"Failed to remove role from {member}: {role_error}")

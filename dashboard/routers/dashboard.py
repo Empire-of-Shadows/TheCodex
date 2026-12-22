@@ -55,16 +55,11 @@ async def me(session: dict = Depends(get_current_user)):
     }
 
 
-async def _fetch_bot_guild_ids(max_age: float | None = None) -> set[str]:
-    """The set of guild IDs the bot is currently in (engine TTL + single-flight cache).
-
-    ``max_age`` asks for a list no older than that many seconds; the engine raises
-    it to its floor (15 s, counted per attempt). Omitted, the call is the engine's
-    plain 300 s cache, exactly as before.
-    """
-    if max_age is None:
-        return await discord_cache.bot_guild_ids()
-    return await discord_cache.bot_guild_ids(max_age=max_age)
+async def _fetch_bot_guild_ids() -> set[str]:
+    """The set of guild IDs the bot is currently in (engine TTL + single-flight cache,
+    the plain 300 s list). ``GET /guilds`` asks about a managed server missing from it
+    through ``bot_guild_ids_with`` instead."""
+    return await discord_cache.bot_guild_ids()
 
 
 async def _guild_ids_with_config(guild_ids: list[str]) -> set[str]:
@@ -102,7 +97,7 @@ async def _guild_member_counts(guild_ids: list[str]) -> dict[str, int]:
 
 
 @router.get("/guilds")
-async def guilds(session: dict = Depends(get_current_user)):
+async def guilds(session: dict = Depends(get_current_user), prefer: str | None = None):
     """Return the user's guilds, with bot status + role.
 
     Includes every session guild where the user holds MANAGE_GUILD (shown even
@@ -116,22 +111,22 @@ async def guilds(session: dict = Depends(get_current_user)):
         return []
 
     all_ids = [g["id"] for g in session_guilds]
+    # A server the user manages but the bot is not in may be one they have just
+    # invited it to, and the cached list can be up to 300 s old. The engine asks
+    # Discord about each such server directly (bot_guild_ids_with, design note
+    # "Permission System Design" section 6: at most five per call, the longest-unasked
+    # first, each answer kept 10 s), instead of refetching the whole list. ``prefer``
+    # is the server an invite watcher is waiting on, asked first; it only orders the
+    # managed servers and is never asked otherwise.
+    managed_ids = [
+        g["id"] for g in session_guilds
+        if (int(g.get("permissions", 0)) & MANAGE_GUILD_PERMISSION) == MANAGE_GUILD_PERMISSION
+    ]
     bot_guild_ids, configured_ids, member_counts = await asyncio.gather(
-        _fetch_bot_guild_ids(),
+        discord_cache.bot_guild_ids_with(managed_ids, prefer=(prefer,) if prefer else ()),
         _guild_ids_with_config(all_ids),
         _guild_member_counts(all_ids),
     )
-
-    # A server the user manages but the bot is not in may be one they have just
-    # invited it to: the cached list can be up to 300 s old, so ask again, as fresh
-    # as the engine allows (max_age 0 is raised to its 15 s floor), and use that
-    # answer for the whole response.
-    if any(
-        (int(g.get("permissions", 0)) & MANAGE_GUILD_PERMISSION) == MANAGE_GUILD_PERMISSION
-        and g["id"] not in bot_guild_ids
-        for g in session_guilds
-    ):
-        bot_guild_ids = await _fetch_bot_guild_ids(max_age=0.0)
 
     # Resolve panel roles only for bot-present guilds (role config can't exist
     # otherwise), so the fan-out stays bounded.
@@ -178,11 +173,14 @@ async def bot_invite_url():
 
     # Bare install link: scopes and the permission set come from the app's Default
     # Install Settings in the Discord Developer Portal, so the portal is the one place
-    # they are set and nothing here can drift from it. Portal set (changed by the owner
-    # 2026-12-19): 309506198528 - View Channel, Send Messages, Send Messages in Threads,
-    # Embed Links, Attach Files, Read Message History, Create Public Threads, Manage
-    # Roles. Manage Threads (Auto-Delete Threads), Kick Members (Auto-Kick) and Manage
-    # Channels (the Create Channel buttons) are granted by the admin who wants them.
+    # they are set and nothing here can drift from it. Portal set (owner, 2026-12-21):
+    # 309237763072 (storage/settings/permissions.py INSTALL_PERMISSIONS_VALUE) - View
+    # Channel, Send Messages, Send Messages in Threads, Embed Links, Attach Files, Read
+    # Message History, Create Public Threads. Nothing elevated: Manage Roles (the WYR
+    # ping role, the whitelist role, the tag role, the guide and board role buttons),
+    # Manage Threads (Auto-Delete Threads), Kick Members (Auto-Kick) and Manage
+    # Channels (the Create Channel buttons) are asked for by the feature that needs
+    # them, with a Grant permissions button.
     url = f"https://discord.com/oauth2/authorize?client_id={bot_id}"
     return {"url": url}
 

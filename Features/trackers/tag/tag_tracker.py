@@ -30,6 +30,7 @@ from discord.ext import commands, tasks
 
 from storage.settings.config_manager import get_config, get_guild_config_manager
 from storage.log import get_logger
+from storage.permissions.guard import clear_incident, guarded, note_refusal
 from Features.role_safety import has_dangerous_permissions, is_blocked
 
 # Logger
@@ -81,6 +82,21 @@ def _tag_identity(user: discord.abc.User) -> tuple:
     return (p.id, p.identity_enabled, p.tag)
 
 
+class _SweepTally:
+    """One server's hourly sweep: how many roles were given, and whether any change
+    failed. The sweep touches many members, so no single change clears the Tag Tracker
+    incident; the sweep clears it once at the end, when it gave at least one role and
+    every change it made worked (a removal alone never clears it). ``noted``: the
+    dangerous-role refusal was already recorded once this sweep."""
+
+    __slots__ = ("added", "failed", "noted")
+
+    def __init__(self):
+        self.added = 0
+        self.failed = False
+        self.noted = False
+
+
 class TagTracker(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -96,22 +112,52 @@ class TagTracker(commands.Cog):
         if self.check_tags.is_running():
             self.check_tags.cancel()
 
-    async def _safe_role_change(self, member: discord.Member, role: discord.Role, *, add: bool) -> bool:
+    async def _safe_role_change(self, member: discord.Member, role: discord.Role, *, add: bool,
+                                clear_on_success: bool = True) -> bool:
         """Add or remove a role with 429 retry handling. Returns True on success.
 
         Never ADDS a role carrying moderator powers (Features/role_safety.py);
         removing it still works, so wearers who drop the tag lose it as before.
         The refusal is logged once per sweep in _resolve_tag_settings, not here.
+
+        Both changes run under the permission guard (feature "tag_tracker"): Manage
+        Roles, a managed role and the role's place below the bot are checked from the
+        cache first, and a skip or Discord's refusal is recorded for the admin and
+        returns False (it used to raise Forbidden to the caller's log). A given role
+        clears the incident unless ``clear_on_success`` is False (the hourly sweep
+        clears it once, at its end); a removal never clears it.
         """
+        result = await self._role_change(member, role, add=add, clear_on_success=clear_on_success)
+        return result is not None and result.ok
+
+    async def _role_change(self, member: discord.Member, role: discord.Role, *, add: bool,
+                           clear_on_success: bool = True):
+        """``_safe_role_change``'s work: the guard's ``GuardResult`` for the change, or
+        None when no change was tried (a dangerous role is never added) or the 429
+        retries ran out. ``_sync_member`` reads ``refused`` from it, because a refused
+        change mutated nothing and must not be throttled as one."""
         if add and has_dangerous_permissions(role):
-            return False
+            return None
         for _attempt in range(3):
             try:
                 if add:
-                    await member.add_roles(role)
+                    changed = await guarded(
+                        member.guild, "tag_tracker", lambda: member.add_roles(role),
+                        role=role, role_use="assign", where="tag tracker role given",
+                        clear_on_success=clear_on_success,
+                    )
                 else:
-                    await member.remove_roles(role)
-                return True
+                    changed = await guarded(
+                        member.guild, "tag_tracker", lambda: member.remove_roles(role),
+                        role=role, role_use="remove", where="tag tracker role taken back",
+                        clear_on_success=False,
+                    )
+                if changed.refused:
+                    logger.warning(
+                        f"Tag role change refused for {member.name} in {member.guild.id}: "
+                        f"a permission is missing (recorded for the admin)"
+                    )
+                return changed
             except discord.HTTPException as e:
                 if e.status == 429:
                     retry_after = getattr(e, 'retry_after', 5.0)
@@ -119,7 +165,7 @@ class TagTracker(commands.Cog):
                     await asyncio.sleep(retry_after)
                 else:
                     raise
-        return False
+        return None
 
     async def _resolve_tag_settings(self, guild: discord.Guild) -> Optional[discord.Role]:
         """The tracked role if tag tracking is active for this guild, else None."""
@@ -133,7 +179,7 @@ class TagTracker(commands.Cog):
         if not role:
             logger.warning(f"Tag role {role_id} not found in guild {guild.name}. Skipping.")
             return None
-        is_blocked(role, where="tag tracker")  # logs; adds are refused in _safe_role_change
+        is_blocked(role, where="tag tracker")  # logs; adds are refused in _role_change, noted in _sync_member
         return role
 
     async def _remember_tag(self, guild: discord.Guild, tag: Optional[str]) -> None:
@@ -152,12 +198,20 @@ class TagTracker(commands.Cog):
         if await mgr.save_config(config):
             logger.info(f"Learned server tag for {guild.name} from its members: {old!r} -> {tag!r}")
 
-    async def _sync_member(self, member: discord.Member, role: discord.Role) -> bool:
+    async def _sync_member(self, member: discord.Member, role: discord.Role, *,
+                           tally: Optional[_SweepTally] = None) -> bool:
         """Reconcile one member's tag role against their cached primary_guild.
 
         Reads ``member.primary_guild`` straight from the gateway-populated cache -
         no per-member ``fetch_user`` call - so a full sweep costs zero API calls
         in the steady state. Returns True if a role change was actually made.
+
+        ``tally`` is the hourly sweep's: given, no single change clears the permission
+        incident and the outcome is counted there instead (``_SweepTally``).
+
+        A change the permission guard refused (skipped before any call, or Discord's
+        403) mutated nothing, so it returns False and the sweep does not throttle for it,
+        as when the 403 used to raise past this method (2026-12-21).
         """
         if member.bot:
             return False
@@ -166,13 +220,27 @@ class TagTracker(commands.Cog):
         has_role = role in member.roles
 
         if has_tag and not has_role:
-            if await self._safe_role_change(member, role, add=True):
+            if has_dangerous_permissions(role) and (tally is None or not tally.noted):
+                # Never given (``_role_change``); the admin gets the same refusal as a
+                # permission incident, once per sweep (2026-12-21).
+                await note_refusal(member.guild, "tag_tracker", role=role, where="tag tracker role given")
+                if tally is not None:
+                    tally.noted = True
+            result = await self._role_change(member, role, add=True, clear_on_success=tally is None)
+            if result is not None and result.ok:
                 logger.info(f"Added role {role.name} to {member.name} for having the tag.")
-            return True
+                if tally is not None:
+                    tally.added += 1
+            elif tally is not None:
+                tally.failed = True
+            return not (result is not None and result.refused)
         if not has_tag and has_role:
-            if await self._safe_role_change(member, role, add=False):
+            result = await self._role_change(member, role, add=False)
+            if result is not None and result.ok:
                 logger.info(f"Removed role {role.name} from {member.name} for not having the tag.")
-            return True
+            elif tally is not None:
+                tally.failed = True
+            return not (result is not None and result.refused)
         return False
 
     @tasks.loop(hours=1)
@@ -200,18 +268,23 @@ class TagTracker(commands.Cog):
                     continue
 
                 logger.info(f"Checking tags in guild: {guild.name} ({len(guild.members)} members from cache)")
+                tally = _SweepTally()
                 for member in guild.members:
                     try:
-                        changed = await self._sync_member(member, role)
+                        changed = await self._sync_member(member, role, tally=tally)
                         # Throttle ONLY when a role was actually mutated, so a
                         # converged server costs nothing and an initial rollout
                         # stays under the per-guild role rate limit.
                         if changed:
                             await asyncio.sleep(0.5)
                     except discord.HTTPException as e:
+                        tally.failed = True
                         logger.error(f"HTTP error while checking tag for {member.name}: {e}")
                     except Exception as e:
+                        tally.failed = True
                         logger.error(f"An error occurred while checking tag for {member.name}: {e}")
+                if tally.added and not tally.failed:
+                    await clear_incident(guild, "tag_tracker")
 
             logger.info("Tag check finished.")
 
