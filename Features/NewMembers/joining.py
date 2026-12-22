@@ -14,6 +14,10 @@ from storage.permissions.guard import GuardRefused, guarded, note_refusal
 from Features.role_safety import is_blocked
 from Features.NewMembers.dm_rate_limits import DmRateLimitStore
 from Features.NewMembers.pending_wipes import PendingWipeStore, aware as pending_wipe_aware
+from Features.NewMembers.whitelist_role import (
+    find_whitelist_role_by_name,
+    remember_found_whitelist_role,
+)
 from storage.settings.production_app import owns_stored_data
 
 
@@ -591,7 +595,15 @@ class GuildEventHandler:
                             if guild_config.new_members["whitelist_role_id"]:
                                 role = guild.get_role(guild_config.new_members["whitelist_role_id"])
                             if not role:
-                                role = discord.utils.get(guild.roles, name=whitelist_role_name)
+                                # A blank name (an admin cleared the role) finds nothing
+                                # (2026-12-21, B5).
+                                role = find_whitelist_role_by_name(guild, whitelist_role_name)
+                                if role and not guild_config.new_members["whitelist_role_id"]:
+                                    # Found by name with no id stored (a role the bot
+                                    # created before 2026-12-21): store its id once, so it
+                                    # is an ordinary picked role from now on. Never fails
+                                    # the join (owner ruling 2026-12-21).
+                                    await remember_found_whitelist_role(guild.id, role)
                             if not role:
                                 # No whitelist role: the bot never creates one (owner
                                 # ruling 2026-12-21, "Admin picks or creates"; the panel

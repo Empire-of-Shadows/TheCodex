@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from dashboard import db
-from dashboard._engine.discord_cache import dangerous_role_permissions, discord_cache
+from dashboard._engine.permissions import clear_absent_target_incidents, enforce_action_roles
 from dashboard.auth.panel_role import require_guild_admin, require_guild_admin_for_write
 from storage.log import get_logger
 
@@ -24,19 +24,26 @@ from Features.Guide.guide_schema import (  # noqa: E402
 )
 from Features.NewMembers.greeting_schema import validate_greeting_schema  # noqa: E402
 from Features.Board.board_schema import validate_board_schema  # noqa: E402
+from storage.settings.permissions import MANIFEST  # noqa: E402
 
 logger = get_logger("dashboard.routers.builder")
 
 router = APIRouter(tags=["builder"])
 
 
-# ── Role buttons: no moderator powers (owner ruling 2026-11-20) ──────────────
+# ── Role buttons: the bot must be able to give the role (2026-12-21) ─────────
 #
 # A guide or board button with action "role" lets ANY member give themselves
-# that role. One carrying Administrator, Manage Server, Manage Roles, Manage
-# Channels, Ban or Kick Members would hand those powers to whoever clicks, so the
-# save is refused. The bot also refuses at click time (Features/role_safety.py),
-# which covers a role that gains a permission after the button was saved.
+# that role. The save is refused for exactly what the bot would be refused when a
+# member presses the button: the permission core's assign rules for the manifest's
+# per-role ``guide`` / ``board`` features (owner ruling 2026-12-21, "no drift"; the
+# runtime guard checks each press the same way). That is Manage Roles missing, the
+# @everyone role, a role an integration manages, a role at or above the bot's top
+# role, and a role with moderator powers (Administrator, Manage Server, Manage
+# Roles, Manage Channels, Ban or Kick Members: owner ruling 2026-11-20, it would
+# hand those powers to whoever clicks). The bot also refuses at click time
+# (Features/role_safety.py), which covers a role that gains a permission after the
+# button was saved.
 #
 # A board button with action "house" is deliberately NOT checked here: this bot
 # never gives that role. TheHost does, and it refuses a house role with those
@@ -44,12 +51,18 @@ router = APIRouter(tags=["builder"])
 #
 # The check FAILS CLOSED (owner ruling 2026-12-21, design note "Permission System
 # Design" section 5: anything that gives a role fails closed): a layout with role
-# buttons is refused while the server's role list cannot be read, because the
-# dangerous-role rule cannot be judged without it. Until then it let the save through.
-
-ROLE_LIST_UNREADABLE = (
-    "Could not check the button roles against this server's role list. Try again in a moment."
-)
+# buttons is refused while the server's role list, the bot's permissions or its
+# place cannot be read. A role id that is not in the server is skipped, as before.
+# The refusal is the engine's 422 detail, with a Grant permissions link when the bot
+# lacks Manage Roles server-wide.
+#
+# Only the role buttons a save ADDS are judged (2026-12-21, B11, as the settings save
+# judges only changed values): a role already on a button in the stored guide or board
+# is not judged again, so a server whose bot lost Manage Roles can still save a text
+# edit. An added role still fails closed, and so does every role when the stored
+# content cannot be read. A save that went through closes the incidents of the role
+# buttons it no longer has (B12, the engine's ``clear_absent_target_incidents``), as the
+# panel's page does when drawn.
 
 
 def _role_targets(node: Any) -> set[str]:
@@ -66,25 +79,59 @@ def _role_targets(node: Any) -> set[str]:
     return found
 
 
-async def _refuse_dangerous_role_buttons(guild_id: str, data: Any) -> None:
-    targets = _role_targets(data)
+async def _stored_content(guild_id: str, feature_key: str) -> Any:
+    """The stored guide or board content (``{}`` when there is none). Raises when it
+    cannot be read."""
+    gid = str(int(guild_id))
+    if feature_key == "guide":
+        doc = await db.guide_content().find_one({"guild_id": gid})
+        return (doc or {}).get("guide_data") or {}
+    if feature_key == "board":
+        doc = await db.board_content().find_one({"guild_id": gid, "board_id": _DEFAULT_BOARD_ID})
+        return (doc or {}).get("board_data") or {}
+    return {}
+
+
+async def present_role_targets(guild_id: str, feature_key: str) -> set[str] | None:
+    """The roles the stored guide (``guide``) or board (``board``) hands out, for the
+    incidents route's ``present_targets`` (B12): a target's incident whose role is on no
+    button any more is left out of the answer. None for any other feature, and when the
+    content cannot be read (nothing is left out then)."""
+    if feature_key not in ("guide", "board"):
+        return None
+    try:
+        return _role_targets(await _stored_content(guild_id, feature_key))
+    except Exception as exc:
+        logger.warning("Stored %s unreadable for the incidents route (%s)",
+                       feature_key, type(exc).__name__)
+        return None
+
+
+async def _refuse_unusable_role_buttons(guild_id: str, feature_key: str, data: Any) -> None:
+    """422 with the engine's detail when the bot could not give a role button's role
+    (``feature_key`` is ``guide`` or ``board``); every problem of the layout at once.
+    Only the roles this save adds to the stored content are judged (B11); every role
+    when the stored content cannot be read (fails closed)."""
+    wanted = _role_targets(data)
+    try:
+        stored = _role_targets(await _stored_content(guild_id, feature_key))
+    except Exception as exc:
+        logger.warning("Stored %s unreadable, judging every role button (%s)",
+                       feature_key, type(exc).__name__)
+        stored = set()
+    targets = sorted(wanted - stored, key=lambda rid: (len(rid), rid))
     if not targets:
         return
-    roles = await discord_cache.guild_roles_raw(str(int(guild_id)))
-    if not roles:  # Discord could not be reached: fail closed
-        raise HTTPException(status_code=422, detail=ROLE_LIST_UNREADABLE)
-    for role in roles:
-        if str(role["id"]) in targets:
-            found = dangerous_role_permissions(role.get("permissions"))
-            if found:
-                raise HTTPException(
-                    status_code=422,
-                    detail=(
-                        f"The button for @{role['name']} would let any member give "
-                        f"themselves {', '.join(found)}. Pick a role without those "
-                        f"permissions, or remove them from the role in Server Settings > Roles."
-                    ),
-                )
+    await enforce_action_roles(MANIFEST, feature_key, targets, str(int(guild_id)))
+
+
+async def _clear_dropped_role_buttons(guild_id: str, feature_key: str, data: Any) -> None:
+    """After a save that went through: close the incidents of the role buttons the saved
+    content no longer has (B12). Never fails the save."""
+    await clear_absent_target_incidents(
+        MANIFEST, str(int(guild_id)), feature_key, _role_targets(data),
+        incidents_collection=db.permission_incidents,
+    )
 
 # Boards are keyed by (guild_id, board_id). One board per guild today; the key
 # leaves room for more without a storage change.
@@ -126,7 +173,7 @@ async def put_guide(
     ok, error = validate_guide_schema(guide_data)
     if not ok:
         raise HTTPException(status_code=422, detail=error)
-    await _refuse_dangerous_role_buttons(guild_id, guide_data)
+    await _refuse_unusable_role_buttons(guild_id, "guide", guide_data)
 
     user_id = int(session["user_data"]["id"])
     logger.info("Saving guide for guild %s by user %s", guild_id, user_id)
@@ -140,6 +187,7 @@ async def put_guide(
         }},
         upsert=True,
     )
+    await _clear_dropped_role_buttons(guild_id, "guide", guide_data)
     return {"ok": True, "guide_data": guide_data}
 
 
@@ -225,7 +273,7 @@ async def put_board(
     ok, error = validate_board_schema(board_data)
     if not ok:
         raise HTTPException(status_code=422, detail=error)
-    await _refuse_dangerous_role_buttons(guild_id, board_data)
+    await _refuse_unusable_role_buttons(guild_id, "board", board_data)
 
     user_id = int(session["user_data"]["id"])
     logger.info("Saving board for guild %s by user %s", guild_id, user_id)
@@ -240,4 +288,5 @@ async def put_board(
         }},
         upsert=True,
     )
+    await _clear_dropped_role_buttons(guild_id, "board", board_data)
     return {"ok": True}

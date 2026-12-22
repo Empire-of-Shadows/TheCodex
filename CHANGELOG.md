@@ -11,7 +11,9 @@
   server overview and on that feature's settings. Board and Guide role buttons show each
   broken role on its own, so one working role never hides another. A notice clears by itself
   once the bot manages it again, when you switch the feature off, or when you pick a
-  different role. Before, these failed quietly and only showed in the bot's logs.
+  different role or channel. A notice about the bot failing to take a role away clears once
+  taking it away works again, and removing a role button clears its notice. Before, these
+  failed quietly and only showed in the bot's logs.
 - **A role with moderator powers that the bot refuses to hand out is reported too.** When a
   role button, the WYR ping role, the whitelist or the tag tracker would give out such a role,
   the admin panel now says so under "Needs attention". Members see the same message as
@@ -37,14 +39,45 @@
 - **Changing a role in the panel or on the dashboard clears an old problem about the previous
   role,** so the bot judges the new one fresh.
 - **The bot no longer makes a whitelist role by itself.** Pick or create one under New Members
-  > Whitelist Role. The Whitelist System cannot be switched on until one is set, and
-  `/whitelist` tells you when no role was given. A whitelist role the bot made earlier keeps
-  working.
+  > Whitelist Role. The Whitelist System cannot be switched on until one is set, in the admin
+  panel and on the dashboard, and `/whitelist` tells you when no role was given. A whitelist
+  role the bot made earlier keeps working, and the first time it is used it is remembered as
+  your Whitelist Role, so it shows in the panel and can be changed or cleared like any role
+  you picked. The dashboard's Whitelist Role Name field now says what it really does: it only
+  finds a role your server already has.
+- **Clearing the Whitelist Role now also switches the Whitelist System off,** in the admin
+  panel and on the dashboard, and tells you so. Before, the system stayed on with no role to
+  give. Clearing it also clears the Whitelist Role Name, so the bot does not find the old
+  role by its name and put it back.
+- **`/whitelist` now says when the bot could not give the whitelist role, and why,** with a
+  Grant permissions button when a permission would fix it. Before, it said no role was
+  needed.
+- **When a channel has more than one problem, the admin panel and dashboard list all of them
+  at once.**
+- **Auto-Kick and the Whitelist System are off until you switch them on.** Each has its own
+  switch under New Members, and switching on New Members Processing never starts either one
+  by itself.
 - **Switching on New Members Processing, Auto-Kick, Greeting Messages, the Whitelist System
   or the announcement thread options** now refuses under the heading "Cannot Enable", the
-  same heading every other switch uses. The message itself is unchanged.
+  same heading every other switch uses, in the admin panel and on the dashboard. The message
+  itself is unchanged.
+- **The dashboard's message about Auto-Delete Threads now uses the admin panel's words.**
+- **Embed builder role buttons are checked the same way the bot checks them when pressed.** A
+  role above the bot's own role, a role managed by an integration, @everyone, or a missing
+  Manage Roles permission is caught when you add the button and save, with every reason shown
+  in the builder and a Grant permissions button. Only the buttons you add are checked, so a
+  text edit still saves while an existing button needs attention.
+- **On the dashboard, a problem notice goes away as soon as a save fixes it.** If a save is
+  still refused after you grant a permission, the Grant permissions button shows the new
+  reason and stops retrying when granting cannot fix it.
+- **A dashboard section's Grant permissions button now asks only for what that section
+  needs,** and a Board or Guide notice on the dashboard names its role.
+- **Saving a feature off on the dashboard clears its old problem notices,** as the admin panel
+  does.
 
 ### Fixed
+- **A role with moderator powers is always refused as such,** even when it also sits above
+  the bot's role. You are no longer told to move the bot's role higher.
 - **The dashboard no longer lets an integration-managed role or @everyone open the admin
   panel.** The panel already refused these; the dashboard's Settings page accepted them.
 - **The dashboard no longer saves a role setting or embed builder role buttons it could not

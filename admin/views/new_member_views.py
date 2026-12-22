@@ -18,9 +18,9 @@ def format_new_member_status(overview: Dict[str, Any], guild: discord.Guild) -> 
     renders the header and Back button around this body.
     """
     age = overview.get("account_age_requirement_days", 90)
-    auto_kick = overview.get("auto_kick_new_accounts", True)
+    auto_kick = overview.get("auto_kick_new_accounts", False)
     greeting_enabled = overview.get("greeting_enabled", True)
-    whitelist_enabled = overview.get("whitelist_enabled", True)
+    whitelist_enabled = overview.get("whitelist_enabled", False)
     whitelist_role_id = overview.get("whitelist_role_id")
     greeting_channel_id = overview.get("greeting_channel_id")
     stats = overview.get("whitelist_stats", {})

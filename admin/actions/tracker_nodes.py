@@ -158,7 +158,7 @@ class _TagTrackerFlow(PanelFlow):
             await self._failure_notice(interaction, "Failed to Save", "Could not save that role.")
             return
         # A CHANGED role clears the tag_tracker incident (2026-12-21, owner ruling).
-        await self.forget_changed_role("tag_tracker.role_id", old, role_id)
+        await self.forget_changed_setting("tag_tracker.role_id", old, role_id)
         await self._after_write(interaction, "set", old, role_id)
         await self._render(interaction, await self._layout())
 

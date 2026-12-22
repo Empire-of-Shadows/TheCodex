@@ -7,6 +7,10 @@ from storage.settings.collections import db_manager
 from storage.log import get_logger
 from storage.permissions.guard import GuardRefused, guarded
 from storage.settings.config_manager import get_config
+from Features.NewMembers.whitelist_role import (
+    find_whitelist_role_by_name,
+    remember_found_whitelist_role,
+)
 
 logger = get_logger("WhitelistRoleCleanup")
 
@@ -118,13 +122,26 @@ class WhitelistRoleCleanupTask(commands.Cog):
                         if guild_config.new_members["whitelist_role_id"]:
                             role = guild.get_role(guild_config.new_members["whitelist_role_id"])
                         if not role:
-                            role = discord.utils.get(guild.roles, name=guild_config.new_members["whitelist_role_name"])
+                            # A blank name (an admin cleared the role) finds nothing
+                            # (2026-12-21, B5).
+                            role = find_whitelist_role_by_name(
+                                guild, guild_config.new_members["whitelist_role_name"]
+                            )
+                            if role and not guild_config.new_members["whitelist_role_id"]:
+                                # Found by name with no id stored: store its id once
+                                # (owner ruling 2026-12-21); never fails the sweep.
+                                await remember_found_whitelist_role(guild.id, role)
                         if role and role in member.roles:
                             # Under the permission guard (feature
                             # "new_members_whitelist"): a skip or Discord's refusal is
                             # recorded for the admin and counted as an error below, as
                             # Forbidden was. Only removals run here and a removal never
-                            # clears the incident, so this loop clears nothing.
+                            # closes an add's incident, only one a refused removal of the
+                            # same role opened (2026-12-21, B2). While the Whitelist
+                            # System is OFF the role is still taken back, but nothing is
+                            # recorded or closed (2026-12-21, B2): an off feature's upkeep
+                            # must not open a notice the off page would show as live, after
+                            # the switch-off clear ran.
                             try:
                                 taken = await guarded(
                                     guild, "new_members_whitelist",
@@ -134,6 +151,9 @@ class WhitelistRoleCleanupTask(commands.Cog):
                                     role=role, role_use="remove",
                                     where="whitelist role taken back when the account aged out",
                                     clear_on_success=False,
+                                    record_incidents=bool(
+                                        guild_config.new_members.get("whitelist_enabled", False)
+                                    ),
                                 )
                                 if taken.refused:
                                     raise GuardRefused(taken)
@@ -162,7 +182,7 @@ class WhitelistRoleCleanupTask(commands.Cog):
                             embed = discord.Embed(
                                 title="🎉 Account Age Requirement Met!",
                                 description=f"Your Discord account is now {account_age_days} days old and meets our server's age requirement.\n\n"
-                                            f"The **{guild_config.new_members['whitelist_role_name']}** role has been removed as it's no longer needed. "
+                                            f"The **{role.name if role is not None else (guild_config.new_members['whitelist_role_name'] or 'whitelist')}** role has been removed as it's no longer needed. "
                                             f"You now have full access to the server!\n\n"
                                             f"Thank you for being part of our community! 🙏",
                                 color=discord.Color.green(),

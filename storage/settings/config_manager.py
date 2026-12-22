@@ -162,10 +162,12 @@ def _default_new_members() -> Dict[str, Any]:
     return {
         "enabled": False,
         "account_age_requirement_days": 90,
-        "auto_kick": True,
+        # Auto-Kick and the Whitelist System are their own switches inside New Members
+        # and start OFF; only their own switch turns them on (owner ruling 2026-12-21).
+        "auto_kick": False,
         "greeting_channel_id": None,
         "whitelist_role_id": None,
-        "whitelist_enabled": True,
+        "whitelist_enabled": False,
         "whitelist_role_name": "Whitelisted New Member",
         "greeting_enabled": True,
         "greeting_components": None,
@@ -438,10 +440,10 @@ class GuildConfig:
         new_members = {
             "enabled": stored["enabled"] if "enabled" in stored else bool(nm_greeting_ch or nm_whitelist_role),
             "account_age_requirement_days": stored.get("account_age_requirement_days", 90),
-            "auto_kick": stored.get("auto_kick", True),
+            "auto_kick": stored.get("auto_kick", False),
             "greeting_channel_id": nm_greeting_ch,
             "whitelist_role_id": nm_whitelist_role,
-            "whitelist_enabled": stored.get("whitelist_enabled", True),
+            "whitelist_enabled": stored.get("whitelist_enabled", False),
             "whitelist_role_name": stored.get("whitelist_role_name", "Whitelisted New Member"),
             "greeting_enabled": stored.get("greeting_enabled", True),
             "greeting_components": stored.get("greeting_components"),
@@ -726,6 +728,16 @@ class GuildConfigManager:
         if not self._initialized:
             await self.initialize()
         return await self._store.set_many(settings, guild_id)
+
+    async def set_if(self, guild_id: int, sets: Dict[str, Any], where: Dict[str, Any]) -> bool:
+        """One surgical dotted ``$set`` that lands only while every dotted path in
+        ``where`` still holds its value (``None``: null or missing), decided INSIDE the
+        write (2026-12-21, B6; the engine store's ``apply(where=)``). False when the
+        document no longer matches, has no saved document, or the write failed (logged
+        by the store). Never creates a document."""
+        if not self._initialized:
+            await self.initialize()
+        return await self._store.apply(guild_id, dict(sets), [], where=dict(where))
 
     # ── Nested helpers (utility) ─────────────────────────────────────────────
 

@@ -281,30 +281,13 @@ def permission_incidents():
     and the settings pages, by the engine's ``GET /guilds/{id}/permission-incidents``,
     which takes this raw collection and reads it through ``find`` only, at most
     ``INCIDENTS_READ_LIMIT`` (100) records (it never writes). The dashboard's one write is
-    ``clear_permission_incident`` below. Registry: storage/settings/collections.py
-    ``permission_incidents``."""
+    the settings save's clear (``routers/settings.py`` ``update_settings``, 2026-12-21),
+    which hands this accessor to the dashboard engine's ``clear_incidents_after_save``: a
+    changed role setting or a switch saved off closes the features the manifest names,
+    one ``delete_one`` by ``_id`` each, or one ``delete_many`` of every role's record for
+    a per-role feature (the Guide), never failing the save. Registry:
+    storage/settings/collections.py ``permission_incidents``."""
     return _get_client()["Settings"]["PermissionIncidents"]
-
-
-async def clear_permission_incident(guild_id, feature: str) -> None:
-    """Delete one server's open incident for one manifest feature: ONE ``delete_one`` by
-    its ``_id`` (``"<guild_id>:<feature>"``, the engine's ``incident_id``). The dashboard's
-    only incident write (2026-12-21, as on TheHost's dashboard): a settings save that
-    changes the role an incident was about (``routers/settings.py``
-    ``_clear_changed_role_incidents``), since the role that failed is no longer
-    configured. Raises on a database error; the caller logs it and never fails the save
-    over it.
-
-    A feature that keeps one incident per role (the manifest's ``per_target``: the Info
-    Board and Guide role buttons, 2026-12-21) has a record per role, ``_id``
-    ``"<guild_id>:<feature>:<role_id>"``, so closing the feature (Guide Enabled saved
-    off) is ONE ``delete_many`` of every record of that feature in that server."""
-    from storage.settings.permissions import MANIFEST
-
-    if MANIFEST.is_per_target(feature):
-        await permission_incidents().delete_many({"guild_id": str(guild_id), "feature": feature})
-        return
-    await permission_incidents().delete_one({"_id": f"{guild_id}:{feature}"})
 
 
 def updates_monthly():

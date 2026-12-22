@@ -1,10 +1,8 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
-import { asPermissionDetail, permissionDetail } from "../_engine/api/permissions";
-import type { PermissionDetail } from "../_engine/api/permissions";
-import { PermissionProblem } from "../_engine/components/permissions/PermissionProblem";
-import { PermissionIncidents, usePermissionIncidents } from "../components/PermissionIncidents";
+import { PermissionIncidents } from "../_engine/components/permissions/PermissionIncidents";
+import { PermissionSaveNotices, usePermissionSave } from "../_engine/components/permissions/PermissionSave";
 import type {
   Channel,
   GuildOverview,
@@ -203,6 +201,9 @@ const SECTION_FEATURES: Record<Slug, readonly string[]> = {
   panel_access: ["panel_access"],
 };
 
+/** What a settings save answers. */
+type SaveResult = Awaited<ReturnType<typeof api.saveSettings>>;
+
 const DEFAULT_SLUG: Slug = "wyr";
 
 function parseSlug(raw: string | null): Slug {
@@ -319,51 +320,28 @@ export default function AdminSettingsPage() {
     { kind: "success" | "warning" | "danger"; text: string } | null
   >(null);
 
-  /**
-   * A save refused because the bot lacks a permission (the engine's detail): shown under
-   * that section through PermissionProblem, with the exact patch that was refused, so its
-   * Grant permissions button can send that save again once the grant lands.
-   */
-  const [problem, setProblem] = useState<{
-    slug: Slug;
-    section: SettingsSection;
-    detail: PermissionDetail;
-    patch: SettingsPatch;
-  } | null>(null);
-  /** The newest draft, read by a grant watch that outlives the render it started in. */
-  const draftRef = useRef<GuildSettings | null>(null);
-  draftRef.current = draft;
-  const [incidents, setIncidents] = usePermissionIncidents(guildId);
-  /**
-   * What a section's switched-on features could use but lack (a WYR ping role Discord
-   * will not ping): the panel's warnings block. Read when the section opens, replaced by
-   * what a save of it answers, and shown under it with Grant permissions.
-   */
-  const [warnings, setWarnings] = useState<{ slug: Slug; detail: PermissionDetail } | null>(null);
-
   const slug = parseSlug(searchParams.get("s"));
+
+  /**
+   * The engine's permission state of this page (2026-12-22): a save refused because the
+   * bot lacks a permission, shown under that section with the exact patch that was refused
+   * (its Grant permissions button sends that save again once the grant lands, while the
+   * section is unchanged); what a section's switched-on features could use but lack (a WYR
+   * ping role Discord will not ping), the panel's warnings block, read when the section
+   * opens and replaced by what a save of it answers; and the open runtime incidents.
+   */
+  const save = usePermissionSave<Slug, SettingsPatch, SaveResult, { section: SettingsSection }>({
+    guildId,
+    slug,
+    features: SECTION_FEATURES,
+    draft,
+    send: (patch) => api.saveSettings(guildId, patch),
+  });
+  const { incidents, setIncidents } = save;
 
   useEffect(() => {
     api.me().then(setUser).catch(() => {});
   }, []);
-
-  useEffect(() => {
-    setWarnings(null);
-    const features = SECTION_FEATURES[slug];
-    if (features.length === 0) return;
-    let live = true;
-    api
-      .permissionWarnings(guildId, features)
-      .then((r) => {
-        const detail = asPermissionDetail(r.warnings);
-        if (live) setWarnings(detail ? { slug, detail } : null);
-      })
-      // Only a note: a failed read leaves the section as it is.
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [guildId, slug]);
 
   /** Channel names for the `<#id>` mentions in permission texts. */
   const channelNames = useMemo(
@@ -372,8 +350,8 @@ export default function AdminSettingsPage() {
   );
 
   useEffect(() => {
+    // A refused save of another server is cleared by usePermissionSave.
     setMessage(null);
-    setProblem(null);
     setLoadError(null);
 
     api
@@ -498,7 +476,7 @@ export default function AdminSettingsPage() {
   const applySaved = (
     target: Slug,
     section: SettingsSection,
-    result: Awaited<ReturnType<typeof api.saveSettings>>,
+    result: SaveResult,
   ) => {
     // resp is the canonical server state (full config returned by PUT).
     // draft preserves unsaved edits on other sections - only the just-saved
@@ -507,32 +485,26 @@ export default function AdminSettingsPage() {
     setDraft((prev) =>
       prev ? { ...prev, [section]: result.config[section] } : result.config,
     );
-    setMessage({ kind: "success", text: `Saved ${section.replace("_", " ")}.` });
+    // A save that changed something on its own (a cleared Whitelist Role switching the
+    // Whitelist System off) says so with the confirmation, as a warning.
+    const notices = result.notices ?? [];
+    setMessage(
+      notices.length > 0
+        ? { kind: "warning", text: `Saved ${section.replace("_", " ")}. ${notices.join(" ")}` }
+        : { kind: "success", text: `Saved ${section.replace("_", " ")}.` },
+    );
     // A save can go through and still have something to say (a ping role Discord will
     // not ping yet): shown under the section with the confirmation, never instead of
-    // it. With none, ask again, since the save may have switched a feature on or off.
-    const found = asPermissionDetail(result.permission_warnings);
-    if (found) {
-      setWarnings({ slug: target, detail: found });
-    } else {
-      setWarnings(null);
-      const features = SECTION_FEATURES[target];
-      if (features.length > 0) {
-        api
-          .permissionWarnings(guildId, features)
-          .then((r) => {
-            const detail = asPermissionDetail(r.warnings);
-            if (detail) setWarnings({ slug: target, detail });
-          })
-          .catch(() => undefined);
-      }
-    }
+    // it; and it can close runtime incidents. The engine's afterSave takes both (only
+    // for the section the save was made in, while it is still the one shown, B10; the
+    // incidents read again, B8).
+    save.afterSave(target, result);
   };
 
   const saveSection = async (section: SettingsSection) => {
     setSavingSection(section);
     setMessage(null);
-    setProblem(null);
+    save.clearProblem();
     const target = slug;
     const patch: SettingsPatch = {
       [section]: draft[section],
@@ -543,28 +515,12 @@ export default function AdminSettingsPage() {
     } catch (e) {
       // A refusal over the bot's permissions is the engine's detail: shown with its
       // texts and the Grant permissions button instead of one line of error text.
-      const detail = permissionDetail(e);
-      if (detail) {
-        setProblem({ slug: target, section, detail, patch });
-      } else {
+      if (!save.refuse(e, { slug: target, section, patch })) {
         setMessage({ kind: "danger", text: formatError(e, "Save failed.") });
       }
     } finally {
       setSavingSection(null);
     }
-  };
-
-  /**
-   * What the Grant permissions button checks after a refused save: the same save, sent
-   * again, and only while the section still holds exactly what was refused (an edit
-   * made since stops it, so a later draft is never saved behind the admin's back).
-   */
-  const retryRefusedSave = (refused: NonNullable<typeof problem>) => async () => {
-    const current = draftRef.current;
-    const unchanged = current !== null &&
-      JSON.stringify(current[refused.section]) === JSON.stringify(refused.patch[refused.section]);
-    if (!unchanged) throw new Error("The section changed since the refused save.");
-    return api.saveSettings(guildId, refused.patch);
   };
 
   const active = RAIL_ITEMS.find((i) => i.slug === slug) ?? RAIL_ITEMS[0];
@@ -575,6 +531,8 @@ export default function AdminSettingsPage() {
   const ruleCtx = {
     tagTrackerAvailable: resp.tag_tracker_available ?? null,
     tagTrackerWasOn: resp.config.tag_tracker.enabled,
+    whitelistRoleWasSet: !!resp.config.new_members.whitelist_role_id,
+    whitelistWasOn: !!resp.config.new_members.whitelist_enabled,
   };
   const activeProblems = active.saves.flatMap((s) => sectionProblems(s.section, draft, ruleCtx));
 
@@ -745,6 +703,7 @@ export default function AdminSettingsPage() {
                 onIncidents={setIncidents}
                 features={SECTION_FEATURES[slug]}
                 channelNames={channelNames}
+                className="codex-permission-incidents"
               />
 
               {slug === "wyr" && (
@@ -763,7 +722,7 @@ export default function AdminSettingsPage() {
                   channels={channels}
                   roles={roles}
                   onChange={(v) => updateSection("new_members", v)}
-                  errors={sectionErrors("new_members", draft)}
+                  errors={sectionErrors("new_members", draft, ruleCtx)}
                 />
               )}
               {slug === "suggestions" && (
@@ -821,35 +780,13 @@ export default function AdminSettingsPage() {
                 />
               )}
 
-              {problem && problem.slug === slug && (
-                <PermissionProblem<Awaited<ReturnType<typeof api.saveSettings>>>
-                  key={JSON.stringify(problem.patch)}
-                  detail={problem.detail}
-                  guildId={guildId}
-                  load={retryRefusedSave(problem)}
-                  done={() => true}
-                  onValue={(result) => {
-                    const refused = problem;
-                    setProblem(null);
-                    applySaved(refused.slug, refused.section, result);
-                  }}
-                  channelNames={channelNames}
-                />
-              )}
-              {warnings && warnings.slug === slug && !(problem && problem.slug === slug) && (
-                <PermissionProblem<Awaited<ReturnType<typeof api.permissionWarnings>>>
-                  detail={warnings.detail}
-                  guildId={guildId}
-                  load={() => api.permissionWarnings(guildId, SECTION_FEATURES[warnings.slug])}
-                  done={(r) => asPermissionDetail(r.warnings) === null}
-                  onValue={(r) => {
-                    const detail = asPermissionDetail(r.warnings);
-                    const shown = warnings.slug;
-                    setWarnings(detail ? { slug: shown, detail } : null);
-                  }}
-                  channelNames={channelNames}
-                />
-              )}
+              {/* A refused save of this section and its warnings, each with Grant
+                  permissions (the engine's notices, 2026-12-22). */}
+              <PermissionSaveNotices
+                save={save}
+                onSaved={(refused, result) => applySaved(refused.slug, refused.section, result)}
+                channelNames={channelNames}
+              />
 
               <div className="savebar">
                 {active.saves.map((s) => {

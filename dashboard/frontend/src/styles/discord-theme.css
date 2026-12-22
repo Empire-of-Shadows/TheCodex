@@ -22,6 +22,9 @@
   --text-2: var(--eos-fg-2);
   --text-muted: var(--eos-fg-muted);
   --text-accent: var(--eos-fg-accent);
+  /* The grant sentence of the engine's permission notices
+     (_engine/components/styles/PermissionProblem.css). */
+  --eos-permission-muted: var(--text-2);
 
   /* ── Brand / Accent ─────────────────────────────────────────────── */
   --brand: var(--eos-brand);
@@ -1921,47 +1924,9 @@ a:focus-visible {
   color: var(--warning);
 }
 
-/* What the bot is missing (the engine's PermissionProblem, 2026-12-21): a refused
-   save or a warning under its section, and the open runtime incidents. The texts are
-   paragraphs, so they get the alert's own rhythm instead of the page's paragraph
-   margins. Same rules as TheHost's site-theme.css. */
-.eos-permission-problem {
-  margin-bottom: 1rem;
-}
-.eos-permission-problem .alert {
-  margin-bottom: 0.75rem;
-}
-.eos-permission-text {
-  margin: 0 0 0.5rem;
-  line-height: 1.5;
-}
-.eos-permission-text:last-child {
-  margin-bottom: 0;
-}
-.eos-permission-problem__item + .eos-permission-problem__item {
-  margin-top: 0.75rem;
-}
-.eos-permission-problem__item {
-  margin-top: 0.5rem;
-}
-.eos-permission-problem__label {
-  display: block;
-  margin-bottom: 0.25rem;
-}
-.eos-permission-text__channel {
-  font-weight: 600;
-}
-.eos-permission-problem__grant {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-}
-.eos-permission-problem__grant-sentence {
-  margin: 0;
-  color: var(--text-2);
-  font-size: 0.9rem;
-}
+/* What the bot is missing (the engine's PermissionProblem) is styled by the engine's
+   _engine/components/styles/PermissionProblem.css since 2026-12-22; this theme only
+   sets its grant sentence colour (--eos-permission-muted, in :root). */
 
 /* Header nav (.nav-links / .nav-button) moved to the engine on 2026-08-12 -
    see _engine/components/styles/AppShell.css. */

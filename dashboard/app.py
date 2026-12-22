@@ -22,7 +22,7 @@ from dashboard.holiday_brand import SEASONAL_CACHE_CONTROL, is_seasonal_path, se
 from dashboard._engine.rate_limit import rate_limit_middleware
 from dashboard._engine.auth.oauth import router as auth_router
 from dashboard.routers.dashboard import router as dashboard_router
-from dashboard.routers.builder import router as builder_router
+from dashboard.routers.builder import present_role_targets, router as builder_router
 from dashboard.routers.activity import router as activity_router
 from dashboard.routers.validate import router as validate_router
 from dashboard.routers.docs import router as docs_router
@@ -155,6 +155,12 @@ app.include_router(
         guild_admin=require_guild_admin,
         incidents_collection=db.permission_incidents,
         manifest_getter=lambda: MANIFEST,
+        # Each record its own grant link, so a settings section's incidents ask only for
+        # what that section's features lack (2026-12-21).
+        record_grant_urls=True,
+        # A role button's incident whose role is on no button of the stored guide or
+        # board any more is left out of the answer (2026-12-21, B12; the route only reads).
+        present_targets=present_role_targets,
     ),
     prefix="/api",
 )

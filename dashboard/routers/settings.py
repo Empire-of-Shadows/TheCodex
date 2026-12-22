@@ -8,6 +8,7 @@ so a caller who reaches these routes may edit every mutable section.
 
 from __future__ import annotations
 
+import copy
 import os
 import sys
 from datetime import datetime, timezone
@@ -19,13 +20,24 @@ from pydantic import BaseModel
 
 from dashboard import db
 from dashboard._engine.auth.panel_access import has_manage_guild
-from dashboard._engine.discord_cache import discord_cache, permission_label
+from dashboard._engine.discord_cache import discord_cache
+from dashboard._engine.permission_save import (
+    ROLE_NOT_HERE,
+    ChannelPick,
+    changed_ids,
+    permission_values,
+    refuse_foreign_channels,
+    refuse_foreign_roles,
+    require_manage_for_access_change,
+    resolve_sections,
+    setting_checks,
+)
 from dashboard._engine.permissions import (
-    PROBLEM_MESSAGE,
-    check_feature,
-    check_settings,
-    dashboard_facts,
-    detail_for,
+    add_permission_warnings_route,
+    clear_incidents_after_save,
+    enforce_settings,
+    required_clear_patch,
+    warnings_detail,
 )
 from dashboard.auth.dependencies import get_current_user
 from dashboard.auth.panel_role import require_panel_access
@@ -35,7 +47,7 @@ _PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
-from storage.permissions import Problem, Verdict, evaluate, has, read_ids  # noqa: E402
+from storage.permissions import Verdict  # noqa: E402
 from storage.settings.config_manager import DEFAULT_CONFIG  # noqa: E402
 from storage.settings.permissions import MANIFEST  # noqa: E402
 from Features.announcements.thread_name import thread_name_format_error  # noqa: E402
@@ -127,7 +139,9 @@ PANEL_ACCESS_ROLE_MAX = 10
 #   wyr review channel OR role  WYR.py:254 refuses suggestions when BOTH are unset;
 #                               either one is enough
 #   new_members greeting        joining.py:574 skips the greeting without a channel
-#   new_members starter role    joining.py:455 needs a role or a name to create one
+#   new_members whitelist role  a picked role, or a stored name that finds an existing
+#                               role (the bot never creates one, 2026-12-21); a blank
+#                               name finds nothing (B5)
 #   drops.channel_id            prime-drops.py:162 posts nothing without it
 #
 # Announcements deliberately have NO rule: they have no on/off switch, and
@@ -170,9 +184,11 @@ def _requirement_errors(section: str, s: dict) -> list[str]:
             and _blank(s.get("whitelist_role_id"))
             and _blank(s.get("whitelist_role_name"))
         ):
-            errors.append(
-                "Pick a whitelist role or type a name for one, or switch the whitelist system off."
-            )
+            # The bot never creates the role (2026-12-21, "Admin picks or creates"): the
+            # name only finds a role that already has it, so with neither there is
+            # nothing to give. Switching the system on with no role picked is the
+            # manifest's own refusal (``Required``), in the panel's words.
+            errors.append("Pick a whitelist role, or switch the whitelist system off.")
     elif section == "drops":
         if s.get("enabled") and _blank(s.get("channel_id")):
             errors.append("Pick a drops channel, or switch drops off.")
@@ -193,16 +209,27 @@ def _requirement_errors(section: str, s: dict) -> list[str]:
 # re-checks a feature's stored settings when it is switched on; the dashboard asks the
 # SAME declaration (storage/settings/permissions.py MANIFEST, through the dashboard
 # engine's check_settings and the core's evaluator), so its refusals are the panel's
-# words and a need is written once. test_dashboard_enable_permissions.py pins both
-# tables below to the panel's manifest wiring.
+# words and a need is written once. test_dashboard_enable_permissions.py pins the
+# table below, and the manifest's switch list, to the panel's manifest wiring.
 #
 # - A CHANGED channel or role setting is judged at its manifest setting
 #   (SETTING_FEATURES, the core's evaluate_setting: the feature it belongs to is checked
 #   as if on, another feature reading it only while that one is on). Panel Access Roles
 #   judges only the ids a save ADDS; the drops tracker channels only the buckets it
 #   changes. A value left as stored is never judged again.
-# - A switch going ON re-checks its feature against what is stored (SWITCH_FEATURES,
-#   evaluate_switch_on); already on, staying off or switching off checks nothing.
+# - A switch going ON re-checks every feature it starts against what is stored, read
+#   from the manifest by the engine (``enforce_settings(switched=...)``, the panel's
+#   ``Manifest.switch_check_features``, so one list serves both, 2026-12-21); already
+#   on, staying off or switching off checks nothing. A switch going on while a setting
+#   it needs is unset is refused too (the manifest's ``Required``: the Whitelist System
+#   needs a Whitelist Role). Clearing that setting while its switch is on switches it off
+#   in the same save, with a ``notices`` line (``Required(clear_turns_off=True)``,
+#   ``_clear_turns_off``), as the panel's Clear does.
+# - A refusal is the engine's 422 detail, titled as the panel titles it (the engine's
+#   ``refusal_message``: "Cannot Enable" for a refusal made only of switches going on).
+# - A save that went through closes the runtime incidents the manifest says it closes
+#   (the engine's ``clear_incidents_after_save``: a changed role setting, a switch saved
+#   off).
 # - The values are resolved as the panel's PERMISSION_VALUES resolves them
 #   (admin/settings/bindings.py): each section's defaults filled in, switches as bools.
 # - Bot-ability checks fail OPEN when Discord cannot be read; a role the bot hands out
@@ -226,272 +253,53 @@ SETTING_FEATURES: dict[str, str] = {
     "roles.admin_role_ids": "panel_access",
 }
 
-#: A switch -> the manifest features switching it on re-checks (the panel's Enable
-#: buttons and _switch_on_check options). New Members Processing re-checks each of its
-#: three sub-features that is on. Thread Auto-Create re-checks Announcements, which has
-#: no switch of its own in the manifest, so it is evaluated whole (as the panel's
-#: _switch_on_check does) when that switch goes on.
-SWITCH_FEATURES: dict[str, tuple[str, ...]] = {
-    "wyr.enabled": ("wyr",),
-    "wyr.submissions_enabled": ("wyr_submissions",),
-    "new_members.enabled": (
-        "new_members_auto_kick", "new_members_greeting", "new_members_whitelist",
-    ),
-    "new_members.auto_kick": ("new_members_auto_kick",),
-    "new_members.greeting_enabled": ("new_members_greeting",),
-    "new_members.whitelist_enabled": ("new_members_whitelist",),
-    "announcement.thread_auto_create": ("announcements",),
-    "announcement.auto_delete_threads": ("announcement_auto_delete",),
-    "tag_tracker.enabled": ("tag_tracker",),
-    "boost.enabled": ("boost_tracker",),
-    "drops.enabled": ("drops",),
-}
-
-#: Every manifest switch path (read as a bool, as PERMISSION_VALUES reads it).
-_SWITCH_PATHS: frozenset[str] = frozenset(
-    switch.path for feature in MANIFEST.features.values() for switch in feature.when
-)
-
-#: The sections the manifest reads.
-_PERMISSION_SECTIONS: tuple[str, ...] = tuple(
-    dict.fromkeys(path.partition(".")[0] for path in MANIFEST.settings())
-)
-
-#: The refusal message when every problem is about Panel Access Roles: the title the
-#: panel's Panel Access picker gives that refusal.
-_ACCESS_ROLE_MESSAGE = "Invalid Selection"
-
 
 # Sections whose `timezone` the bot schedules with (the dashboard's region/zone picker).
 _TIMEZONE_SECTIONS = frozenset({"wyr", "drops"})
-
-
-def _id_changed(new: Any, old: Any) -> bool:
-    return new not in (None, "") and str(new) != str(old or "")
-
-
-def _changed_channel_ids(section: str, value: dict, existing: dict) -> list[str]:
-    """Every channel id this save sets to something new, across all channel fields."""
-    out: list[str] = []
-    for key in _CHANNEL_ID_FIELDS.get(section, ()):
-        if key in value and _id_changed(value[key], existing.get(key)):
-            out.append(str(value[key]))
-    if section == "drops" and isinstance(value.get("tracker_channels"), dict):
-        old = existing.get("tracker_channels") or {}
-        for bucket, cid in value["tracker_channels"].items():
-            if _id_changed(cid, old.get(bucket)):
-                out.append(str(cid))
-    return out
-
-
-async def _foreign_channel_problem(gid: str, section: str, value: dict, existing: dict) -> str | None:
-    """Refuse a channel that is not in THIS server (security review 2026-11-20).
-
-    The bot resolves several of these ids with the global ``bot.get_channel``, so
-    an admin of one server could otherwise point a setting at another server's
-    channel and have the bot post there. Fail CLOSED: unlike the permission
-    checks, an unreadable channel list refuses, because this is a security
-    boundary, not a convenience check."""
-    changed = _changed_channel_ids(section, value, existing)
-    if not changed:
-        return None
-    channels = await discord_cache.guild_channels_raw(gid)
-    if not channels:
-        return "Could not check that channel against this server's channel list. Try again in a moment."
-    ids = {str(c["id"]) for c in channels}
-    if any(cid not in ids for cid in changed):
-        return "That channel is not in this server. Pick one of this server's channels."
-    return None
-
-
-def _changed_role_ids(section: str, value: dict, existing: dict) -> list[str]:
-    """Every role id this save newly sets, across all role fields of the section
-    (the single-role fields and the Panel Access role list)."""
-    out: list[str] = []
-    for key in _ROLE_ID_FIELDS.get(section, ()):
-        if key in value and _id_changed(value[key], existing.get(key)):
-            out.append(str(value[key]))
-    for key in _ROLE_ID_LIST_FIELDS.get(section, ()):
-        if isinstance(value.get(key), list):
-            stored = {str(r) for r in (existing.get(key) or [])}
-            out.extend(str(r) for r in value[key] if r not in (None, "") and str(r) not in stored)
-    return out
-
-
-async def _foreign_role_problem(gid: str, section: str, value: dict, existing: dict) -> str | None:
-    """Refuse a role that is not in THIS server (2026-12-19), for every role field.
-
-    Until now only the roles the bot hands out were looked up, and that lookup let
-    the save through when Discord did not answer; the question reviewer role, the
-    drops manager role and the Panel Access roles were stored as sent. A role id
-    grants something here (reviewing, managing, the admin panel itself), so it is
-    held to the same rule as a channel: fail CLOSED on an unreadable role list.
-    A role already stored is not judged again, so a save that leaves a deleted
-    role in place still goes through."""
-    changed = _changed_role_ids(section, value, existing)
-    if not changed:
-        return None
-    roles = await discord_cache.guild_roles_raw(gid)
-    if not roles:
-        return "Could not check that role against this server's role list. Try again in a moment."
-    ids = {str(r["id"]) for r in roles}
-    if any(rid not in ids for rid in changed):
-        return "That role is not in this server. Pick one of this server's roles."
-    return None
 
 
 async def _refuse_foreign_ids(gid: str, section: str, value: dict, existing: dict) -> None:
     """The dashboard's own id checks, in plain text, first and alone (400): a changed
     channel or an added role that is not in this server, or a list that cannot be read
     (FAIL CLOSED, a security boundary). The permission core skips a missing id by
-    design, so these stay in front of it."""
-    foreign = await _foreign_channel_problem(gid, section, value, existing)
-    if foreign:
-        raise HTTPException(status_code=400, detail=foreign)
-    foreign = await _foreign_role_problem(gid, section, value, existing)
-    if foreign:
-        raise HTTPException(status_code=400, detail=foreign)
+    design, so these stay in front of it. The checks are the dashboard engine's
+    (``permission_save``, round D2a); the field tables are codex's.
+
+    Channels (security review 2026-11-20): the bot resolves several of these ids with
+    the global ``bot.get_channel``, so an admin of one server could otherwise point a
+    setting at another server's channel and have the bot post there. Every changed
+    channel field, and each drops tracker bucket the save changes.
+
+    Roles (2026-12-19), every role field: until then only the roles the bot hands out
+    were looked up, and that lookup let the save through when Discord did not answer; the
+    question reviewer role, the drops manager role and the Panel Access roles were stored
+    as sent. A role id grants something here (reviewing, managing, the admin panel
+    itself), so it is held to the same rule as a channel. A role already stored is not
+    judged again, so a save that leaves a deleted role in place still goes through."""
+    channels = changed_ids(
+        value, existing, scalars=_CHANNEL_ID_FIELDS.get(section, ()),
+        buckets=("tracker_channels",) if section == "drops" else (),
+    )
+    await refuse_foreign_channels(gid, [ChannelPick(cid) for cid in channels],
+                                  status_code=400, each_once=True)
+    roles = changed_ids(
+        value, existing, scalars=_ROLE_ID_FIELDS.get(section, ()),
+        lists=_ROLE_ID_LIST_FIELDS.get(section, ()),
+    )
+    await refuse_foreign_roles(gid, [(roles, ROLE_NOT_HERE)], status_code=400)
 
 
 # ── The permission check of one save ────────────────────────────────────────
 
 
-def _section_values(section: str, stored: Any, value: dict | None = None) -> dict:
-    """One section as the bot resolves it: its defaults, then what is stored, then (for
-    the state after the save) what this save sends."""
-    merged = dict(DEFAULT_CONFIG.get(section, {}))
-    if isinstance(stored, dict):
-        merged.update(stored)
-    if value:
-        merged.update(value)
-    return merged
-
-
-def _permission_values(sections: dict[str, dict]) -> dict:
-    """The manifest's settings (dotted path -> value) from resolved sections, as
-    admin/settings/bindings.PERMISSION_VALUES gives them to the panel: a switch as a
-    bool (its default when unset), anything else as resolved."""
-    values: dict[str, Any] = {}
-    for path in MANIFEST.settings():
-        section, _, key = path.partition(".")
-        resolved = sections.get(section) or {}
-        values[path] = bool(resolved.get(key)) if path in _SWITCH_PATHS else resolved.get(key)
-    return values
-
-
-def _changed_settings(payload: dict, doc: dict | None) -> list[tuple[str, Any]]:
-    """Every SETTING_FEATURES setting this save changes, with the value to judge: the
-    new id; for Panel Access Roles only the ids it ADDS; for the drops tracker channels
-    only the buckets it changes. In manifest order."""
-    judged: dict[str, Any] = {}
-    for path in SETTING_FEATURES:
-        section, _, key = path.partition(".")
-        value = payload.get(section)
-        if not isinstance(value, dict) or key not in value:
-            continue
-        existing = (doc or {}).get(section)
-        existing = existing if isinstance(existing, dict) else {}
-        if path == "roles.admin_role_ids":
-            stored = {str(r) for r in (existing.get(key) or []) if r is not None}
-            added = [str(r) for r in (value[key] or [])
-                     if r not in (None, "") and str(r) not in stored]
-            if added:
-                judged[path] = added
-        elif path == "drops.tracker_channels":
-            if isinstance(value[key], dict):
-                old = existing.get(key) or {}
-                changed = {bucket: cid for bucket, cid in value[key].items()
-                           if _id_changed(cid, old.get(bucket))}
-                if changed:
-                    judged[path] = changed
-        elif _id_changed(value[key], existing.get(key)):
-            judged[path] = value[key]
-    order = MANIFEST.settings()
-    return sorted(judged.items(), key=lambda item: order.index(item[0]))
-
-
-def _nothing_to_check(feature_key: str, values: dict) -> bool:
-    """True when switching ``feature_key`` on has nothing to ask Discord: no feature in
-    its chain needs a server-wide permission, and none of the channels or roles they
-    read holds an id. Its verdict would be empty, so it is left out of the read."""
-    for item in MANIFEST.chain(feature_key):
-        if item.server or item.optional_server:
-            return False
-        for need in (*item.channels, *item.roles):
-            if read_ids(values.get(need.setting), need.ids):
-                return False
-    return True
-
-
-def _switched_on(stored: dict[str, dict], sent: dict[str, dict], before: dict, after: dict,
-                 changed: dict[str, Any]) -> tuple[list, list[str]]:
-    """The checks for the switches this save turns on: (switch checks for
-    check_settings, features to evaluate whole). Each feature once, in manifest order.
-    ``stored`` / ``sent`` are the resolved sections before and after the save (a switch
-    such as Thread Auto-Create is not a manifest path, so it is read from them);
-    ``before`` / ``after`` the manifest values.
-
-    A feature with a ``when`` switch is checked when it goes from off to on
-    (evaluate_switch_on's rule). Announcements has none: it is evaluated whole when
-    Thread Auto-Create goes on, as the panel's _switch_on_check does. Auto-Delete
-    Threads switched on in the same save as a new Announcement Channel is left to that
-    channel's own Auto-Delete check (_ann_delete_problem), as before."""
-    wanted: list[str] = []
-    whole: list[str] = []
-    for path, feature_keys in SWITCH_FEATURES.items():
-        section, _, key = path.partition(".")
-        if bool((stored.get(section) or {}).get(key)) or not bool((sent.get(section) or {}).get(key)):
-            continue  # this switch is already on, or off once the save lands
-        for feature_key in feature_keys:
-            feature = MANIFEST.feature(feature_key)
-            if feature.when:
-                if feature.is_on(before) or not feature.is_on(after):
-                    continue
-                if feature_key == "announcement_auto_delete" and "announcement.channel_id" in changed:
-                    continue
-                target = wanted
-            else:
-                target = whole
-            if feature_key not in target and not _nothing_to_check(feature_key, after):
-                target.append(feature_key)
-    order = list(MANIFEST.features)
-    wanted.sort(key=order.index)
-    whole.sort(key=order.index)
-    return [(key, after, before) for key in wanted], whole
-
-
-def _ann_delete_problem(facts, after: dict, changed: dict[str, Any]) -> list[Problem]:
-    """A changed Announcement Channel also needs Manage Threads while Auto-Delete
-    Threads is on, or is being switched on (the panel's bot-owned
-    _validate_ann_channel, pending an owner ruling on its wording). The way out is
-    named, because the setting is optional. Fails open when the channel's permissions
-    cannot be read. Kept in the dashboard's own words until that ruling; it carries the
-    permission it names, so the Grant link covers it when the bot lacks it server-wide."""
-    if "announcement.channel_id" not in changed or not after.get("announcement.auto_delete_threads"):
-        return []
-    cid = str(changed["announcement.channel_id"])
-    if facts.channel_known(cid) is False:
-        return []
-    perms = facts.channel_perms(cid)
-    if perms is None or has(perms, "manage_threads"):
-        return []
-    server = facts.server_perms()
-    grant = ("manage_threads",) if server is not None and not has(server, "manage_threads") else ()
-    text = (
-        f"Auto-Delete Threads is on, and TheCodex is missing "
-        f"{permission_label('manage_threads', 'channel')} in that announcement channel. Grant it in "
-        f"the channel's settings, or switch Auto-Delete Threads off, then save again."
-    )
-    return [Problem(text, ("manage_threads",), "server" if grant else "channel", bool(grant),
-                    "announcement_auto_delete", "announcement.channel_id", grant)]
-
-
-def _refusal_message(verdict: Verdict) -> str:
-    """The refusal message: the panel's "Invalid Selection" when every problem is about
-    Panel Access Roles (the title the panel gives that refusal), else the engine's."""
-    if verdict.problems and all(p.setting == "roles.admin_role_ids" for p in verdict.problems):
-        return _ACCESS_ROLE_MESSAGE
-    return PROBLEM_MESSAGE
+def _resolved_values(doc: dict | None, payload: dict | None = None) -> dict:
+    """The manifest's settings and switch paths (dotted path -> value), as
+    admin/settings/bindings.PERMISSION_VALUES gives them to the panel: each section's
+    defaults, then what is stored, then (for the state after the save) what ``payload``
+    sends; a switch as a bool, anything else as resolved (the dashboard engine's
+    ``resolve_sections`` / ``permission_values``)."""
+    sections = resolve_sections(MANIFEST, doc or {}, payload, defaults=DEFAULT_CONFIG)
+    return permission_values(MANIFEST, sections)
 
 
 async def _refuse_unusable(gid: str, payload: dict, doc: dict | None) -> Verdict:
@@ -501,112 +309,61 @@ async def _refuse_unusable(gid: str, payload: dict, doc: dict | None) -> Verdict
     Discord read. Returns the verdict when nothing is refused, for its warnings (an
     unpingable WYR ping role).
 
-    The refusal keeps the status every dashboard refusal of this save has always had
-    (400; the panel-side engine raises 422, see the report of 2026-12-21) with the
-    engine's detail body ``{message, problems, warnings, grant_url}``, which the page's
-    PermissionProblem reads whatever the status."""
-    stored = {name: _section_values(name, (doc or {}).get(name)) for name in _PERMISSION_SECTIONS}
-    sent = {name: _section_values(name, (doc or {}).get(name), payload.get(name))
-            for name in _PERMISSION_SECTIONS}
-    before = _permission_values(stored)
-    after = _permission_values(sent)
+    One engine call (``enforce_settings``): the changed picker settings
+    (SETTING_FEATURES, the core's ``evaluate_setting``; the Announcement Channel says
+    Auto-Delete Threads' Manage Threads in the manifest need's own words, as the panel
+    does), and with ``switched`` every switch going on (the manifest's switch list) and
+    a switch going on while a setting it needs is unset (the Whitelist System with no
+    Whitelist Role). The refusal is the engine's 422 with its detail body
+    ``{message, problems, warnings, grant_url}`` (2026-12-21: the status the panel-side
+    engine and every other dashboard use; these refusals were 400 before).
 
-    changed = dict(_changed_settings(payload, doc))
-    settings: list = []
-    for setting, judged in changed.items():
-        values = dict(after)
-        values[setting] = judged
-        if setting == "announcement.channel_id":
-            # Its Manage Threads need is the Auto-Delete check below, in its own words.
-            values["announcement.auto_delete_threads"] = False
-        settings.append((setting, values, SETTING_FEATURES[setting]))
-    switches, whole = _switched_on(stored, sent, before, after, changed)
-    if not settings and not switches and not whole:
-        return Verdict()
-
-    facts = await dashboard_facts(gid)
-    checked = await check_settings(MANIFEST, gid, settings=settings, switches=switches, facts=facts)
-    verdict = Verdict.merge(
-        checked,
-        Verdict(problems=tuple(_ann_delete_problem(facts, after, changed))),
-        *(evaluate(MANIFEST, key, after, facts) for key in whole),
-    )
-    if not verdict.ok:
-        raise HTTPException(
-            status_code=400,
-            detail=await detail_for(verdict, gid, facts=facts, message=_refusal_message(verdict)),
-        )
-    return verdict
+    What is judged is the engine's ``setting_checks``: the new id, for Panel Access Roles
+    only the ids it ADDS, for the drops tracker channels only the buckets it changes, in
+    manifest order."""
+    before = _resolved_values(doc)
+    after = _resolved_values(doc, payload)
+    settings = setting_checks(MANIFEST, SETTING_FEATURES, payload, doc or {}, after)
+    return await enforce_settings(MANIFEST, gid, settings=settings, switched=(before, after))
 
 
-async def _warnings_detail(gid: str, verdict: Verdict) -> dict | None:
-    """The warnings of a save that went through, as the engine's detail (each text once,
-    with a Grant permissions link for what a grant fixes), or None when there are none.
-    The panel shows the same warnings after a save ("Saved With a Warning")."""
-    if not verdict.warnings:
-        return None
-    return await detail_for(Verdict(warnings=verdict.warnings), gid)
+def _clear_turns_off(payload: dict, doc: dict | None) -> list[str]:
+    """Switch off, in this same save, every switch whose required setting it clears
+    (the manifest's ``Required(clear_turns_off=True)``, read by the dashboard engine's
+    ``required_clear_patch``; owner ruling 2026-12-21, "clear it and turn the system
+    off"): clearing the Whitelist Role while the Whitelist System is on also saves the
+    system off, as the panel's Clear does. The switch is added to ``payload`` (so the
+    section checks, the write, the audit entry and the switch-off incident clear all
+    see it) and the plain-words notices for the save's answer are returned. Values are
+    resolved as ``_refuse_unusable`` resolves them; a section that is not an object is
+    left to the section checks to refuse."""
+    patch, notices = required_clear_patch(
+        MANIFEST, _resolved_values(doc), _resolved_values(doc, payload))
+    for path, off in patch.items():
+        section, _, key = path.partition(".")
+        target = payload.setdefault(section, {})
+        if isinstance(target, dict):
+            target[key] = off
+    return notices
 
 
-#: A role the bot hands out, by its setting, and the manifest features whose runtime
-#: incidents are about that role (the runtime guard's features at that role's sites).
-#: Whitelist Role Creation is retired (2026-12-21, "Admin picks or creates": the bot
-#: never creates the role), so the Whitelist Role closes its own feature only.
-_ROLE_INCIDENT_FEATURES: dict[str, tuple[str, ...]] = {
-    "wyr.ping_role_id": ("wyr",),
-    "new_members.whitelist_role_id": ("new_members_whitelist",),
-    "tag_tracker.role_id": ("tag_tracker",),
-}
-
-
-def _role_ids(value: Any) -> set[str]:
-    """A stored role setting (one id or a list) as a set of id strings; unset is empty."""
-    items = value if isinstance(value, (list, tuple, set)) else [value]
-    return {str(v) for v in items if v not in (None, "", 0, "0")}
-
-
-async def _clear_changed_role_incidents(gid: str, audit_entries: list[dict]) -> None:
-    """After a save that went through: a CHANGED WYR Ping Role, Whitelist Role or Tag
-    Tracker role clears that feature's open runtime incident, as TheHost's dashboard
-    does. The role that failed is no longer configured, and the bot's next call judges
-    the new one. One ``delete_one`` per feature (``db.clear_permission_incident``),
-    logged by type only on failure and never failing the save."""
-    for entry in audit_entries:
-        features = _ROLE_INCIDENT_FEATURES.get(entry.get("key"))
-        if features is None or _role_ids(entry.get("old_value")) == _role_ids(entry.get("new_value")):
-            continue
-        for feature in features:
-            try:
-                await db.clear_permission_incident(gid, feature)
-            except Exception as exc:
-                logger.warning("Permission incident not cleared after a role change (%s) guild=%s feature=%s",
-                               type(exc).__name__, gid, feature)
-
-
-def _features_switched_off(path: str, value: Any) -> list[str]:
-    """The manifest features with a ``when`` switch at ``path`` that ``value`` leaves
-    off, in manifest order (the engine's ``Manifest.incidents_cleared_by_switch``, which
-    the panel uses, pinned equal by ``test_switch_off_clears_incident.py``)."""
-    keys: list[str] = []
-    for key, feature in MANIFEST.features.items():
-        if any(switch.path == path and not switch.is_on(value) for switch in feature.when):
-            keys.append(key)
-    return keys
-
-
-async def _clear_switched_off_incidents(gid: str, audit_entries: list[dict]) -> None:
-    """After a save that went through: a manifest switch saved OFF closes the open
-    runtime incident of every feature it switches off (2026-12-21), as the panel does,
-    because an off feature does not run and nothing else would close it. One
-    ``delete_one`` per feature (``db.clear_permission_incident``), logged by type only on
-    failure and never failing the save."""
-    for entry in audit_entries:
-        for feature in _features_switched_off(str(entry.get("key")), entry.get("new_value")):
-            try:
-                await db.clear_permission_incident(gid, feature)
-            except Exception as exc:
-                logger.warning("Permission incident not cleared after a switch-off (%s) guild=%s feature=%s",
-                               type(exc).__name__, gid, feature)
+def _clear_blanks_role_name(payload: dict, doc: dict | None) -> None:
+    """A save that empties a stored Whitelist Role also blanks the stored Whitelist Role
+    Name (2026-12-21, B5), as the panel's Clear does: a blank name finds no role, so the
+    bot never finds the cleared role again by its old name and stores its id back. A
+    name the same save changes is the admin's own choice and is kept."""
+    value = payload.get("new_members")
+    if not isinstance(value, dict) or "whitelist_role_id" not in value:
+        return
+    stored = (doc or {}).get("new_members")
+    stored = stored if isinstance(stored, dict) else {}
+    if not _blank(value.get("whitelist_role_id")) or _blank(stored.get("whitelist_role_id")):
+        return
+    defaults = DEFAULT_CONFIG.get("new_members", {})
+    stored_name = stored.get("whitelist_role_name", defaults.get("whitelist_role_name"))
+    if "whitelist_role_name" in value and value["whitelist_role_name"] != stored_name:
+        return
+    value["whitelist_role_name"] = ""
 
 
 def _stringify_id(v: Any) -> Any:
@@ -748,56 +505,23 @@ async def get_settings(guild_id: str, session: dict = Depends(get_current_user))
     }
 
 
-@router.get("/guilds/{guild_id}/permission-warnings")
-async def get_permission_warnings(
-    guild_id: str,
-    features: str = "",
-    session: dict = Depends(get_current_user),
-):
-    """What the bot will do less well in the features named (comma-separated manifest
-    keys) that are ON: an unpingable WYR ping role, as the panel's warnings show it.
-    ``{"warnings": detail | None}``: the engine's detail with warnings only, each text
-    once, and a Grant permissions link for what a grant fixes. A key the manifest does
-    not hold is ignored. Read gate (cached panel access), like the settings read."""
-    await require_panel_access(session, guild_id)
-    gid = str(int(guild_id))
-    keys = [k for k in dict.fromkeys(f.strip() for f in features.split(",")) if k in MANIFEST.features]
-    if not keys:
-        return {"warnings": None}
-    doc = await db.guild_config().find_one({"guild_id": gid})
-    values = _permission_values(
-        {name: _section_values(name, (doc or {}).get(name)) for name in _PERMISSION_SECTIONS}
-    )
-    on = [k for k in keys if MANIFEST.feature(k).is_on(values)]
-    if not on:
-        return {"warnings": None}
-    facts = await dashboard_facts(gid)
-    verdicts = [await check_feature(MANIFEST, key, values, gid, facts=facts) for key in on]
-    warnings = Verdict.merge(*verdicts).warnings
-    if not warnings:
-        return {"warnings": None}
-    return {"warnings": await detail_for(Verdict(warnings=warnings), gid, facts=facts)}
+async def _stored_permission_values(gid: str) -> dict:
+    """The server's manifest values as stored, for the warnings route."""
+    return _resolved_values(await db.guild_config().find_one({"guild_id": gid}))
 
 
-PANEL_ACCESS_NEEDS_MANAGE_SERVER = (
-    "Only members with the Manage Server permission can change who can manage this bot."
+# GET /guilds/{guild_id}/permission-warnings?features= (the dashboard engine's route, round
+# D2a): what the bot will do less well in the features named that are ON, such as an
+# unpingable WYR ping role, as the panel's warnings show it. Read gate (cached panel
+# access), like the settings read.
+get_permission_warnings = add_permission_warnings_route(
+    router,
+    manifest_getter=lambda: MANIFEST,
+    values_for=lambda gid: _stored_permission_values(gid),
+    current_user=get_current_user,
+    read_gate=lambda session, guild_id: require_panel_access(session, guild_id),
+    parse_guild_id=lambda guild_id: str(int(guild_id)),
 )
-
-
-async def _refuse_panel_access_change(session: dict, guild_id: str, value: dict, existing) -> None:
-    """403 when this save changes the panel access roles and the member lacks Manage Server.
-
-    Compared as a set of string ids, so a re-save in another order or id type is no
-    change. Manage Server is asked of Discord now (fresh), like every other write gate."""
-    if "admin_role_ids" not in value:
-        return
-    existing = existing if isinstance(existing, dict) else {}
-    wanted = {str(r) for r in (value.get("admin_role_ids") or []) if r is not None}
-    stored = {str(r) for r in (existing.get("admin_role_ids") or []) if r is not None}
-    if wanted == stored:
-        return
-    if not await has_manage_guild(session, guild_id, fresh=True):
-        raise HTTPException(status_code=403, detail=PANEL_ACCESS_NEEDS_MANAGE_SERVER)
 
 
 @router.put("/guilds/{guild_id}/settings")
@@ -816,6 +540,10 @@ async def update_settings(
     payload = patch.model_dump(exclude_none=True)
     if not payload:
         raise HTTPException(status_code=400, detail="No section in patch")
+    # A cleared Whitelist Role also switches the Whitelist System off in this save
+    # (2026-12-21); the answer's ``notices`` says so.
+    notices = _clear_turns_off(payload, doc)
+    _clear_blanks_role_name(payload, doc)
 
     user_data = session.get("user_data") or {}
     actor_id = user_data.get("id") or session.get("user_id")
@@ -847,9 +575,12 @@ async def update_settings(
 
         # Changing who has panel access needs Manage Server itself, as the panel's
         # Roles with access node does (engine manage_guild_pre_check): otherwise a
-        # Panel Access Role holder could hand that access to anyone (2026-12-20).
+        # Panel Access Role holder could hand that access to anyone (2026-12-20). The
+        # set of ids is compared, so a re-save in another order or id type passes; the
+        # dashboard engine's check (round D2a), asking this module's has_manage_guild.
         if section == "roles":
-            await _refuse_panel_access_change(session, gid, value, (doc or {}).get("roles"))
+            await require_manage_for_access_change(
+                session, gid, value, (doc or {}).get("roles"), has_manage=has_manage_guild)
 
         if section == "tag_tracker":
             # The tag text is the bot's to fill in; an echoed copy is ignored.
@@ -925,6 +656,12 @@ async def update_settings(
         # Nothing actually changed - return the current config unchanged.
         return {"config": _serialize_config(doc)}
 
+    # What this save writes, before the timestamp joins it, and the document as it was
+    # stored: the incidents it closes are read from these (a changed role setting, a
+    # switch saved off). A copy, so nothing that changes the stored document later can
+    # make a change look like none.
+    written = dict(update_set)
+    stored_before = copy.deepcopy(doc)
     now = datetime.now(timezone.utc)
     update_set["updated_at"] = now
     update_ops: dict[str, Any] = {"$set": update_set}
@@ -958,11 +695,18 @@ async def update_settings(
         except Exception:
             logger.warning("Audit log write failed for guild %s", gid, exc_info=True)
 
-    await _clear_changed_role_incidents(gid, audit_entries)
-    await _clear_switched_off_incidents(gid, audit_entries)
+    # The runtime incidents this save closes (2026-12-21, the engine's rule, as the
+    # panel's after-save): a CHANGED WYR Ping Role, Whitelist Role or Tag Tracker role
+    # closes its features' incidents; a manifest switch saved OFF closes every feature it
+    # switches off (Guide Enabled: every role's record). Never fails the save.
+    await clear_incidents_after_save(MANIFEST, gid, before=stored_before, patch=written,
+                                     incidents_collection=db.permission_incidents)
 
     new_doc = await db.guild_config().find_one({"guild_id": gid})
     return {
         "config": _serialize_config(new_doc),
-        "permission_warnings": await _warnings_detail(gid, verdict),
+        "permission_warnings": await warnings_detail(gid, verdict),
+        # Plain-words notes about anything the save changed on its own (a cleared
+        # Whitelist Role switching the Whitelist System off), shown with the confirmation.
+        "notices": notices,
     }

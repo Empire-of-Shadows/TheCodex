@@ -18,8 +18,6 @@ Tiers:
 
 from __future__ import annotations
 
-from fastapi import Depends, HTTPException
-
 from dashboard import db
 from dashboard._engine.auth.panel_access import (
     PanelRole,
@@ -27,6 +25,7 @@ from dashboard._engine.auth.panel_access import (
     member_role_ids,
     session_has_manage_guild,
 )
+from dashboard._engine.auth.panel_gates import make_panel_gates
 from dashboard.auth.dependencies import get_current_user
 
 
@@ -84,33 +83,20 @@ async def resolve_panel_role(
     return "none"
 
 
-async def require_panel_access(session: dict, guild_id: str, *, fresh: bool = False) -> PanelRole:
-    """403 unless the user has panel access. Pass ``fresh=True`` in front of a write."""
-    role = await resolve_panel_role(session, guild_id, fresh=fresh)
-    if role == "none":
-        raise HTTPException(status_code=403, detail="No panel access for this guild")
-    return role
-
-
-async def require_guild_admin_for_write(
-    guild_id: str,
-    session: dict = Depends(get_current_user),
-) -> dict:
-    """``require_guild_admin`` for a route that CHANGES something: the same rule, checked
-    against Discord now and not against the cached answer. Returns the session."""
-    role = await resolve_panel_role(session, guild_id, fresh=True)
-    if role != "admin":
-        raise HTTPException(status_code=403, detail="Admin access required for this guild")
-    return session
-
-
-async def require_guild_admin(
-    guild_id: str,
-    session: dict = Depends(get_current_user),
-) -> dict:
-    """FastAPI dependency: 401 if anon, 403 unless the user resolves to the "admin" tier
-    for the guild (verified live via the bot token). Returns the session."""
-    role = await resolve_panel_role(session, guild_id)
-    if role != "admin":
-        raise HTTPException(status_code=403, detail="Admin access required for this guild")
-    return session
+# The three gates are the dashboard engine's (``auth/panel_gates.py``, round D2a,
+# 2026-12-22) over the policy above, looked up at call time:
+# - ``require_panel_access(session, guild_id, *, fresh=False)``: 403 "No panel access for
+#   this guild" unless the user has panel access. Pass ``fresh=True`` in front of a write.
+# - ``require_guild_admin`` (FastAPI dependency, ``guild_id`` path parameter): 401 if
+#   anon, 403 "Admin access required for this guild" unless the user resolves to the
+#   "admin" tier for the guild (verified live via the bot token). Returns the session.
+# - ``require_guild_admin_for_write``: the same rule for a route that CHANGES something,
+#   checked against Discord now and not against the cached answer. Returns the session.
+_GATES = make_panel_gates(
+    resolve_panel_role=lambda *args, **kwargs: resolve_panel_role(*args, **kwargs),
+    current_user=get_current_user,
+    admin_denied="Admin access required for this guild",
+)
+require_panel_access = _GATES.require_panel_access
+require_guild_admin = _GATES.require_guild_admin
+require_guild_admin_for_write = _GATES.require_guild_admin_for_write

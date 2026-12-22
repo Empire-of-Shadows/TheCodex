@@ -31,6 +31,14 @@ export interface RuleContext {
   tagTrackerAvailable?: boolean | null;
   /** The saved value: switching it OFF and back ON is not "switching on". */
   tagTrackerWasOn?: boolean;
+  /**
+   * The saved Whitelist Role id and switch. Clearing a saved role while the saved
+   * system is on is not a problem: the server switches the system off in the same
+   * save and says so (owner ruling 2026-12-21, "clear it and turn the system off";
+   * settings.py `_clear_turns_off`).
+   */
+  whitelistRoleWasSet?: boolean;
+  whitelistWasOn?: boolean;
 }
 
 export function sectionErrors(
@@ -65,11 +73,14 @@ export function sectionErrors(
         s.enabled &&
         s.whitelist_enabled &&
         blank(s.whitelist_role_id) &&
-        blank(s.whitelist_role_name)
+        blank(s.whitelist_role_name) &&
+        !(ctx.whitelistRoleWasSet && ctx.whitelistWasOn)
       ) {
-        out.whitelist_role_id =
-          "Pick a whitelist role or type a name for one, or switch the whitelist system off.";
-        out.whitelist_role_name = "Or type a name here and the role is created when it is first needed.";
+        // The bot never creates the whitelist role (2026-12-21, "Admin picks or creates"):
+        // the name only finds a role this server already has.
+        out.whitelist_role_id = "Pick a whitelist role, or switch the whitelist system off.";
+        out.whitelist_role_name =
+          "Or type the exact name of a role this server already has. The bot never creates one.";
       }
       break;
     }

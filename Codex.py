@@ -159,7 +159,8 @@ async def shutdown_handler():
 
     The bot closes BEFORE the database: ``bot.close()`` runs every cog_unload hook
     (the usage counts' final flush among them), and those still write. Permission
-    incident writes handed to the background (the Auto-Kick's ``defer_incidents``,
+    incident writes handed to the background (``defer_incidents``: the Auto-Kick, the
+    role buttons of the Guide and Info Board, the WYR ping toggle and ``/whitelist``;
     ``storage/permissions/guard.py`` ``drain_incidents``) get INCIDENT_DRAIN_SECONDS
     after the bot closed, then are cancelled; they need the database too.
     """
@@ -192,7 +193,7 @@ async def shutdown_handler():
         logger.error(f"❌ Error during bot shutdown: {shutdown_error}")
 
     try:
-        # A record or clear the Auto-Kick handed to the background still needs the
+        # A record or clear handed to the background (defer_incidents) still needs the
         # database: give it a moment before the connections close.
         await drain_incidents(timeout=INCIDENT_DRAIN_SECONDS)
     except Exception as e:

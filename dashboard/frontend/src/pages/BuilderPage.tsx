@@ -45,6 +45,8 @@ import ValidationErrors from "../components/builder/ValidationErrors";
 import DocsPanel from "../components/builder/DocsPanel";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { formatError } from "../_engine/api/formatError";
+import { useRefusedSave } from "../_engine/hooks/useRefusedSave";
+import { PermissionProblem } from "../_engine/components/permissions/PermissionProblem";
 import { useToast, ToastStack } from "../_engine/components/ToastStack";
 import { useUnsavedGuard } from "../_engine/components/overview/GuildContext";
 
@@ -501,6 +503,28 @@ export default function BuilderPage() {
   const [showDocs, setShowDocs] = useState(false);
   const [pendingNav, setPendingNav] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  /**
+   * A save refused because the bot could not hand out a role button's role (the engine's
+   * 422 detail, 2026-12-21): shown in the side panel through PermissionProblem, with what
+   * the builder held when it was refused, so its Grant permissions button can send that
+   * same save again once the grant lands, and only while the builder still holds it
+   * (the engine's useRefusedSave, 2026-12-22: an edit made since stops the re-sending, so
+   * a later draft is never saved behind the admin's back; refused again, the NEW refusal
+   * is shown, never the stale one, round D1 B9).
+   */
+  const draftSigRef = useRef<{ mode: BuilderMode; sig: string } | null>(null);
+  const refusals = useRefusedSave<{ mode: BuilderMode; sig: string }, boolean>({
+    unchanged: (refused) => {
+      const current = draftSigRef.current;
+      return !!current && current.mode === refused.mode && current.sig === refused.sig;
+    },
+    send: async () => {
+      await saveCurrent();
+      return true;
+    },
+    same: (a, b) => a.mode === b.mode && a.sig === b.sig,
+  });
+  const refusal = refusals.refusal;
   const [panelWidth, setPanelWidth] = useState(320);
   const [canvasWidth, setCanvasWidth] = useState(520);
   const [guild, setGuild] = useState<Guild | null>(null);
@@ -1349,6 +1373,11 @@ export default function BuilderPage() {
     return JSON.stringify(buildBoardData(bc.main, bc.responses, bc.accentColor));
   }, [loading, mode, components, accentColor, boardMain, boardResponses, boardCurrentId, savedSigs.board]);
 
+  draftSigRef.current = {
+    mode,
+    sig: mode === "guide" ? currentGuideSig : mode === "board" ? currentBoardSig : currentGreetingSig,
+  };
+
   const dirty =
     !loading &&
     (currentGuideSig !== savedSigs.guide ||
@@ -1381,68 +1410,79 @@ export default function BuilderPage() {
 
   // ── Save (DB write + update cache) ─────────────────────────────────────
 
+  /** Write what the builder holds (the save itself, also sent again by a Grant press). */
+  const saveCurrent = async () => {
+    if (!guildId) return;
+    if (mode === "guide") {
+      let pagesWithCurrent = pages;
+      if (currentPageId) {
+        pagesWithCurrent = updatePageInTree(pages, currentPageId, (p) => ({
+          ...p,
+          content: { components: [...components] },
+        }));
+      }
+      const data = buildGuideData(pagesWithCurrent, accentColor);
+      const res = await api.putGuide(guildId, data);
+      // Update cache with server-normalized data (auto-generated IDs etc.)
+      if (res.guide_data) {
+        const hydratedPages = res.guide_data.pages.map(addIdsToPage);
+        guideCacheRef.current = {
+          pages: hydratedPages,
+          currentPageId,
+          accentColor: res.guide_data.accent_color as string | undefined,
+        };
+        setPages(hydratedPages);
+        if (currentPageId) {
+          const page = findPage(hydratedPages, currentPageId);
+          setComponents(page?.content?.components ? [...page.content.components] : []);
+        }
+      }
+      setSavedSigs((prev) => ({ ...prev, guide: currentGuideSig }));
+      pushToast(`Guide saved to ${serverName}!`, "success");
+    } else if (mode === "board") {
+      const folded = foldBoard(boardMain, boardResponses, boardCurrentId, components);
+      const data = buildBoardData(folded.main, folded.responses, accentColor);
+      await api.putBoard(guildId, data);
+      setBoardMain(folded.main);
+      setBoardResponses(folded.responses);
+      boardCacheRef.current = {
+        main: folded.main,
+        responses: folded.responses,
+        currentId: boardCurrentId,
+        accentColor,
+      };
+      setSavedSigs((prev) => ({ ...prev, board: currentBoardSig }));
+      pushToast(
+        boardPosted
+          ? `Board saved to ${serverName}! Update the posted message from /admin panel -> Info Board -> Post / Update Board in that server.`
+          : `Board saved to ${serverName}! Put it up from /admin panel -> Info Board -> Post / Update Board in that server.`,
+        "success",
+      );
+    } else {
+      const data = buildGreetingData(components, accentColor);
+      await api.putGreeting(guildId, data);
+      // Update greeting cache with current state
+      greetingCacheRef.current = { components: [...components], accentColor };
+      setSavedSigs((prev) => ({ ...prev, greeting: currentGreetingSig }));
+      pushToast(`Greeting saved to ${serverName}!`, "success");
+    }
+  };
+
   const save = async () => {
     if (!guildId) return;
     setSaving(true);
     setSaveState("saving");
     try {
-      if (mode === "guide") {
-        let pagesWithCurrent = pages;
-        if (currentPageId) {
-          pagesWithCurrent = updatePageInTree(pages, currentPageId, (p) => ({
-            ...p,
-            content: { components: [...components] },
-          }));
-        }
-        const data = buildGuideData(pagesWithCurrent, accentColor);
-        const res = await api.putGuide(guildId, data);
-        // Update cache with server-normalized data (auto-generated IDs etc.)
-        if (res.guide_data) {
-          const hydratedPages = res.guide_data.pages.map(addIdsToPage);
-          guideCacheRef.current = {
-            pages: hydratedPages,
-            currentPageId,
-            accentColor: res.guide_data.accent_color as string | undefined,
-          };
-          setPages(hydratedPages);
-          if (currentPageId) {
-            const page = findPage(hydratedPages, currentPageId);
-            setComponents(page?.content?.components ? [...page.content.components] : []);
-          }
-        }
-        setSavedSigs((prev) => ({ ...prev, guide: currentGuideSig }));
-        pushToast(`Guide saved to ${serverName}!`, "success");
-      } else if (mode === "board") {
-        const folded = foldBoard(boardMain, boardResponses, boardCurrentId, components);
-        const data = buildBoardData(folded.main, folded.responses, accentColor);
-        await api.putBoard(guildId, data);
-        setBoardMain(folded.main);
-        setBoardResponses(folded.responses);
-        boardCacheRef.current = {
-          main: folded.main,
-          responses: folded.responses,
-          currentId: boardCurrentId,
-          accentColor,
-        };
-        setSavedSigs((prev) => ({ ...prev, board: currentBoardSig }));
-        pushToast(
-          boardPosted
-            ? `Board saved to ${serverName}! Update the posted message from /admin panel -> Info Board -> Post / Update Board in that server.`
-            : `Board saved to ${serverName}! Put it up from /admin panel -> Info Board -> Post / Update Board in that server.`,
-          "success",
-        );
-      } else {
-        const data = buildGreetingData(components, accentColor);
-        await api.putGreeting(guildId, data);
-        // Update greeting cache with current state
-        greetingCacheRef.current = { components: [...components], accentColor };
-        setSavedSigs((prev) => ({ ...prev, greeting: currentGreetingSig }));
-        pushToast(`Greeting saved to ${serverName}!`, "success");
-      }
+      await saveCurrent();
+      refusals.clear();
       setSaveState("saved");
       setTimeout(() => setSaveState((s) => (s === "saved" ? "idle" : s)), 1500);
     } catch (err: unknown) {
       console.error("Save failed", err);
+      // A permission refusal (the engine's 422 detail) is shown in full in the side panel;
+      // any other failure keeps the plain toast only.
+      const held = draftSigRef.current;
+      if (!(held && refusals.refuse(err, { ...held }))) refusals.clear();
       pushToast(formatError(err, "Save failed"), "error");
       setSaveState("error");
       setTimeout(() => setSaveState((s) => (s === "error" ? "idle" : s)), 3000);
@@ -1724,6 +1764,20 @@ export default function BuilderPage() {
 
           {/* Right panel */}
           <div className="builder-panel">
+            {refusal && guildId && refusal.mode === mode ? (
+              <PermissionProblem<boolean>
+                key={refusal.sig}
+                detail={refusal.detail}
+                guildId={guildId}
+                load={refusals.retry(refusal)}
+                done={() => true}
+                onValue={() => {
+                  refusals.clear();
+                  setSaveState("saved");
+                  setTimeout(() => setSaveState((s) => (s === "saved" ? "idle" : s)), 1500);
+                }}
+              />
+            ) : null}
             {simulating ? (
               <div style={{ padding: 16, color: "var(--dc-text-muted)", fontSize: 13, lineHeight: 1.5 }}>
                 <h3 style={{ fontSize: 12, textTransform: "uppercase", fontWeight: 700, letterSpacing: "0.02em", marginBottom: 8, color: "var(--dc-text-muted)" }}>

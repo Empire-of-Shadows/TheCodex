@@ -325,7 +325,7 @@ export const SEARCH_NEW_MEMBERS = [
   "Greeting Messages",
   "Whitelist System",
   "Whitelist Role Name",
-  "Used when auto-creating the whitelist role if one is not set above.",
+  "Only used when no Whitelist Role is picked above: the bot gives an existing role with exactly this name (default Whitelisted New Member). It never creates one.",
 ];
 
 export function NewMembersSectionForm({
@@ -414,7 +414,7 @@ export function NewMembersSectionForm({
             maxLength={100}
             onChange={(v) => onChange({ ...value, whitelist_role_name: v })}
             error={errors?.whitelist_role_name}
-            description="Used when auto-creating the whitelist role if one is not set above."
+            description="Only used when no Whitelist Role is picked above: the bot gives an existing role with exactly this name (default Whitelisted New Member). It never creates one. Clearing the Whitelist Role also clears this name, so a blank name finds no role."
           />
         </FRow>
       </Fieldset>

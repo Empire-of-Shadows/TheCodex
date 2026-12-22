@@ -144,6 +144,10 @@ NEW_MEMBERS_WHITELIST = Feature(
                 "**{feature}** cannot be switched on until a **{label}** is set.\n\n"
                 "Pick or create one under **New Members -> {label}**, then try again."
             ),
+            # Clearing the role while the system is on switches the system off in the
+            # same save and tells the admin (owner ruling 2026-12-21, "clear it and turn
+            # the system off"), on the panel's Clear and on a dashboard save.
+            clear_turns_off=True,
         ),
     ),
 )

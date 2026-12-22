@@ -22,6 +22,7 @@ import type {
   UsageWindowDays,
 } from "./types";
 import { apiFetch, apiUrl } from "../_engine/api/http";
+import { fetchGuildsPreferring, refreshSessionGuilds } from "../_engine/api/freshnessRoutes";
 import type { CreateAbilities } from "../_engine/components/settings/create";
 import type { CreatableKind } from "../_engine/components/settings/names";
 
@@ -72,14 +73,10 @@ export interface PrivacyChanges {
 export const api = {
   me: () => apiFetch<User>("/api/me", { suppressAuthHandler: true }),
   guilds: () => apiFetch<Guild[]>("/api/guilds"),
-  // The same list while an invite watcher waits on one server: the backend asks Discord
-  // about that server first (`prefer`, engine bot_guild_ids_with).
-  guildsPreferring: (gid: string) =>
-    apiFetch<Guild[]>(`/api/guilds?prefer=${encodeURIComponent(gid)}`),
-  // Reads the member's own server list from Discord again (engine freshness route, at
-  // most once per 15 s per session server-side): a server just created or joined shows.
-  refreshSessionGuilds: () =>
-    apiFetch<{ refreshed: boolean }>("/api/session/refresh-guilds", { method: "POST" }),
+  // The same list while an invite watcher waits on one server, and the member's own
+  // server list read again: the engine's calls (_engine/api/freshnessRoutes.ts).
+  guildsPreferring: (gid: string) => fetchGuildsPreferring<Guild>(gid),
+  refreshSessionGuilds,
   botInviteUrl: () => apiFetch<{ url: string }>("/api/bot-invite-url"),
   getUserActivity: (guildId?: string) =>
     apiFetch<UserActivity>(guildId ? `/api/user-activity?guild_id=${guildId}` : "/api/user-activity"),
@@ -168,20 +165,18 @@ export const api = {
     apiFetch<SettingsResponse>(`/api/guilds/${guildId}/settings`),
   // `permission_warnings`: what the save found without refusing (a WYR ping role Discord
   // will not ping), the engine's detail, or null. A refusal over the bot's permissions is
-  // the engine's detail too, read from the error with `permissionDetail`.
+  // the engine's detail too, read from the error with `permissionDetail`. `notices`:
+  // plain-words notes about anything the save changed on its own (a cleared Whitelist
+  // Role switching the Whitelist System off). The warnings of a section are read by the
+  // engine's usePermissionSave (`fetchPermissionWarnings`, the settings router's
+  // GET /guilds/{id}/permission-warnings).
   saveSettings: (guildId: string, patch: SettingsPatch) =>
-    apiFetch<{ config: GuildSettings; permission_warnings?: unknown }>(
+    apiFetch<{ config: GuildSettings; permission_warnings?: unknown; notices?: string[] }>(
       `/api/guilds/${guildId}/settings`,
       {
         method: "PUT",
         body: JSON.stringify(patch),
       },
-    ),
-  /** What the switched-on features named could use but lack (the panel's warnings
-   *  block): `{warnings}`, the engine's detail or null. A read; asks Discord's cache. */
-  permissionWarnings: (guildId: string, features: readonly string[]) =>
-    apiFetch<{ warnings: unknown }>(
-      `/api/guilds/${guildId}/permission-warnings?features=${encodeURIComponent(features.join(","))}`,
     ),
 
   auditLog: (

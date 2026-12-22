@@ -86,8 +86,8 @@ async def PERMISSION_VALUES(guild_id: int, paths: list[str]) -> dict:
     the typed config manager so the check sees what the bot acts on:
 
     - a manifest switch: True/False as the bot reads it, the default filled in when the
-      server never set it (Auto-Kick, Greeting Messages, Whitelist System and the guide
-      are on by default);
+      server never set it (Greeting Messages and the guide are on by default; Auto-Kick
+      and the Whitelist System are off by default, owner ruling 2026-12-21);
     - anything else: the value as the config manager resolved it (a channel or role id,
       a list of ids, the tracked channels' dict, Thread Auto-Create's default True), None
       when unset.

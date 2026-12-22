@@ -103,7 +103,7 @@ class NewMemberActions:
     @staticmethod
     async def get_auto_kick_as_list(guild_id: int) -> list:
         s = await NewMemberActions.get_settings(guild_id)
-        return ["true" if s.get("auto_kick_new_accounts", True) else "false"]
+        return ["true" if s.get("auto_kick_new_accounts", False) else "false"]
 
     @staticmethod
     async def set_auto_kick_from_list(guild_id: int, values: list) -> bool:
@@ -121,7 +121,7 @@ class NewMemberActions:
     @staticmethod
     async def get_whitelist_system_as_list(guild_id: int) -> list:
         s = await NewMemberActions.get_settings(guild_id)
-        return ["true" if s.get("whitelist_enabled", True) else "false"]
+        return ["true" if s.get("whitelist_enabled", False) else "false"]
 
     @staticmethod
     async def set_whitelist_system_from_list(guild_id: int, values: list) -> bool:
@@ -153,7 +153,16 @@ class NewMemberActions:
 
     @staticmethod
     async def clear_whitelist_role(guild_id: int) -> bool:
-        return await NewMemberActions.set_whitelist_role_id(guild_id, None)
+        """The panel's Clear of the Whitelist Role: the id AND the stored role name, in
+        one save (2026-12-21, B5). A blank name finds no role
+        (``whitelist_role.find_whitelist_role_by_name``), so the name lookup can no longer
+        bring the cleared role back and store its id again. The dashboard does the same
+        on a save that empties the role (``routers/settings.py``)."""
+        manager = await get_guild_config_manager()
+        config = await manager.get_config(guild_id)
+        config.new_members["whitelist_role_id"] = None
+        config.new_members["whitelist_role_name"] = ""
+        return await manager.save_config(config)
 
     @staticmethod
     async def get_greeting_components_raw(guild_id: int) -> list:

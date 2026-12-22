@@ -19,7 +19,7 @@ import SignalStrip, { type Signal } from "../_engine/components/overview/SignalS
 import { WatchedLink } from "../_engine/components/overview/WatchedLink";
 import { formatError } from "../_engine/api/formatError";
 import { useRefetchOnReturn } from "../_engine/hooks/useRefetchOnReturn";
-import { PermissionIncidents, usePermissionIncidents } from "../components/PermissionIncidents";
+import { PermissionIncidents, usePermissionIncidents } from "../_engine/components/permissions/PermissionIncidents";
 
 /**
  * One server, from where the member stands in it.
@@ -291,7 +291,8 @@ export default function OverviewPage() {
             <h2 className="section-title" style={{ margin: "28px 0 12px" }}>
               Server overview
             </h2>
-            <PermissionIncidents guildId={guildId} incidents={incidents} onIncidents={setIncidents} />
+            <PermissionIncidents guildId={guildId} incidents={incidents} onIncidents={setIncidents}
+              className="codex-permission-incidents" />
             <AdminOverview overview={pane.overview} />
             {pane.entitlements && (
               <>

@@ -5,6 +5,7 @@ import asyncio
 from fastapi import APIRouter, Depends, HTTPException
 
 from dashboard._engine.discord_cache import discord_cache
+from dashboard._engine.freshness import bot_guild_ids_for_session
 from dashboard.auth.dependencies import get_current_user
 from dashboard.auth.panel_role import require_guild_admin, resolve_panel_role
 from dashboard.config import BOT_TOKEN, MANAGE_GUILD_PERMISSION
@@ -117,13 +118,10 @@ async def guilds(session: dict = Depends(get_current_user), prefer: str | None =
     # "Permission System Design" section 6: at most five per call, the longest-unasked
     # first, each answer kept 10 s), instead of refetching the whole list. ``prefer``
     # is the server an invite watcher is waiting on, asked first; it only orders the
-    # managed servers and is never asked otherwise.
-    managed_ids = [
-        g["id"] for g in session_guilds
-        if (int(g.get("permissions", 0)) & MANAGE_GUILD_PERMISSION) == MANAGE_GUILD_PERMISSION
-    ]
+    # managed servers and is never asked otherwise (the dashboard engine's
+    # ``bot_guild_ids_for_session``, round D2a).
     bot_guild_ids, configured_ids, member_counts = await asyncio.gather(
-        discord_cache.bot_guild_ids_with(managed_ids, prefer=(prefer,) if prefer else ()),
+        bot_guild_ids_for_session(session_guilds, prefer),
         _guild_ids_with_config(all_ids),
         _guild_member_counts(all_ids),
     )

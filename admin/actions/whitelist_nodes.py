@@ -35,6 +35,10 @@ from storage.log import get_logger
 from storage.permissions.guard import GuardRefused, guarded
 from storage.settings.collections import db_manager
 from storage.settings.config_manager import get_config
+from Features.NewMembers.whitelist_role import (
+    find_whitelist_role_by_name,
+    remember_found_whitelist_role,
+)
 
 from ..views.panel_engine import PanelNode
 
@@ -286,9 +290,14 @@ class WhitelistPanelActions:
             if config.new_members["whitelist_role_id"]:
                 role = guild.get_role(config.new_members["whitelist_role_id"])
             if role is None:
-                role = discord.utils.get(
-                    guild.roles, name=config.new_members["whitelist_role_name"]
+                # A blank name (an admin cleared the role) finds nothing (B5).
+                role = find_whitelist_role_by_name(
+                    guild, config.new_members["whitelist_role_name"]
                 )
+                if role is not None and not config.new_members["whitelist_role_id"]:
+                    # Found by name with no id stored: store its id once (owner ruling
+                    # 2026-12-21); a failed write never fails the removal.
+                    await remember_found_whitelist_role(guild.id, role)
             if role is None or role not in member.roles:
                 return
 
