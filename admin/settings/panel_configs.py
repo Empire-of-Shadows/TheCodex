@@ -57,6 +57,7 @@ from ..actions.wyr_question_nodes import build_wyr_questions_group
 from ..actions.greeting_nodes import build_greeting_test_node
 from ..actions.whitelist_nodes import build_whitelist_browse_node
 from ..actions.drops_nodes import build_drops_channel_node, build_drops_tracker_node
+from ..actions.server_data_nodes import build_delete_server_data_node
 from ..actions.config.leaves import role_leaf
 from ..actions.data import timezone_options as tz_opts
 from ..actions.board_actions import (
@@ -1880,6 +1881,9 @@ MAIN_PANEL = PanelNode(
         # leaf, opened straight from the front-screen select (§1.1).
         "admin_roles": ADMIN_ROLES_CONFIG,
         "holiday_art": HOLIDAY_ART_CONFIG,
+        # Deletes this server's stored data and puts every setting back to its
+        # default (Manage Server only; admin/actions/server_data_nodes.py).
+        "delete_server_data": build_delete_server_data_node(),
         # Feature Configurations
         "embed_settings": _EMBED_SETTINGS_GROUP,
         "wyr_settings": _WYR_SETTINGS_GROUP,

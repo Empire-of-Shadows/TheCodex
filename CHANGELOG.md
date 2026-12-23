@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased] - 2026-12-22 (start a server over from scratch)
+
+### Added
+- **Delete Server Data in the admin panel.** Server admins with the Manage Server permission
+  can now wipe everything the bot stores for their server from `/admin panel`, without
+  removing the bot. Every setting goes back to its default, so Would You Rather, New Members,
+  Member Suggestions, the Guide and the trackers switch off and Panel Access Roles are
+  cleared. The questions, votes, leaderboards, suggestions, guide, info board, color sets and
+  stored records go too. The admin audit log, each member's own privacy choices and messages
+  already posted in Discord are kept. You confirm by typing the server's ID, and it cannot be
+  undone. Members who can open the panel through a Panel Access Role but do not have Manage
+  Server cannot use it.
+
 ## [Unreleased] - 2026-12-22 (settings stay safe during a database hiccup)
 
 ### Fixed

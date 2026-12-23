@@ -619,6 +619,20 @@ TheHost's; unset means every house press reads as unavailable.
   `EmbedEditRights`, `EmbedDrafts`) are in the dashboard's `distinct_guild_ids` / `export_all` / `delete_all`
   (`dashboard/services/user_data.py`, accessors in `dashboard/db.py`) and on the Privacy and
   Privacy Policy pages. `WYR_Schedule` and `PendingGuildWipes` hold nothing about a member.
+- **Delete Server Data (admin panel, 2026-12-22) shares the wipe's list.** `/admin panel` >
+  Delete Server Data (`admin/actions/server_data_nodes.py`, the engine's `scoped_guild_action`
+  with `runner=`) empties a server the bot is STILL in through
+  `GuildEventHandler.reset_guild_data`, which runs `_cleanup_guild_data` itself (never a copy of
+  its list), then drops the handler's memory for the server and runs `setup_joined_guild`, as a
+  rejoin does; the runner then writes the guild directory row back
+  (`UsageTracking.on_guild_join`) and clears the other features' memory (WYR and PrimeDrops
+  `forget_guild`, the guide cache, the incident store). It keeps what the wipe keeps
+  (`settings_audit_log`, `settings_user_privacy`) and posted Discord messages, touches no
+  pending-wipe record, timer or retry, is not gated by `owns_stored_data` (an admin's own
+  request in a server this process is in), and needs Manage Server on pick, Confirm and the
+  typed form's submit. Because it calls the wipe, the rule above covers it automatically: new
+  stored state added to `_cleanup_guild_data` is deleted here too. Pinned by
+  `test_delete_server_data.py`.
 
 ### The embed builder
 

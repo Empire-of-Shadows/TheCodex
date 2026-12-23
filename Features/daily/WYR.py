@@ -770,6 +770,20 @@ class WYR(commands.Cog):
         self.bot.tree.remove_command("wyr")
         logger.info("WYR command group removed from bot tree")
 
+    def forget_guild(self, guild_id) -> None:
+        """Drop what this process remembers about one server's daily schedule: the
+        "already handled today" marks and a Skip First Post still waiting to be stored.
+
+        For the admin panel's Delete Server Data (2026-12-22), which deletes the stored
+        schedule; without this the memory would still call today settled for a server
+        whose records are gone. Keys are compared as strings, so an int or str id both
+        match."""
+        gid = str(guild_id)
+        self._posted_today = {key for key in self._posted_today if str(key[0]) != gid}
+        skip_pending = getattr(self, "_skip_pending", None) or {}
+        for key in [k for k in skip_pending if str(k) == gid]:
+            del skip_pending[key]
+
     async def _register_views(self):
         """Register persistent views after bot is ready"""
         await self.bot.wait_until_ready()

@@ -36,6 +36,15 @@ class PrimeDrops(commands.Cog):
         self.drops_tick.cancel()
         logger.info("PrimeDrops cog unloaded")
 
+    def forget_guild(self, guild_id) -> None:
+        """Drop this process's "already posted today" marks for one server.
+
+        For the admin panel's Delete Server Data (2026-12-22), which deletes the server's
+        stored drop markers; without this the memory would still call today posted for a
+        server whose records are gone. Keys are compared as strings."""
+        gid = str(guild_id)
+        self._posted_today = {k for k in self._posted_today if str(k[0]) != gid}
+
     async def initialize_drops_database(self):
         try:
             await db_manager.initialize()

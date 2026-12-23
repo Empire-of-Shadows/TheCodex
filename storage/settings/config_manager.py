@@ -727,6 +727,30 @@ class GuildConfigManager:
                         if not await self._store.apply(gid, sets, []):
                             return False
                 logger.info(f"Updated config for guild {gid}")
+            elif snapshot is not None:
+                # Loaded from a document that has since been deleted (the admin panel's
+                # Delete Server Data, or a wipe). Creating the document from this object
+                # would bring every deleted setting back, so the new document is the
+                # defaults plus only the leaves this caller changed (2026-12-22).
+                now = datetime.now(timezone.utc)
+                fresh = GuildConfig(guild_id=config.guild_id)
+                fresh.created_at = now
+                fresh.updated_at = now
+                new_doc = fresh.to_dict()
+                sets, _ = _config_update_ops(snapshot, config.to_dict())
+                for managed in ("created_at", "guild_id", "updated_at"):
+                    sets.pop(managed, None)
+                for path, value in sets.items():
+                    target = new_doc
+                    parts = path.split(".")
+                    for part in parts[:-1]:
+                        nested = target.get(part)
+                        if not isinstance(nested, dict):
+                            nested = target[part] = {}
+                        target = nested
+                    target[parts[-1]] = value
+                await self._collection.create_one(new_doc)
+                logger.info(f"Created config for guild {gid} (its document was deleted after the load)")
             else:
                 now = datetime.now(timezone.utc)
                 config.created_at = now

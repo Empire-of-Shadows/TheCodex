@@ -1250,6 +1250,34 @@ class GuildEventHandler:
         except Exception as e:
             self.logger.error(f"Error initializing cache on guild join: {e}")
 
+    async def reset_guild_data(self, guild) -> bool:
+        """Delete everything stored for a server the bot is STILL in, then set it up again
+        (the admin panel's Delete Server Data, 2026-12-22).
+
+        The delete is the departed-server wipe's own list, ``_cleanup_guild_data``, so the
+        two cannot drift: stored state added to the wipe is deleted here too, and what the
+        wipe keeps (the admin audit log, members' privacy choices) is kept. The pending-wipe
+        machinery is not touched: while the bot is in the server there is no wipe record,
+        and none is created, armed or cancelled here.
+
+        Afterwards the server is set up the way a rejoin sets it up: this handler's
+        in-memory state for it is dropped as a removal drops it (the guild cache, the
+        snapshot service's memory, plus the analytics throttle so the next event writes a
+        fresh rollup), and ``setup_joined_guild`` seeds the default config and the cache.
+        That runs even when the delete stopped part way, as the wipe's rejoin path sets a
+        part-wiped server up, so the server is never left without a config. Returns the
+        cleanup's answer: False when the delete did not finish (logged by the cleanup), so
+        the caller reports a failure and the admin can run it again.
+        """
+        done = await self._cleanup_guild_data(guild.id, guild.name)
+        self.guild_cache.pop(guild.id, None)
+        self._analytics_refreshed_at.pop(guild.id, None)
+        snapshots = getattr(self.bot, "guild_snapshots", None)
+        if snapshots is not None:
+            snapshots.forget(guild.id)
+        await self.setup_joined_guild(guild)
+        return done
+
     async def restore_pending_cleanups(self) -> int:
         """Re-arm every stored wipe after a restart. Returns how many were armed.
 
