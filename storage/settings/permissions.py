@@ -230,7 +230,14 @@ ANNOUNCEMENT_AUTO_DELETE = Feature(
 
 # -- Suggestions -------------------------------------------------------------------------
 # Posting a suggestion (Features/suggestion/suggest.py :1584 sends content, embed and
-# view; :1816 opens a public thread on it; :1823 posts the opener inside it).
+# view; :1816 opens a public thread on it; :1823 posts the opener inside it). The staff
+# copy of each new suggestion goes to the Admin Channel (``server.admin_channel_id``,
+# suggest.py ``_send_staff_copy``, ``admin_channel.send(embed=...)``: one embed, no file,
+# no view), so that channel needs View Channel, Send Messages and Embed Links (round G2,
+# 2026-12-23: the Admin Channel is on the panel and the dashboard, and both refuse a
+# channel the bot cannot post the copy in). Unset, nothing is asked of it. The copy runs
+# under the runtime guard (round G2b): a refusal is a Suggestions incident, shown on the
+# Suggestions page (its ``permission_feature``), and a copy that lands clears it.
 SUGGESTIONS = Feature(
     key="suggestions",
     label="Suggestions",
@@ -245,6 +252,11 @@ SUGGESTIONS = Feature(
                 "send_messages_in_threads",
             ),
             label="Suggestion Channel",
+        ),
+        ChannelNeed(
+            setting="server.admin_channel_id",
+            perms=("view_channel", "send_messages", "embed_links"),
+            label="Admin Channel",
         ),
     ),
 )

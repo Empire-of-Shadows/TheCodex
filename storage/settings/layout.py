@@ -10,11 +10,12 @@ the end of ``admin/settings/panel_configs.py``) and its node constructors read t
 from it, so a name is written here once.
 
 Keys are the panel's children-dict keys. ``sides`` says truthfully which surface draws an
-entry today: Embed Settings and Holiday Artwork are panel only, the four extra WYR thread
-texts, the Whitelist Role Name and the Suggestions Admin Channel are dashboard only (round
-G2 puts every one of them on both sides, round G3 Embed Settings on the dashboard).
-Master switches drawn as the panel's Enable / Disable button are a feature's or a group's
-``switch``, not an item.
+entry today: since round G2 (owner ruling 2026-12-23, "every setting on both sides") every
+setting is on both, Holiday Artwork, the two extra WYR thread texts, the Whitelist Role Name
+and the Suggestions Admin Channel included. Panel only are the actions and status screens
+(the panel runs them; coordinator ruling Q6) and Embed Settings until round G3 puts it on
+the dashboard. Master switches drawn as the panel's Enable / Disable button are a
+feature's or a group's ``switch``, not an item.
 
 Nothing here imports discord or the database, so the dashboard can import it: the
 dashboard's settings answer carries it (``dashboard/routers/settings.py``, the dashboard
@@ -23,7 +24,7 @@ engine's ``layout_payload``) and its overview strip follows it (round G1b).
 
 from __future__ import annotations
 
-from storage.layout import BOTH, DASHBOARD, PANEL, Divider, Feature, Item, Layout, Part
+from storage.layout import BOTH, PANEL, Divider, Feature, Item, Layout, Part
 
 #: The embed tiers, in order (``admin/views/embed_views.py`` ``TIER_NAMES``).
 _TIERS = ("tier_1", "tier_2", "tier_3", "tier_4", "tier_5")
@@ -50,7 +51,6 @@ def _tier_label(tier: str) -> str:
 
 
 _PANEL_ONLY = (PANEL,)
-_DASHBOARD_ONLY = (DASHBOARD,)
 
 
 LAYOUT = Layout(entries=(
@@ -62,7 +62,6 @@ LAYOUT = Layout(entries=(
     Feature(
         "holiday_art", "Holiday Artwork",
         parts=(Part("server.holiday_art_enabled"),),
-        sides=_PANEL_ONLY,
     ),
 
     Divider("feature", "Feature Configurations"),
@@ -81,7 +80,7 @@ LAYOUT = Layout(entries=(
         )),
         Item("nm_whitelist_role", "Whitelist Role",
              parts=(Part("new_members.whitelist_role_id"),)),
-        Item("nm_whitelist_role_name", "Whitelist Role Name", sides=_DASHBOARD_ONLY,
+        Item("nm_whitelist_role_name", "Whitelist Role Name",
              parts=(Part("new_members.whitelist_role_name"),)),
         Item("nm_whitelist_browse", "Whitelisted Members", kind="action", sides=_PANEL_ONLY),
         Item("nm_status", "View Status", kind="status", sides=_PANEL_ONLY),
@@ -129,8 +128,7 @@ LAYOUT = Layout(entries=(
 
     Feature("suggestions", "Suggestions", items=(
         Item("sug_channel", "Suggestion Channel", parts=(Part("suggestions.channel_id"),)),
-        Item("sug_admin_channel", "Admin Channel", sides=_DASHBOARD_ONLY,
-             parts=(Part("server.admin_channel_id"),)),
+        Item("sug_admin_channel", "Admin Channel", parts=(Part("server.admin_channel_id"),)),
         Item("sug_update_status", "Update Status", kind="action", sides=_PANEL_ONLY),
         Item("sug_export", "Export", kind="action", sides=_PANEL_ONLY),
         Item("sug_status", "View Status", kind="status", sides=_PANEL_ONLY),
@@ -184,11 +182,9 @@ LAYOUT = Layout(entries=(
                  parts=(Part("wyr.thread_name_format", "Thread Name Format"),
                         Part("wyr.thread_starter_message", "Starter Message"))),
             Item("wyr_thread_format_poll", "Thread Name & Message (Polls)",
-                 sides=_DASHBOARD_ONLY,
                  parts=(Part("wyr.thread_name_format_poll", "Thread Name Format (Polls)"),
                         Part("wyr.thread_starter_message_poll", "Starter Message (Polls)"))),
             Item("wyr_thread_format_open", "Thread Name & Message (Open-Ended)",
-                 sides=_DASHBOARD_ONLY,
                  parts=(Part("wyr.thread_name_format_open", "Thread Name Format (Open-Ended)"),
                         Part("wyr.thread_starter_message_open", "Starter Message (Open-Ended)"))),
             Item("wyr_thread_archive", "Auto-Archive Duration",

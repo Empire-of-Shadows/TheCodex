@@ -287,8 +287,8 @@ TheHost's; unset means every house press reads as unavailable.
   `storage/settings/incidents.py` (`get_incidents = ProcessIncidents(...)`, the storage
   engine's accessor since round D3, 2026-12-22), read by the guard and by
   `PERMISSION_INCIDENTS`. Every recorded feature is shown, re-checked and closed by a
-  panel page (2026-12-21): WYR Settings (`wyr`), Announcements (`announcement_auto_delete`)
-  and, through the engine's opt-in for a menu WITHOUT a feature,
+  panel page (2026-12-21): WYR Settings (`wyr`), Announcements (`announcement_auto_delete`),
+  Suggestions (`suggestions`, round G2b) and, through the engine's opt-in for a menu WITHOUT a feature,
   `permission_incident_features` on New Members (Auto-Kick, Whitelist), Trackers
   (`tag_tracker`), Guide (`guide`) and Info Board (`board`); their
   "Missing permissions" notes are unchanged. `test_runtime_permission_guard.py`
@@ -298,7 +298,15 @@ TheHost's; unset means every house press reads as unavailable.
   (`tag_tracker`), the whitelist role on join, by `/whitelist`, by the hourly cleanup and
   by the panel's removal (`new_members_whitelist`), Auto-Kick (`new_members_auto_kick`)
   and the announcement thread delete (`announcement_auto_delete`, channel = the
-  announcement channel). The board and guide keep one incident PER ROLE (owner ruling
+  announcement channel). One guarded call is not elevated: the suggestion staff copy
+  (round G2b, 2026-12-23, `suggest.py` `_send_staff_copy`, feature `suggestions`, channel
+  = the Admin Channel, `GUARDED_SENDS` in the scan test), because a copy refused in a
+  channel nobody watches must reach the admin as an incident. It is a courtesy to staff:
+  it never raises and never fails the member's suggestion or the steps after it (the
+  forced-anonymous author audit), a refusal or a permission the cache shows missing is an
+  incident, a 404, a 5xx or any other error is logged with the suggestion and server only,
+  and it is sent once, never retried (a 5xx may have landed). Pinned by
+  `test_round_g2b_codex.py`. The board and guide keep one incident PER ROLE (owner ruling
   2026-12-21, "Notice per role": the manifest's `per_target`, every site passes
   `target=role`), because their roles live in the uploaded content, not the settings: a
   member given role B never closes role A's incident. Each role is its own block on the
@@ -473,6 +481,21 @@ TheHost's; unset means every house press reads as unavailable.
   recording's reasons, as many of each, B14),
   `test_dashboard_enable_permissions.py`, `test_dashboard_required_and_create.py` and
   `test_dashboard_permission_routes.py`.
+- **A text setting's limit is declared once, and the dashboard save enforces it** (round
+  G2b, 2026-12-23). `storage/settings/text_limits.py` `TEXT_LIMITS` (no discord) holds the
+  most characters each free-text setting may hold (the three WYR thread name / starter
+  message pairs 100 / 500, the announcement thread name format 100 and welcome message
+  500, the Whitelist Role Name 100); the panel's forms take `modal_max_length` from it,
+  and `dashboard/routers/settings.py` `_refuse_bad_values` refuses a longer value 400,
+  naming the field by its layout label (`setting_name`: "WYR Settings > Thread Name
+  Format (Polls)") and the limit. The same check refuses a value of any key whose
+  `DEFAULT_CONFIG` default is a bool unless it is true or false ("... can only be switched
+  on or off."). Both run on CHANGED values only, as the time zone check does (a value
+  equal to the stored one and of the same type is skipped; it is never written anyway), so
+  a value stored before them never blocks an unrelated save. The page's `maxLength`
+  values in `sections.tsx` are pinned equal to the table, and a new panel text form whose
+  setting is text fails `test_round_g2b_codex.py` until it is in the table. No recorded
+  dashboard parity case changed with these checks.
 - **Render bespoke flows through `cog._rebind_session_view(ctx.session, layout)`.** A freshly
   built `LayoutView` otherwise loses the panel's author lock and runs on its own 300s timeout
   instead of the session's shared idle timer. (The vendored `info_action` does not do this -
@@ -527,13 +550,31 @@ TheHost's; unset means every house press reads as unavailable.
   layout entry, keyed by item key (or a switch's or a group's own value's path, or a
   feature's or group's key for an intro), drawing the layout's `t.label`, never a name of
   its own. Master switches read "Enabled". Saves are path-scoped (each entry sends only
-  the values it draws, one Save per config section, `entrySaves`), and the engine's
-  Grant re-send is handed the draft keyed the same way (`saveDraft`); no section may be
-  saved by two entries. `?s=` takes the layout's feature keys (`wyr_settings`,
+  the values it draws, one Save per config section, `entrySaves`; no VALUE is saved by
+  two entries, but since round G2 one SECTION is: Holiday Artwork and the Suggestions
+  Admin Channel both save into `server`, each sending only its own key), and the engine's
+  Grant re-send is handed the draft keyed by the REFUSED patch's own keys (`saveDraft` =
+  `refusedDraft(draft, refusedShape)` from `components/settings/refusedDraft.ts`, set
+  when `save.refuse` takes a refusal; a union per entry would never equal a one-value
+  patch, so Grant permissions would never re-send). A missing or unknown `?s=` opens the
+  layout's first entry, Panel Access Roles (round G2). `?s=` takes the layout's feature keys (`wyr_settings`,
   `updates_drops`, `guide_settings`, `board_settings`, ...), as do `SECTION_FEATURES`,
   `ContextColumn`, `AdminOverview`'s links and the overview strip
-  (`services/overview.py` builds its rows from `LAYOUT.features("dashboard")`). Holiday
-  Artwork and Embed Settings are panel-only in the layout until rounds G2 and G3; Delete
+  (`services/overview.py` builds its rows from `LAYOUT.features("dashboard")`). **Every
+  setting is on both sides since round G2** (owner ruling 2026-12-23): the panel got the
+  poll and open-ended WYR thread texts (`_wyr_thread_text_node`, one factory for the three
+  question types and their 100 / 500 limits, getters and setters in `wyr_actions.py`), the
+  Whitelist Role Name (a text form, empty or Clear stores "", locked and hidden with New
+  Members, round E2's rules unchanged) and the Suggestions Admin Channel
+  (`admin/actions/admin_channel_actions.py`; Clear stores None through `set_channel`,
+  never the engine's `channel_leaf` clear, which pops the key that `suggest.py` reads
+  directly); the dashboard got Holiday Artwork (`server.holiday_art_enabled`, on when
+  never set). The Admin Channel carries the staff copy's manifest need (View Channel, Send
+  Messages, Embed Links, on the Suggestions feature), in `SETTING_FEATURES` too, so both
+  sides refuse the same channels in the same words. Panel only: the actions and status
+  screens, and Embed Settings until round G3 (`test_the_one_sided_entries_are_the_known_ones`
+  lists them). Pinned by `test_round_g2_codex.py`; panel parity class (n), `round_g2`
+  markers unwound first by `unwind_round_g2`; dashboard kind `staff_copy_need`. Delete
   Server Data is a Danger Zone entry that explains the action and points to the panel (no
   delete route). A new dashboard field is a layout entry plus a renderer:
   `test_settings_layout.py` fails on an entry without a renderer, a renderer without an
@@ -949,7 +990,8 @@ status crest (the six `suggestions/status_*`, table `SUGGESTION_STATUS_ART` in
   status crest (the bindings' `suggestion_status_crest(status, guild_id)` is async now;
   the codex-only engine master passes the post's server id and awaits an awaitable). A
   post keeps the version it was sent with: nothing is re-uploaded when a holiday starts
-  or ends. The dashboard has no control for the switch (panel only).
+  or ends. The dashboard's Holiday Artwork entry writes the same switch (round G2,
+  2026-12-23; a missing key reads as on there too).
 - **The bot's own avatar and banner follow the same calendar** (`Features/profile_art.py`,
   2026-12-16), for every server at once: a profile is not per server, so the Holiday
   Artwork switch plays no part. The cog checks at start and hourly and calls

@@ -20,6 +20,7 @@ from Features.interaction_errors import (
 )
 from commands.help.help_content import SUPPORT_LINE
 from Features.channel_scope import in_guild
+from storage.permissions.guard import guarded
 from utils.assets import (
     ART_SUGGESTION_APPROVED,
     ART_SUGGESTION_IMPLEMENTED,
@@ -1839,10 +1840,12 @@ class SuggestionCog(commands.Cog):
                 )
                 logger.debug(f"Updated suggestion {suggestion_id} with message and thread IDs")
 
-                # Send admin copy
+                # Send admin copy. The suggestion is already stored and posted, so a
+                # copy that cannot be delivered never fails it and never stops the
+                # steps below (``_send_staff_copy``).
                 if admin_channel:
-                    await admin_channel.send(embed=admin_embed)
-                    logger.info(f"Sent admin copy of suggestion {suggestion_id} to admin channel")
+                    await self._send_staff_copy(interaction.guild, admin_channel,
+                                                admin_embed, suggestion_id)
                 else:
                     logger.warning("Admin channel not found, admin copy not sent")
 
@@ -1892,6 +1895,50 @@ class SuggestionCog(commands.Cog):
                     await interaction.followup.send(error_message, ephemeral=True)
                 else:
                     await interaction.response.send_message(error_message, ephemeral=True)
+
+    @staticmethod
+    async def _send_staff_copy(guild, admin_channel, admin_embed, suggestion_id: str) -> bool:
+        """Send the staff copy of a new suggestion to the Admin Channel, once.
+
+        A courtesy to staff (round G2b, 2026-12-23): whatever happens to it, the
+        member's suggestion stands and the caller carries on, so this never raises
+        (a cancellation still does). It goes through the permission guard under the
+        Suggestions feature and the Admin Channel's need: a refusal by Discord, or a
+        permission the bot's cache already shows missing (no call is made then),
+        becomes a Suggestions incident the panel's Suggestions page shows with its
+        Grant link, and a copy that lands clears it. A channel deleted since the
+        cache saw it (404), a Discord outage (5xx) or any other error is logged and
+        records nothing. It is never retried: a 5xx may have landed, and a retry
+        could post the copy twice. The log names the suggestion and the server,
+        never the member. Returns whether the copy was delivered.
+        """
+        guild_id = getattr(guild, "id", "?")
+        try:
+            result = await guarded(
+                guild, "suggestions", lambda: admin_channel.send(embed=admin_embed),
+                channel=admin_channel, channel_setting="server.admin_channel_id",
+                where="suggestion staff copy", defer_incidents=True,
+            )
+        except discord.HTTPException as e:
+            logger.warning(f"Staff copy of suggestion {suggestion_id} not delivered "
+                           f"guild={guild_id} status={e.status} code={e.code}")
+            return False
+        except Exception as e:
+            logger.error(f"Staff copy of suggestion {suggestion_id} not delivered "
+                         f"guild={guild_id} error={type(e).__name__}", exc_info=True)
+            return False
+        if result.ok:
+            logger.info(f"Sent admin copy of suggestion {suggestion_id} to admin channel")
+            return True
+        if result.forbidden:
+            reason = "refused by Discord"
+        elif result.missing:
+            reason = "missing " + ", ".join(result.missing)
+        else:
+            reason = "permissions could not be read"
+        logger.warning(f"Staff copy of suggestion {suggestion_id} not delivered "
+                       f"guild={guild_id} ({reason})")
+        return False
 
     @staticmethod
     def _notification_expired(notification: dict, max_age_hours: int = 24) -> bool:

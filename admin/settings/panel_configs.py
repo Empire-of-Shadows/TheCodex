@@ -38,6 +38,8 @@ from storage.settings.config_manager import get_config_manager
 # Every entry's label (and the panel's order) comes from the settings layout, the one
 # declaration the panel and the dashboard share (2026-12-23).
 from storage.settings.layout import LAYOUT, label as _label
+# Every text form's limit, shared with the dashboard's save (round G2b, 2026-12-23).
+from storage.settings.text_limits import TEXT_LIMITS
 from ..actions.embed_config_actions import EmbedConfigActions
 from ..actions.wyr_actions import WYRConfigActions
 from ..actions.new_member_actions import NewMemberActions
@@ -50,6 +52,7 @@ from ..bot_specific.codex.suggestions import (
 )
 from ..actions.guide_actions import GuideActions
 from ..actions.artwork_actions import ArtworkActions
+from ..actions.admin_channel_actions import AdminChannelActions
 from ..actions.drops_actions import DropsActions
 from ..actions.tracker_actions import TrackerActions
 from ..actions.color_set_nodes import build_color_tiers_node
@@ -970,6 +973,40 @@ WYR_CATEGORY_CONFIG = PanelNode(
     max_values=1,
 )
 
+def _wyr_thread_text_node(key: str, *, title: str, placeholders: str, name_example: str,
+                          message_example: str, get_values, set_values) -> PanelNode:
+    """The two-box form of one question type's thread name and starter message (WYR
+    Thread Settings). The entry's label and both boxes' labels are the layout's (round G2,
+    2026-12-23: the poll and open-ended pairs joined the Would You Rather one on the
+    panel, owner ruling "every setting on both sides"). Both boxes' limits are the stored
+    settings' own in ``TEXT_LIMITS`` (round G2b: 100 for a thread name, Discord's own cap,
+    and 500 for the starter message), which the dashboard's save enforces too."""
+    path = f"wyr_settings/wyr_thread/{key}"
+    name_part, message_part = LAYOUT.find(path).parts
+    name_max = TEXT_LIMITS[name_part.path]
+    message_max = TEXT_LIMITS[message_part.path]
+    return PanelNode(
+        key=key,
+        label=_label(path),
+        kind="dual_modal_input",
+        description=(
+            f"Thread name is capped at {name_max} characters after substitution.\n"
+            f"**Placeholders:** {placeholders}"
+        ),
+        modal_title=title,
+        modal_label=name_part.label,
+        modal_placeholder=name_example,
+        modal_min_length=1,
+        modal_max_length=name_max,
+        modal_label_2=message_part.label,
+        modal_placeholder_2=message_example,
+        modal_min_length_2=0,
+        modal_max_length_2=message_max,
+        get_values=get_values,
+        set_values=set_values,
+    )
+
+
 WYR_THREAD_CONFIG = PanelNode(
     key="wyr_thread",
     label=_label("wyr_settings/wyr_thread"),
@@ -979,26 +1016,44 @@ WYR_THREAD_CONFIG = PanelNode(
     default_summary="Using defaults",
     permission_lock="wyr.enabled",
     children={
-        "wyr_thread_format": PanelNode(
-            key="wyr_thread_format",
-            label=_label("wyr_settings/wyr_thread/wyr_thread_format"),
-            kind="dual_modal_input",
-            description=(
-                "Thread name is capped at 100 characters after substitution.\n"
-                "**Placeholders:** `{date}` (MM/DD) · `{question_num}` · `{category}` · "
+        "wyr_thread_format": _wyr_thread_text_node(
+            "wyr_thread_format",
+            title="Thread Name & Starter Message",
+            placeholders=(
+                "`{date}` (MM/DD) · `{question_num}` · `{category}` · "
                 "`{option_1}` · `{option_2}` · `{option_3}` · `{question}`"
             ),
-            modal_title="Thread Name & Starter Message",
-            modal_label="Thread Name Format",
-            modal_placeholder="e.g., 🎲 WYR · Q{question_num} · {date}",
-            modal_min_length=1,
-            modal_max_length=100,
-            modal_label_2="Starter Message",
-            modal_placeholder_2="e.g., 🎲 **{question}**\n\n1️⃣ {option_1}\n2️⃣ {option_2}",
-            modal_min_length_2=0,
-            modal_max_length_2=500,
+            name_example="e.g., 🎲 WYR · Q{question_num} · {date}",
+            message_example="e.g., 🎲 **{question}**\n\n1️⃣ {option_1}\n2️⃣ {option_2}",
             get_values=WYRConfigActions.get_thread_format_and_message,
             set_values=WYRConfigActions.set_thread_format_and_message,
+        ),
+        # Each question type has its own pair: a Would You Rather template lists its
+        # options and would leave empty numbering on a poll or an open-ended question
+        # (Features/daily/WYR.py _thread_templates).
+        "wyr_thread_format_poll": _wyr_thread_text_node(
+            "wyr_thread_format_poll",
+            title="Thread Name & Starter Message (Polls)",
+            placeholders=(
+                "`{date}` (MM/DD) · `{question_num}` · `{category}` · "
+                "`{option_1}` to `{option_5}` · `{question}`"
+            ),
+            name_example="e.g., 📊 QOTD · Q{question_num} · {date}",
+            message_example="e.g., 📊 **{question}**\n\nWhy that one? Tell us below!",
+            get_values=WYRConfigActions.get_poll_thread_format_and_message,
+            set_values=WYRConfigActions.set_poll_thread_format_and_message,
+        ),
+        "wyr_thread_format_open": _wyr_thread_text_node(
+            "wyr_thread_format_open",
+            title="Thread Name & Starter Message (Open-Ended)",
+            placeholders=(
+                "`{date}` (MM/DD) · `{question_num}` · `{category}` · `{question}` "
+                "(an open-ended question has no options)"
+            ),
+            name_example="e.g., 💬 QOTD · Q{question_num} · {date}",
+            message_example="e.g., 💬 **{question}**\n\nShare your answer below!",
+            get_values=WYRConfigActions.get_open_thread_format_and_message,
+            set_values=WYRConfigActions.set_open_thread_format_and_message,
         ),
         "wyr_thread_archive": PanelNode(
             key="wyr_thread_archive",
@@ -1238,6 +1293,40 @@ NM_WHITELIST_ROLE_CONFIG = PanelNode(
     permission_setting="new_members.whitelist_role_id",
 )
 
+# The find-by-name fallback (round G2, 2026-12-23, owner ruling "every setting on both
+# sides": it was dashboard only). With no Whitelist Role picked, the bot gives an existing
+# role of exactly this name (``Features/NewMembers/whitelist_role.find_whitelist_role_by_name``)
+# and never creates one; a name that is set is the whitelist switched on
+# (``whitelist_is_on``, round E2). An empty form or Clear stores "" (a blank name finds no
+# role), and Clear on the Whitelist Role picker above still blanks it too. 100 characters,
+# Discord's limit for a role name and the dashboard's. Locked and hidden with the rest of
+# the page while New Members Processing is off.
+async def _whitelist_role_name_as_list(guild_id: int) -> list:
+    """The stored Whitelist Role Name as the panel's one-value list ([] when blank)."""
+    name = ((await NewMemberActions.get_settings(guild_id)).get("whitelist_role_name") or "").strip()
+    return [name] if name else []
+
+
+NM_WHITELIST_ROLE_NAME_CONFIG = PanelNode(
+    key="nm_whitelist_role_name",
+    label=_label("new_members/nm_whitelist_role_name"),
+    kind="modal_input",
+    description=(
+        "Only used when no Whitelist Role is picked: the bot gives an existing role with "
+        "exactly this name, and never creates one. A name turns the whitelist on; Clear stops it."
+    ),
+    modal_title="Whitelist Role Name",
+    modal_label=_label("new_members/nm_whitelist_role_name"),
+    modal_placeholder="e.g., Whitelisted New Member",
+    modal_min_length=0,
+    modal_max_length=TEXT_LIMITS["new_members.whitelist_role_name"],
+    modal_required=False,
+    get_values=_whitelist_role_name_as_list,
+    set_values=lambda guild_id, values: NewMemberActions.set_whitelist_role_name(
+        guild_id, values[0] if values else ""),
+    clear_values=lambda guild_id: NewMemberActions.set_whitelist_role_name(guild_id, ""),
+)
+
 
 # ── Announcements ────────────────────────────────────────────────────────────
 
@@ -1324,7 +1413,7 @@ ANN_SETTINGS_CONFIG = PanelNode(
             modal_label="Name Format",
             modal_placeholder="e.g., 💬 {message_content}",
             modal_min_length=1,
-            modal_max_length=100,
+            modal_max_length=TEXT_LIMITS["announcement.thread_name_format"],
             modal_validator=_validate_thread_name_format,
             get_values=AnnouncementActions.get_thread_name_format_as_list,
             set_values=AnnouncementActions.set_thread_name_format,
@@ -1354,7 +1443,7 @@ ANN_SETTINGS_CONFIG = PanelNode(
             modal_label="Welcome Message",
             modal_placeholder="e.g., 💬 **Discussion Thread**\n\nDiscuss this announcement here!",
             modal_min_length=1,
-            modal_max_length=500,
+            modal_max_length=TEXT_LIMITS["announcement.thread_welcome_message"],
             modal_paragraph=True,
             get_values=AnnouncementActions.get_thread_welcome_message_as_list,
             set_values=AnnouncementActions.set_thread_welcome_message,
@@ -1408,6 +1497,27 @@ SUG_CHANNEL_CONFIG = PanelNode(
     # post, so the picker no longer offers them. Members suggest with /suggest
     # and talk in the thread; only the bot posts in the channel, so an
     # announcement channel is offered too.
+    channel_types=[discord.ChannelType.text, discord.ChannelType.news],
+)
+
+# Where the bot sends the staff copy of each new suggestion (Features/suggestion/suggest.py,
+# one embed); unset, no copy is sent. Dashboard only until round G2 (2026-12-23, owner
+# ruling "every setting on both sides"). What the copy needs is declared once, in the
+# permission manifest: feature "suggestions" on "server.admin_channel_id" (View Channel,
+# Send Messages, Embed Links), so this picker and the dashboard refuse the same channels in
+# the same words. Only the bot posts there, so an announcement channel is offered too.
+SUG_ADMIN_CHANNEL_CONFIG = PanelNode(
+    key="sug_admin_channel",
+    label=_label("suggestions/sug_admin_channel"),
+    kind="channel_select",
+    description="Staff get a copy of each new suggestion here. Leave it empty to send no copy.",
+    get_values=AdminChannelActions.get_admin_channel_as_list,
+    set_values=AdminChannelActions.set_admin_channel_from_list,
+    clear_values=AdminChannelActions.clear_admin_channel,
+    min_values=1,
+    max_values=1,
+    permission_feature="suggestions",
+    permission_setting="server.admin_channel_id",
     channel_types=[discord.ChannelType.text, discord.ChannelType.news],
 )
 
@@ -1731,6 +1841,7 @@ _NEW_MEMBERS_GROUP = PanelNode(
         "nm_greeting_test": build_greeting_test_node(),
         "nm_settings": NM_SETTINGS_CONFIG,
         "nm_whitelist_role": NM_WHITELIST_ROLE_CONFIG,
+        "nm_whitelist_role_name": NM_WHITELIST_ROLE_NAME_CONFIG,
         "nm_whitelist_browse": build_whitelist_browse_node(),
         "nm_status": NM_STATUS_NODE,
     },
@@ -1801,6 +1912,7 @@ _SUGGESTIONS_GROUP = PanelNode(
     permission_feature="suggestions",
     children={
         "sug_channel": SUG_CHANNEL_CONFIG,
+        "sug_admin_channel": SUG_ADMIN_CHANNEL_CONFIG,
         "sug_update_status": build_suggestion_update_status_node(),
         "sug_export": build_suggestion_export_node(),
         "sug_status": build_suggestion_status_node(),

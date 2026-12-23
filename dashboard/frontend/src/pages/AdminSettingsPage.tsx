@@ -39,6 +39,7 @@ import { LayoutRail, type RailBadge } from "../_engine/components/settings/Layou
 import { sectionErrors, sectionNotes, sectionProblems } from "../components/settings/requirements";
 import ContextColumn from "../components/settings/ContextColumn";
 import { SEARCH_TEXT, settingsRenderers } from "../components/settings/sections";
+import { refusedDraft, refusedShapeOf } from "../components/settings/refusedDraft";
 
 /*
  * Admin settings.
@@ -70,13 +71,12 @@ import { SEARCH_TEXT, settingsRenderers } from "../components/settings/sections"
 /** A settings layout feature key (the panel's front-screen key). */
 type Slug = string;
 
-/** The entry a missing or unknown `?s=` opens (it was "wyr" before round G1b). */
-const DEFAULT_SLUG: Slug = "wyr_settings";
-
 /** Plain-language description of what each entry does for members (the dashboard's own). */
 const ENTRY_BLURBS: Record<Slug, string> = {
   admin_roles:
     "Members holding any of these roles get the same access to the admin panel and this dashboard as someone with Manage Server. Everyone else sees nothing here.",
+  holiday_art:
+    "TheCodex's pictures get a seasonal look for Halloween, Christmas and New Year. Switch it off to keep the standard pictures all year.",
   new_members:
     "Checks how old an account is before it can settle in, welcomes people who join, and can hand out a starter role automatically.",
   guide_settings: "The guide is a set of pages members browse with a command.",
@@ -103,6 +103,7 @@ const ENTRY_BLURBS: Record<Slug, string> = {
  */
 const SECTION_FEATURES: Record<Slug, readonly string[]> = {
   admin_roles: ["panel_access"],
+  holiday_art: [],
   new_members: [
     "new_members_auto_kick",
     "new_members_greeting",
@@ -231,6 +232,11 @@ function railBadge(slug: Slug, d: GuildSettings): RailBadge | null {
       const count = (d.roles.admin_role_ids ?? []).length;
       return { text: String(count), tone: count > 0 ? "ok" : "" };
     }
+    case "holiday_art":
+      // On when never set, as the bot reads it (utils/holiday_art.py).
+      return d.server.holiday_art_enabled !== false
+        ? { text: "On", tone: "ok" }
+        : { text: "Off", tone: "" };
     default:
       // The Info Board and Delete Server Data hold no settings of their own.
       return null;
@@ -274,26 +280,25 @@ export default function AdminSettingsPage() {
   );
   const features = useMemo(() => (layout ? layoutFeatures(layout) : []), [layout]);
   const requested = searchParams.get("s");
-  // An unknown or missing `?s=` opens WYR Settings, as before this round (or the rail's
-  // first entry when the layout has no such entry).
-  const slug: Slug = features.find((f) => f.key === requested)?.key
-    ?? features.find((f) => f.key === DEFAULT_SLUG)?.key ?? features[0]?.key ?? "";
+  // An unknown or missing `?s=` opens the layout's first entry, Panel Access Roles
+  // (round G2, 2026-12-23; it was WYR Settings in round G1b).
+  const slug: Slug = features.find((f) => f.key === requested)?.key ?? features[0]?.key ?? "";
+
+  /** Which values of which sections the last refused save carried (`{section: keys}`). */
+  const [refusedShape, setRefusedShape] = useState<Record<string, string[]>>({});
 
   /**
-   * The draft keyed like a save's patch: each section an entry saves, holding only the
-   * values entries draw there. The engine sends a refused save again (Grant permissions)
-   * only while every key of its patch still holds what was sent, comparing section by
-   * section, so it must see the section as the patch carries it. No section is saved by
-   * two entries (`test_settings_layout.py`).
+   * The draft keyed like the refused save's patch (`refusedDraft`): the engine sends a
+   * refused save again (Grant permissions) only while every section of its patch still
+   * holds what was sent, so it must see each section exactly as that patch carries it.
+   * Keyed by the refused patch rather than by entry because two entries may save values
+   * of one section (round G2: Holiday Artwork and the Suggestions Admin Channel both live
+   * in `server`), each sending only its own (`test_settings_layout.py`).
    */
-  const saveDraft = useMemo(() => {
-    if (!draft || !resp) return null;
-    const out: Record<string, Record<string, unknown>> = {};
-    for (const feature of features) {
-      for (const s of entrySaves(feature, resp.config)) out[s.section] = pick(sectionOf(draft, s.section), s.keys);
-    }
-    return out;
-  }, [draft, resp, features]);
+  const saveDraft = useMemo(
+    () => (draft ? refusedDraft(draft, refusedShape) : null),
+    [draft, refusedShape],
+  );
 
   /**
    * The engine's permission state of this page (2026-12-22): a save refused because the
@@ -503,7 +508,9 @@ export default function AdminSettingsPage() {
     } catch (e) {
       // A refusal over the bot's permissions is the engine's detail: shown with its
       // texts and the Grant permissions button instead of one line of error text.
-      if (!save.refuse(e, { slug: target, section: s.section, patch })) {
+      if (save.refuse(e, { slug: target, section: s.section, patch })) {
+        setRefusedShape(refusedShapeOf(patch));
+      } else {
         setMessage({ kind: "danger", text: formatError(e, "Save failed.") });
       }
     } finally {

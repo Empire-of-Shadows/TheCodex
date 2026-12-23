@@ -52,6 +52,7 @@ from storage.permissions import Verdict  # noqa: E402
 from storage.settings.config_manager import DEFAULT_CONFIG  # noqa: E402
 from storage.settings.layout import LAYOUT  # noqa: E402
 from storage.settings.permissions import MANIFEST  # noqa: E402
+from storage.settings.text_limits import TEXT_LIMITS  # noqa: E402
 from Features.announcements.thread_name import thread_name_format_error  # noqa: E402
 
 logger = get_logger("dashboard.routers.settings")
@@ -199,6 +200,9 @@ SETTING_FEATURES: dict[str, str] = {
     "new_members.whitelist_role_id": "new_members_whitelist",
     "announcement.channel_id": "announcements",
     "suggestions.channel_id": "suggestions",
+    # The staff copy of each new suggestion (round G2, 2026-12-23: the panel's Admin
+    # Channel picker has the same need).
+    "server.admin_channel_id": "suggestions",
     "drops.channel_id": "drops",
     "drops.tracker_channels": "drops",
     "boost.channel_id": "boost_tracker",
@@ -209,6 +213,64 @@ SETTING_FEATURES: dict[str, str] = {
 
 # Sections whose `timezone` the bot schedules with (the dashboard's region/zone picker).
 _TIMEZONE_SECTIONS = frozenset({"wyr", "drops"})
+
+
+# ── Text lengths and on/off values (round G2b, 2026-12-23) ─────────────────
+#
+# The panel's text forms stop a value longer than the setting's limit
+# (storage/settings/text_limits.py, read by both sides); the page's fields carry the
+# same maxLength, and this refuses a longer one sent past them. An on/off setting (one
+# whose default is a bool) takes only true or false: anything else would reach the bot
+# as a truthy or falsy stand-in. Both are checked on change only, as the time zone is,
+# so a value already stored never blocks an unrelated save (and an unchanged value is
+# never written anyway).
+
+def setting_name(setting: str) -> str:
+    """The name the page shows for a stored setting, from the layout: the feature, then
+    the field ("WYR Settings > Thread Name Format (Polls)"); a switch is its entry's
+    "Enabled". A setting the layout does not claim is named by its key."""
+    entries = LAYOUT.claims().get(setting)
+    if not entries:
+        return setting
+    entry = entries[0]
+    node = LAYOUT.find(entry)
+    feature = LAYOUT.find(entry.split("/")[0]).label
+    if node.switch == setting:
+        names = [feature] if entry.count("/") == 0 else [feature, node.label]
+        return " > ".join(names + ["Enabled"])
+    field = next((p.label for p in node.parts if p.path == setting and p.label), "") or node.label
+    return feature if field == feature else f"{feature} > {field}"
+
+
+def _refuse_bad_values(section: str, value: dict, existing: dict, defaults: dict) -> None:
+    """400 for a changed on/off setting sent as anything but true or false, and for a
+    changed text longer than its limit, naming the field as the page does."""
+    for key, new in value.items():
+        old = existing.get(key, defaults.get(key))
+        if new == old and type(new) is type(old):
+            continue
+        setting = f"{section}.{key}"
+        if isinstance(defaults.get(key), bool) and not isinstance(new, bool):
+            raise HTTPException(
+                status_code=400,
+                detail=f"{setting_name(setting)} can only be switched on or off.",
+            )
+        limit = TEXT_LIMITS.get(setting)
+        # A text setting takes text. None is left alone (an older Clear stored it and
+        # every reader treats it as blank); a list, number or object would reach the
+        # bot's formatting code as something it cannot format.
+        if limit is not None and new is not None and not isinstance(new, str):
+            raise HTTPException(
+                status_code=400,
+                detail=f"{setting_name(setting)} must be text.",
+            )
+        if limit is not None and isinstance(new, str) and len(new) > limit:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{setting_name(setting)} can be at most {limit} characters, the same "
+                       f"as in the Discord admin panel (this one has {len(new)}). Shorten "
+                       f"it, then save again.",
+            )
 
 
 async def _refuse_foreign_ids(gid: str, section: str, value: dict, existing: dict) -> None:
@@ -523,6 +585,11 @@ async def update_settings(
                     status_code=400,
                     detail=f"Unknown field '{section}.{k}'",
                 )
+
+        stored_section = (doc or {}).get(section)
+        _refuse_bad_values(section, value,
+                           stored_section if isinstance(stored_section, dict) else {},
+                           DEFAULT_CONFIG.get(section, {}))
 
         _coerce_section_ids(section, value)
 

@@ -279,6 +279,52 @@ class WYRConfigActions:
             starter_message=values[1] if len(values) > 1 else None,
         )
 
+    # -- Per question type thread texts (polls, open-ended) -----------------
+    #
+    # Round G2 (2026-12-23, owner ruling "every setting on both sides"): the poll and
+    # open-ended thread name and starter message were dashboard only; the panel edits them
+    # in the same two-box form as the Would You Rather pair above. The stored defaults are
+    # the config's own (``DEFAULT_CONFIG["wyr"]``), so nothing here copies them.
+
+    @staticmethod
+    async def _get_thread_pair(guild_id: int, suffix: str) -> list:
+        from storage.settings.config_manager import DEFAULT_CONFIG
+
+        gcm = await _get_gcm()
+        config = await gcm.get_config(guild_id)
+        name_key = f"thread_name_format{suffix}"
+        message_key = f"thread_starter_message{suffix}"
+        return [
+            config.wyr.get(name_key, DEFAULT_CONFIG["wyr"][name_key]),
+            config.wyr.get(message_key, DEFAULT_CONFIG["wyr"][message_key]),
+        ]
+
+    @staticmethod
+    async def _set_thread_pair(guild_id: int, suffix: str, values: list) -> bool:
+        gcm = await _get_gcm()
+        config = await gcm.get_config(guild_id)
+        if values:
+            config.wyr[f"thread_name_format{suffix}"] = values[0]
+        if len(values) > 1:
+            config.wyr[f"thread_starter_message{suffix}"] = values[1]
+        return await gcm.save_config(config)
+
+    @staticmethod
+    async def get_poll_thread_format_and_message(guild_id: int) -> list:
+        return await WYRConfigActions._get_thread_pair(guild_id, "_poll")
+
+    @staticmethod
+    async def set_poll_thread_format_and_message(guild_id: int, values: list) -> bool:
+        return await WYRConfigActions._set_thread_pair(guild_id, "_poll", values)
+
+    @staticmethod
+    async def get_open_thread_format_and_message(guild_id: int) -> list:
+        return await WYRConfigActions._get_thread_pair(guild_id, "_open")
+
+    @staticmethod
+    async def set_open_thread_format_and_message(guild_id: int, values: list) -> bool:
+        return await WYRConfigActions._set_thread_pair(guild_id, "_open", values)
+
     # -- Individual thread getters/setters --------------------------------
 
     @staticmethod

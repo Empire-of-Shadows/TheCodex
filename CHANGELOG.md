@@ -1,5 +1,35 @@
 # Changelog
 
+## [Unreleased] - 2026-12-23 (every setting in both places)
+
+### Added
+- **Settings that were only on the dashboard are now in `/admin panel` too:**
+  - Under WYR Settings > WYR Thread Settings, "Thread Name & Message (Polls)" and "Thread
+    Name & Message (Open-Ended)" set the discussion thread's name and first message for poll
+    and open-ended questions, the same way the existing one does for Would You Rather
+    questions.
+  - Under New Members, "Whitelist Role Name" lets you name an existing role for the
+    whitelist instead of picking it. Like the other New Members settings, it shows once New
+    Members is switched on.
+  - Under Suggestions, "Admin Channel" picks where staff get a copy of each new suggestion.
+- **Holiday Artwork can now be switched on or off from the dashboard,** at the top of the
+  settings list, as it already could in `/admin panel`.
+
+### Changed
+- **The Admin Channel now has to be a channel TheCodex can post in.** In `/admin panel` and
+  on the dashboard alike, picking a channel where the bot cannot see, send or embed is
+  refused with the permissions it is missing, so the staff copies never quietly fail to
+  arrive. The dashboard now also explains what the Admin Channel is for.
+- **Opening the dashboard's settings without choosing an entry now starts at the top of
+  the list,** Panel Access Roles, instead of WYR Settings.
+
+### Fixed
+- **A suggestion is no longer answered with an error when the staff copy cannot be
+  delivered.** The suggestion was already posted; now the member is told so. When the copy
+  could not be posted because TheCodex is missing a permission in the Admin Channel, the
+  Suggestions page in `/admin panel` and on the dashboard says so, with a button to grant
+  what is missing, until a copy gets through again.
+
 ## [Unreleased] - 2026-12-23 (the dashboard matches the admin panel)
 
 ### Changed

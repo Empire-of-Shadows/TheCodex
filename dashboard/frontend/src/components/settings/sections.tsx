@@ -222,7 +222,13 @@ export const SEARCH_TEXT: Record<string, readonly string[]> = {
     "Placeholders",
   ],
   updates_drops: ["Role allowed to manage drops via /drop.", "Updates", "Free", "Prime"],
-  suggestions: ["Channel used for admin notifications and alerts."],
+  suggestions: ["Staff get a copy of each new suggestion here. Leave it empty to send no copy."],
+  holiday_art: [
+    "Seasonal pictures for Halloween, Christmas and New Year. Switch it off to keep the standard pictures all year.",
+    "Halloween",
+    "Christmas",
+    "New Year",
+  ],
   trackers: [
     "Filled in by TheCodex from members wearing your tag. Members are matched by your server, so another server's tag with the same letters never counts.",
     "Role granted to members wearing the tag.",
@@ -284,6 +290,21 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           roles={roles}
           max={PANEL_ACCESS_ROLE_MAX}
           onChange={(v) => update("roles", { ...draft.roles, admin_role_ids: v })}
+        />,
+      ),
+
+    // -- Holiday Artwork -------------------------------------------------------------------
+    // The feature's own value (round G2, 2026-12-23: it was panel only). On when never set,
+    // the same meaning as the panel's On / Off (admin/actions/artwork_actions.py); no
+    // permission need and no lock. Its save sends only this value, never the Admin Channel
+    // that shares the `server` section.
+    "server.holiday_art_enabled": (t) =>
+      field(
+        <ToggleField
+          label={t.label}
+          value={draft.server.holiday_art_enabled !== false}
+          onChange={(v) => update("server", { ...draft.server, holiday_art_enabled: v })}
+          description="Seasonal pictures for Halloween, Christmas and New Year. Switch it off to keep the standard pictures all year."
         />,
       ),
 
@@ -602,7 +623,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           channels={channels}
           channelTypes={POSTING_CHANNEL_TYPES}
           onChange={(v) => update("server", { ...draft.server, admin_channel_id: v })}
-          description="Channel used for admin notifications and alerts."
+          description="Staff get a copy of each new suggestion here. Leave it empty to send no copy."
         />,
       ),
 

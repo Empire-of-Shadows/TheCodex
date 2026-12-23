@@ -631,6 +631,8 @@ export interface RolesSection {
 
 export interface ServerSection {
   admin_channel_id: string | null;
+  /** Holiday Artwork: on when never set (utils/holiday_art.py). */
+  holiday_art_enabled?: boolean;
 }
 
 export interface WyrSection {
