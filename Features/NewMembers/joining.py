@@ -6,7 +6,7 @@ import aiohttp
 import discord
 from startup.bot import bot, TOKEN, s
 from storage.discord import GuildSnapshotService
-from storage.settings.config_manager import get_config, GuildConfig
+from storage.settings.config_manager import get_config, GuildConfig, greeting_is_on, whitelist_is_on
 from storage.settings.collections import db_manager
 from storage.settings.config_manager import get_guild_config_manager
 from storage.log import get_logger
@@ -511,11 +511,11 @@ class GuildEventHandler:
 
             config = GuildConfig(guild_id=guild.id)
 
-            # Disable all toggleable features - owner turns them on in settings
+            # Disable all toggleable features - owner turns them on in settings. Greeting
+            # Messages and the Whitelist have no switch (owner ruling 2026-12-22): they run
+            # once a Greeting Channel / Whitelist Role is set, and a new config sets neither.
             config.new_members['enabled'] = False
             config.new_members['auto_kick'] = False
-            config.new_members['greeting_enabled'] = False
-            config.new_members['whitelist_enabled'] = False
             config.announcement['thread_auto_create'] = False
             config.announcement['auto_delete_threads'] = False
             config.tag_tracker['enabled'] = False
@@ -567,8 +567,10 @@ class GuildEventHandler:
             return
 
         if guild_config.new_members["auto_kick"] and account_age.days < guild_config.new_members["account_age_requirement_days"]:
-            # Check if user is whitelisted before kicking
-            if guild_config.new_members["whitelist_enabled"]:
+            # Check if user is whitelisted before kicking: the whitelist runs while a
+            # Whitelist Role is set (an id, or a name that is not blank; owner ruling
+            # 2026-12-22, there is no Whitelist System switch)
+            if whitelist_is_on(guild_config.new_members):
                 from storage.settings.collections import db_manager
                 try:
                     whitelist_collection = db_manager.get_collection_manager('serverdata_whitelist')
@@ -605,13 +607,14 @@ class GuildEventHandler:
                                     # the join (owner ruling 2026-12-21).
                                     await remember_found_whitelist_role(guild.id, role)
                             if not role:
-                                # No whitelist role: the bot never creates one (owner
-                                # ruling 2026-12-21, "Admin picks or creates"; the panel
-                                # refuses switching the Whitelist System on without one).
-                                # The member still bypasses the kick and is greeted; no
-                                # role is given and nothing is recorded as assigned.
+                                # The set role is not in the server (deleted, or no role
+                                # has the stored name): the bot never creates one (owner
+                                # ruling 2026-12-21, "Admin picks or creates"). The member
+                                # still bypasses the kick and is greeted; no role is given
+                                # and nothing is recorded as assigned.
                                 raise RuntimeError(
-                                    "no whitelist role is set (New Members -> Whitelist Role)"
+                                    "the set whitelist role is not in this server "
+                                    "(pick one under New Members -> Whitelist Role)"
                                 )
                             if is_blocked(role, where="whitelist on join"):
                                 # The admin gets the same refusal as a permission
@@ -646,7 +649,7 @@ class GuildEventHandler:
 
                         # Continue with normal greeting flow (skip the kick)
                         channel = member.guild.get_channel(guild_config.new_members["greeting_channel_id"]) if guild_config.new_members["greeting_channel_id"] else None
-                        if channel and guild_config.new_members["greeting_enabled"]:
+                        if channel and greeting_is_on(guild_config.new_members):
                             try:
                                 # Update members cache for this guild
                                 await self.cache_manager.cache_members(member.guild)
@@ -718,9 +721,10 @@ class GuildEventHandler:
                 self.logger.error(f"\n{s}Failed to kick {member}: {e}\n")
             return
 
-        # Account is old enough (or auto-kick disabled) - proceed with the greeting
+        # Account is old enough (or auto-kick disabled) - proceed with the greeting, which
+        # runs while a Greeting Channel is set (owner ruling 2026-12-22, no switch)
         channel = member.guild.get_channel(guild_config.new_members["greeting_channel_id"]) if guild_config.new_members["greeting_channel_id"] else None
-        if channel and guild_config.new_members["greeting_enabled"]:
+        if channel and greeting_is_on(guild_config.new_members):
             try:
                 # Update members cache for this guild
                 await self.cache_manager.cache_members(member.guild)

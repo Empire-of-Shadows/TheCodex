@@ -92,8 +92,10 @@ export const api = {
   getGuildOverview: (guildId: string) =>
     apiFetch<GuildOverview>(`/api/guilds/${guildId}/overview`),
 
+  // `locked`: the lock line while the Guide (or, for the greeting, New Members
+  // Processing) is off, when the builder cannot save; null when unlocked (round E2).
   getGuide: (guildId: string) =>
-    apiFetch<{ guide_data: GuideData | null }>(`/api/guilds/${guildId}/guide`),
+    apiFetch<{ guide_data: GuideData | null; locked?: string | null }>(`/api/guilds/${guildId}/guide`),
   putGuide: (guildId: string, guide_data: GuideData) =>
     apiFetch<{ ok: boolean; guide_data: GuideData }>(`/api/guilds/${guildId}/guide`, {
       method: "PUT",
@@ -101,7 +103,9 @@ export const api = {
     }),
 
   getGreeting: (guildId: string) =>
-    apiFetch<{ greeting_data: GreetingData | null }>(`/api/guilds/${guildId}/greeting`),
+    apiFetch<{ greeting_data: GreetingData | null; locked?: string | null }>(
+      `/api/guilds/${guildId}/greeting`,
+    ),
   putGreeting: (guildId: string, greeting_data: GreetingData) =>
     apiFetch<{ ok: boolean }>(`/api/guilds/${guildId}/greeting`, {
       method: "PUT",
@@ -165,13 +169,11 @@ export const api = {
     apiFetch<SettingsResponse>(`/api/guilds/${guildId}/settings`),
   // `permission_warnings`: what the save found without refusing (a WYR ping role Discord
   // will not ping), the engine's detail, or null. A refusal over the bot's permissions is
-  // the engine's detail too, read from the error with `permissionDetail`. `notices`:
-  // plain-words notes about anything the save changed on its own (a cleared Whitelist
-  // Role switching the Whitelist System off). The warnings of a section are read by the
-  // engine's usePermissionSave (`fetchPermissionWarnings`, the settings router's
-  // GET /guilds/{id}/permission-warnings).
+  // the engine's detail too, read from the error with `permissionDetail`. The warnings of
+  // a section are read by the engine's usePermissionSave (`fetchPermissionWarnings`, the
+  // settings router's GET /guilds/{id}/permission-warnings).
   saveSettings: (guildId: string, patch: SettingsPatch) =>
-    apiFetch<{ config: GuildSettings; permission_warnings?: unknown; notices?: string[] }>(
+    apiFetch<{ config: GuildSettings; permission_warnings?: unknown }>(
       `/api/guilds/${guildId}/settings`,
       {
         method: "PUT",

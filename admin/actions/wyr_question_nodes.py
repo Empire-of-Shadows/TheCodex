@@ -662,7 +662,10 @@ def build_wyr_submissions_group() -> PanelNode:
     A toggle-only-plus-children menu: the toggle is the real setting, and the
     children configure it. Turning it on without a review channel or a reviewer
     role is allowed here but refused at `/wyr submit`, so a member is never told
-    their suggestion was sent when nobody can see it.
+    their suggestion was sent when nobody can see it. Since round E1 (2026-12-22,
+    owner rulings) its settings are locked while it is off (the manifest's
+    ``SettingsLock`` on ``wyr.submissions_enabled``), and while it is on and neither is
+    set the page says so (the manifest's ``Pending`` note).
     """
     return PanelNode(
         key="wyr_submissions",
@@ -673,7 +676,7 @@ def build_wyr_submissions_group() -> PanelNode:
             "Let members suggest questions with `/wyr submit`. Each one waits for a "
             "moderator to approve it before it can be posted, and the member gets a "
             "DM either way.\n\n"
-            "Set a review channel or a reviewer role before turning this on - "
+            "Turn this on, then set a review channel or a reviewer role - "
             "without at least one of them, suggestions are refused rather than "
             "collected where nobody will see them."
         ),
@@ -684,6 +687,7 @@ def build_wyr_submissions_group() -> PanelNode:
         # STORED review channel, as Tag, Boost and Drops do, and this page shows a
         # "Missing permissions" note while suggestions are on.
         permission_feature="wyr_submissions",
+        permission_lock="wyr.submissions_enabled",
         summary_builder=WYRQuestionActions.submissions_summary,
         children={
             "wyr_review_queue": build_wyr_review_queue_node(),
@@ -710,6 +714,9 @@ def build_wyr_questions_group() -> PanelNode:
             "Add your own questions, import them in bulk, and choose which kinds "
             "this server posts."
         ),
+        # Which kinds are posted and where questions come from are WYR settings, locked
+        # while WYR is off (round E1); adding, importing and browsing questions are not.
+        permission_lock="wyr.enabled",
         children={
             "wyr_add_question": build_wyr_add_question_node(),
             "wyr_import_questions": build_wyr_import_node(),

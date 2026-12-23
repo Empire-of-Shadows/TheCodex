@@ -5,7 +5,7 @@ Reads/writes channel config through storage.config_manager.py.
 Stats queries go directly to the updates_* collections.
 """
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import discord
 
@@ -41,8 +41,8 @@ class DropsActions:
     # -- Setters ------------------------------------------------------------
 
     @staticmethod
-    async def set_drops_channel(guild_id: int, channel_id: int) -> bool:
-        """Set the drops posting channel."""
+    async def set_drops_channel(guild_id: int, channel_id: Optional[int]) -> bool:
+        """Set the drops posting channel (None clears it)."""
         manager = await get_guild_config_manager()
         return await manager.set_channel(guild_id, "drops", channel_id)
 

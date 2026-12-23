@@ -13,6 +13,7 @@ import {
   WYR_FORMAT_OPTIONS,
   WYR_SOURCE_OPTIONS,
 } from "./options";
+import { greetingOn, whitelistOn } from "./requirements";
 
 /*
  * The right-hand column: what the selected feature is doing right now.
@@ -178,9 +179,17 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
       ["Screening", onOff(n.enabled)],
       ["Minimum account age", `${n.account_age_requirement_days} days`],
       ["Kicks accounts that are too new", n.auto_kick ? "Yes" : "No"],
-      ["Greeting", onOff(n.greeting_enabled)],
+      // Round E2 (owner ruling 2026-12-22): on while the channel or role is set.
+      ["Greeting", onOff(greetingOn(n))],
       ["Greeting channel", channelName(n.greeting_channel_id)],
-      ["Starter role", n.whitelist_enabled ? roleName(n.whitelist_role_id) : "Off"],
+      [
+        "Starter role",
+        !whitelistOn(n)
+          ? "Off"
+          : n.whitelist_role_id
+            ? roleName(n.whitelist_role_id)
+            : n.whitelist_role_name.trim(),
+      ],
     ];
     const ov = overview?.members ?? null;
     const liveRows: [string, string][] = [];

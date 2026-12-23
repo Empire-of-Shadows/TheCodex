@@ -1,22 +1,62 @@
-import type { GuildSettings, SettingsSection } from "../../api/types";
+import type { GuildSettings, NewMembersSection, SettingsSection } from "../../api/types";
 
 /*
  * What a switched-on feature cannot run without (added 2026-11-20).
  *
  * The page shows each problem in red on the field that fixes it and keeps that
  * section's Save button off until it is fixed or the feature is switched off.
- * The server refuses the same saves with the same words: dashboard/routers/
- * settings.py `_requirement_errors`, whose comment cites the bot code each rule
- * was checked against. Change both together.
  *
  * Keys are the field names inside the section. A rule that either of two fields
  * can satisfy marks both: the full message on the first, "Or ..." on the second.
+ *
+ * Round E1 (2026-12-22, owner ruling "the bot ignores settings that are not set"): a
+ * feature switches on needing only what is server-wide, so a channel or role still to
+ * pick no longer holds Save off. It is a plain note instead (`sectionNotes`), in the
+ * words of the manifest's `Pending` notes (storage/settings/permissions.py, the panel's
+ * "Still to set up" block), pinned by test_round_e1_codex.py. Round E2
+ * (2026-12-22, owner ruling): Greeting Messages and the Whitelist have no switch, so they
+ * have no rule and no note either (`greetingOn` / `whitelistOn`). Only server tags still
+ * block (the server refuses the same, settings.py NO_SERVER_TAGS).
  */
 
 export type FieldErrors = Record<string, string>;
 
 function blank(v: unknown): boolean {
   return v === null || v === undefined || (typeof v === "string" && v.trim() === "");
+}
+
+/**
+ * Whether a stored setting holds a value: the storage engine's `has_value`
+ * (storage/permissions/manifest.py), which the manifest's `on_while_set` and the bot's
+ * `greeting_is_on` / `whitelist_is_on` use (round E3, 2026-12-22: one test of "set", so
+ * the page, the bot and the manifest never disagree). null, undefined, false and 0 are
+ * not set; text is set unless blank; a list or object is set when any member is.
+ */
+export function hasValue(v: unknown): boolean {
+  if (v === null || v === undefined || v === false) return false;
+  if (typeof v === "string") return v.trim() !== "";
+  if (typeof v === "number") return v !== 0;
+  if (Array.isArray(v)) return v.some(hasValue);
+  if (typeof v === "object") return Object.values(v as Record<string, unknown>).some(hasValue);
+  return true;
+}
+
+/**
+ * Whether join greetings run (owner ruling 2026-12-22): New Members Processing on AND a
+ * Greeting Channel set; there is no switch. The bot's own rule,
+ * storage/settings/config_manager.py `greeting_is_on`; change both together.
+ */
+export function greetingOn(n: NewMembersSection): boolean {
+  return !!n.enabled && hasValue(n.greeting_channel_id);
+}
+
+/**
+ * Whether the whitelist runs (owner ruling 2026-12-22): New Members Processing on AND a
+ * Whitelist Role set, a picked role or a role name that is not blank; there is no switch.
+ * The bot's own rule, storage/settings/config_manager.py `whitelist_is_on`.
+ */
+export function whitelistOn(n: NewMembersSection): boolean {
+  return !!n.enabled && (hasValue(n.whitelist_role_id) || hasValue(n.whitelist_role_name));
 }
 
 /** Same words as dashboard/routers/settings.py NO_SERVER_TAGS. */
@@ -31,14 +71,6 @@ export interface RuleContext {
   tagTrackerAvailable?: boolean | null;
   /** The saved value: switching it OFF and back ON is not "switching on". */
   tagTrackerWasOn?: boolean;
-  /**
-   * The saved Whitelist Role id and switch. Clearing a saved role while the saved
-   * system is on is not a problem: the server switches the system off in the same
-   * save and says so (owner ruling 2026-12-21, "clear it and turn the system off";
-   * settings.py `_clear_turns_off`).
-   */
-  whitelistRoleWasSet?: boolean;
-  whitelistWasOn?: boolean;
 }
 
 export function sectionErrors(
@@ -48,63 +80,56 @@ export function sectionErrors(
 ): FieldErrors {
   const out: FieldErrors = {};
   switch (section) {
-    case "wyr": {
-      const s = d.wyr;
-      if (s.enabled && blank(s.channel_id)) {
-        out.channel_id = "Pick a WYR channel, or switch Would You Rather off.";
-      }
-      if (
-        s.submissions_enabled &&
-        blank(s.submission_review_channel_id) &&
-        blank(s.submission_moderator_role_id)
-      ) {
-        out.submission_review_channel_id =
-          "Pick a suggestion review channel or a reviewer role, or switch member suggestions off.";
-        out.submission_moderator_role_id = "Or pick a reviewer role here.";
-      }
-      break;
-    }
-    case "new_members": {
-      const s = d.new_members;
-      if (s.enabled && s.greeting_enabled && blank(s.greeting_channel_id)) {
-        out.greeting_channel_id = "Pick a greeting channel, or switch greeting messages off.";
-      }
-      if (
-        s.enabled &&
-        s.whitelist_enabled &&
-        blank(s.whitelist_role_id) &&
-        blank(s.whitelist_role_name) &&
-        !(ctx.whitelistRoleWasSet && ctx.whitelistWasOn)
-      ) {
-        // The bot never creates the whitelist role (2026-12-21, "Admin picks or creates"):
-        // the name only finds a role this server already has.
-        out.whitelist_role_id = "Pick a whitelist role, or switch the whitelist system off.";
-        out.whitelist_role_name =
-          "Or type the exact name of a role this server already has. The bot never creates one.";
-      }
-      break;
-    }
     // No announcement rule: auto-create defaults on with no channel, which is
     // that feature's normal "off" state. See settings.py for the reasoning.
-    case "drops":
-      if (d.drops.enabled && blank(d.drops.channel_id)) {
-        out.channel_id = "Pick a drops channel, or switch drops off.";
-      }
-      break;
-    case "boost":
-      if (d.boost.enabled && blank(d.boost.channel_id)) {
-        out.channel_id = "Pick a boost log channel, or switch the Boost Tracker off.";
-      }
-      break;
     case "tag_tracker":
-      // No tag-text rule (2026-11-20): members are matched by this server's id
-      // and the bot fills the text in from whoever wears it.
-      if (d.tag_tracker.enabled && blank(d.tag_tracker.role_id)) {
-        out.role_id = "Pick a tag role, or switch the Tag Tracker off.";
-      }
       if (d.tag_tracker.enabled && ctx.tagTrackerAvailable === false && !ctx.tagTrackerWasOn) {
         out.enabled = NO_SERVER_TAGS;
       }
+      break;
+    default:
+      break;
+  }
+  return out;
+}
+
+/**
+ * The manifest's `Pending` notes (round E1): what a switched-on feature still waits for,
+ * shown on the page and never holding Save off. Same words as the panel's "Still to set
+ * up" block, without its bold marks.
+ */
+export const PENDING_NOTES = {
+  wyrChannel: "Pick a WYR Channel: no question is posted until one is set.",
+  wyrReview:
+    "Set a Review Channel or a Who Can Review role: until one is set, members' suggestions are refused.",
+  tagRole: "Pick a Tracked Role: no role is handed out until one is set.",
+  boostChannel: "Pick a Boost Log Channel: boosts are not logged until one is set.",
+  dropsChannel: "Pick a Drops Channel: no drops are posted until one is set.",
+} as const;
+
+/** The notes of one section, keyed by the field that settles each (shown only while the
+ *  feature that waits is on, as the panel shows them). */
+export function sectionNotes(section: SettingsSection, d: GuildSettings): FieldErrors {
+  const out: FieldErrors = {};
+  switch (section) {
+    case "wyr":
+      if (d.wyr.enabled && blank(d.wyr.channel_id)) out.channel_id = PENDING_NOTES.wyrChannel;
+      if (
+        d.wyr.submissions_enabled &&
+        blank(d.wyr.submission_review_channel_id) &&
+        blank(d.wyr.submission_moderator_role_id)
+      ) {
+        out.submission_review_channel_id = PENDING_NOTES.wyrReview;
+      }
+      break;
+    case "drops":
+      if (d.drops.enabled && blank(d.drops.channel_id)) out.channel_id = PENDING_NOTES.dropsChannel;
+      break;
+    case "boost":
+      if (d.boost.enabled && blank(d.boost.channel_id)) out.channel_id = PENDING_NOTES.boostChannel;
+      break;
+    case "tag_tracker":
+      if (d.tag_tracker.enabled && blank(d.tag_tracker.role_id)) out.role_id = PENDING_NOTES.tagRole;
       break;
     default:
       break;

@@ -1258,6 +1258,16 @@ a:focus-visible {
   grid-template-columns: 1fr auto var(--panel-width, 320px);
 }
 
+/* A builder locked while its feature is off (round E2, 2026-12-22): greyed and inert,
+   its lock line shown above it. */
+.builder-layout--locked {
+  opacity: 0.55;
+}
+
+.builder-locked-line {
+  margin: 8px 16px;
+}
+
 /* ── Toast ──────────────────────────────────────────────────────────── */
 
 /* Toast styles live in the shared engine: _engine/components/styles/ToastStack.css */

@@ -42,20 +42,18 @@ class GuideActions:
 
 	@staticmethod
 	async def get_enabled(guild_id: int) -> bool:
+		"""The Guide menu's Enable/Disable switch. Off unless a server switched it on
+		(owner ruling 2026-12-22: new servers start with the guide off)."""
 		config = await get_config(guild_id)
-		return config.guide.get("enabled", True)
+		return bool(config.guide.get("enabled", False))
 
 	@staticmethod
-	async def get_enabled_as_list(guild_id: int) -> list:
-		enabled = await GuideActions.get_enabled(guild_id)
-		return ["true" if enabled else "false"]
-
-	@staticmethod
-	async def set_enabled_from_list(guild_id: int, values: list) -> bool:
-		enabled = values[0] == "true" if values else True
+	async def set_enabled(guild_id: int, enabled: bool) -> bool:
+		"""Save the Guide menu's Enable/Disable switch (round E1, 2026-12-22: a real
+		button in place of the "Guide Enabled" dropdown; same stored key)."""
 		manager = await get_guild_config_manager()
 		config = await manager.get_config(guild_id)
-		config.guide["enabled"] = enabled
+		config.guide["enabled"] = bool(enabled)
 		return await manager.save_config(config)
 
 	@staticmethod
@@ -111,7 +109,7 @@ class GuideActions:
 		doc = await guide_store.get_raw_document(guild_id)
 
 		status = {
-			"enabled": config.guide.get("enabled", True),
+			"enabled": config.guide.get("enabled", False),
 			"channel_id": config.guide.get("channel_id"),
 			"has_custom_guide": doc is not None,
 			"updated_at": doc.get("updated_at") if doc else None,

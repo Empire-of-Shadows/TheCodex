@@ -19,6 +19,18 @@ the tracked channels are declared in the permission manifest (feature ``drops``:
 ``drops.channel_id`` and ``drops.tracker_channels``), and both flows ask it on a pick
 (``feature_save_refusal``) and on switching Updates & Drops on (``verdict_for``) - the daily
 post fails silently otherwise.
+
+Round E1 (2026-12-22, owner rulings): the Drops Channel screen is judged BEFORE a press
+(``PanelFlow.readiness_notices``), every pick is locked while Updates & Drops is off (the
+manifest's ``SettingsLock`` on ``drops.enabled``, ``PanelFlow.lock_text``), and switching
+it on no longer needs a channel first: with none the daily post does nothing
+(``Features/updates-drops/prime-drops.py`` :180 returns 0, :229 skips the server) and the
+screen says what is still to pick.
+
+Round E3 (2026-12-22, "no dead ends"): clearing is never locked. The Drops Channel screen
+has a Clear Channel button while a channel is saved and the Tracked Channels Clear buttons
+work with Updates & Drops off, so a stored channel that keeps it from being switched on can
+always be taken back.
 """
 
 from __future__ import annotations
@@ -27,7 +39,7 @@ import discord
 
 from storage.log import get_logger
 from ..flow import PanelFlow
-from ..permission_checks import feature_save_refusal
+from ..permission_checks import LOCKED_TITLE, feature_save_refusal
 from ..views.drops_views import (
     TRACKER_CATEGORIES,
     build_drops_channel_view,
@@ -88,18 +100,30 @@ class _DropsChannelFlow(PanelFlow):
 
     async def _layout(self) -> discord.ui.LayoutView:
         settings = await DropsActions.get_drops_settings(self.guild.id)
+        blocked, notices = await self.readiness_notices(
+            "drops.enabled", is_on=bool(settings.get("drops_enabled")), feature_key="drops",
+        )
         return build_drops_channel_view(
             settings=settings,
             guild=self.guild,
             on_channel_select=self._select_channel,
             on_cancel=self._back_to_parent,
             on_toggle=self._toggle,
+            toggle_blocked=blocked,
+            notices=notices,
+            channel_locked=await self.lock_text("drops.channel_id"),
+            on_channel_clear=self._clear_channel,
         )
 
     async def start(self, interaction: discord.Interaction) -> None:
         await self._render(interaction, await self._layout())
 
     async def _select_channel(self, interaction: discord.Interaction, channel_id: int) -> None:
+        # Locked while Updates & Drops is off (round E1); an unreadable switch refuses.
+        locked = await self.lock_text("drops.channel_id", fail_closed=True)
+        if locked is not None:
+            await self._notice(interaction, LOCKED_TITLE, locked)
+            return
         refusal = await feature_save_refusal(
             self.cog, self.node, "drops", self.guild, [channel_id], title="Cannot Use That Channel",
         )
@@ -117,21 +141,34 @@ class _DropsChannelFlow(PanelFlow):
         await self._after_write(interaction, "set", old, channel_id)
         await self._render(interaction, await self._layout())
 
+    async def _clear_channel(self, interaction: discord.Interaction) -> None:
+        """Clear the drops posting channel (round E3): never locked, since clearing is the
+        way out of a channel the bot cannot post in while Updates & Drops is off."""
+        old = (await DropsActions.get_drops_settings(self.guild.id)).get("drops_channel_id")
+        if not old:
+            await self._refresh_then_notice(
+                interaction, "Nothing to Clear", "No channel is set. Showing the current settings.",
+                await self._layout(),
+            )
+            return
+        if not self._allowed(interaction):
+            await self._too_fast(interaction)
+            return
+        if not await DropsActions.set_drops_channel(self.guild.id, None):
+            await self._failure_notice(interaction, "Failed to Save", "Could not clear that channel.")
+            return
+        await self._after_write(interaction, "clear", old, None)
+        await self._render(interaction, await self._layout())
+
     async def _toggle(self, interaction: discord.Interaction) -> None:
         """Flip the drops feature on/off.
 
-        The view only renders this button once a channel is set, but re-check here so a
-        stale view cannot enable a feature that has nowhere to post.
+        No channel is needed first since round E1 (2026-12-22, owner ruling "the bot
+        ignores settings that are not set"): the channel can only be picked while it is
+        on, and with none the daily post does nothing; the screen says so.
         """
         settings = await DropsActions.get_drops_settings(self.guild.id)
         enabled = bool(settings.get("drops_enabled", False))
-        if not enabled and not settings.get("drops_channel_id"):
-            await self._notice(
-                interaction, "Pick a Channel First",
-                "Choose a drops posting channel before switching Updates & Drops on - "
-                "otherwise the daily post has nowhere to go.",
-            )
-            return
         if not enabled:
             # The stored channels must still be ones the bot can use (2026-12-21).
             verdict = await self.verdict_for("drops", overrides={"drops.enabled": True})
@@ -168,6 +205,9 @@ def build_drops_channel_node() -> PanelNode:
         # The channel picker's save is checked by the manifest (``_select_channel``).
         permission_feature="drops",
         permission_setting="drops.channel_id",
+        # This screen holds Updates & Drops' Enable button (``_toggle``), so the group's
+        # settings lock (round E1) leaves it reachable; its picker locks itself.
+        permission_switch="drops.enabled",
     )
     return node
 
@@ -214,6 +254,7 @@ class _DropsTrackerFlow(PanelFlow):
             on_channel_select=self._set_category,
             on_remove=self._clear_category,
             on_cancel=self._back_to_parent,
+            locked=await self.lock_text("drops.tracker_channels"),
         )
 
     async def start(self, interaction: discord.Interaction) -> None:
@@ -228,6 +269,11 @@ class _DropsTrackerFlow(PanelFlow):
             )
             return
 
+        # Locked while Updates & Drops is off (round E1); an unreadable switch refuses.
+        locked = await self.lock_text("drops.tracker_channels", fail_closed=True)
+        if locked is not None:
+            await self._notice(interaction, LOCKED_TITLE, locked)
+            return
         # Tracked channels are read for stats, so the bot needs to see them.
         refusal = await feature_save_refusal(
             self.cog, self.node, "drops", self.guild, [channel_id],
@@ -255,6 +301,8 @@ class _DropsTrackerFlow(PanelFlow):
             )
             return
 
+        # Never locked (round E3, "no dead ends"): a clear is the way out of a tracked
+        # channel the bot cannot see while Updates & Drops is off.
         settings = await DropsActions.get_drops_settings(self.guild.id)
         old = (settings.get("drops_tracker_channels") or {}).get(category)
         if not old:

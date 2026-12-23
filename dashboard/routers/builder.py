@@ -9,7 +9,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from dashboard import db
-from dashboard._engine.permissions import clear_absent_target_incidents, enforce_action_roles
+from dashboard._engine.permission_save import permission_values, resolve_sections
+from dashboard._engine.permissions import (
+    LOCKED_MESSAGE,
+    clear_absent_target_incidents,
+    enforce_action_roles,
+    permission_problem_detail,
+)
 from dashboard.auth.panel_role import require_guild_admin, require_guild_admin_for_write
 from storage.log import get_logger
 
@@ -24,11 +30,52 @@ from Features.Guide.guide_schema import (  # noqa: E402
 )
 from Features.NewMembers.greeting_schema import validate_greeting_schema  # noqa: E402
 from Features.Board.board_schema import validate_board_schema  # noqa: E402
+from storage.permissions import Problem, Verdict, active_locks  # noqa: E402
+from storage.settings.config_manager import DEFAULT_CONFIG  # noqa: E402
 from storage.settings.permissions import MANIFEST  # noqa: E402
 
 logger = get_logger("dashboard.routers.builder")
 
 router = APIRouter(tags=["builder"])
+
+
+# ── Locked while the feature is off (round E2, 2026-12-22) ───────────────────
+#
+# Owner rule "to edit a feature's settings, that feature needs to be on first", as the
+# panel's Greeting Message Builder and Guide uploads are locked since round E1: the
+# greeting builder saves nothing while New Members Processing is off, the guide builder
+# nothing while the Guide is off. The words are the manifest ``SettingsLock``'s (the same
+# lock the settings page and the panel draw), the refusal the engine's "Setting Locked"
+# 422 detail; each GET answers the lock line (``locked``, None when unlocked) so the
+# builder page is disabled under it. The Info Board has no switch and is never locked.
+_GREETING_SWITCH = "new_members.enabled"
+_GUIDE_SWITCH = "guide.enabled"
+
+
+async def builder_lock_text(guild_id: str, switch: str) -> str | None:
+    """The lock line of ``switch``'s ``SettingsLock`` while that switch is off as stored
+    (resolved as the settings save resolves it: the defaults, then the stored document),
+    else None."""
+    gid = str(int(guild_id))
+    doc = await db.guild_config().find_one({"guild_id": gid})
+    values = permission_values(MANIFEST, resolve_sections(MANIFEST, doc or {}, defaults=DEFAULT_CONFIG))
+    for lock in active_locks(MANIFEST, values):
+        if lock.switch == switch:
+            return lock.message(bold=False)
+    return None
+
+
+async def _refuse_while_locked(guild_id: str, switch: str, setting: str | None) -> None:
+    """422 "Setting Locked" in the lock's words while ``switch`` is off: nothing to grant,
+    so nothing is read from Discord."""
+    text = await builder_lock_text(guild_id, switch)
+    if text is None:
+        return
+    verdict = Verdict(problems=(Problem(text, (), "setting", False, "", setting),))
+    raise HTTPException(status_code=422, detail=permission_problem_detail(
+        verdict, guild_id=str(int(guild_id)), client_id=None, self_role_perms=None,
+        message=LOCKED_MESSAGE,
+    ))
 
 
 # ── Role buttons: the bot must be able to give the role (2026-12-21) ─────────
@@ -155,11 +202,12 @@ class BoardPutBody(BaseModel):
 
 @router.get("/guilds/{guild_id}/guide")
 async def get_guide(guild_id: str, _session: dict = Depends(require_guild_admin)):
-    """Fetch guide data for a guild."""
+    """Fetch guide data for a guild, and the lock line while the Guide is off."""
     doc = await db.guide_content().find_one({"guild_id": str(int(guild_id))})
+    locked = await builder_lock_text(guild_id, _GUIDE_SWITCH)
     if doc is None:
-        return {"guide_data": None}
-    return {"guide_data": doc.get("guide_data")}
+        return {"guide_data": None, "locked": locked}
+    return {"guide_data": doc.get("guide_data"), "locked": locked}
 
 
 @router.put("/guilds/{guild_id}/guide")
@@ -168,7 +216,8 @@ async def put_guide(
     body: GuidePutBody,
     session: dict = Depends(require_guild_admin_for_write),
 ):
-    """Validate and save guide data for a guild."""
+    """Validate and save guide data for a guild (refused while the Guide is off)."""
+    await _refuse_while_locked(guild_id, _GUIDE_SWITCH, None)
     guide_data = normalize_pages(body.guide_data)
     ok, error = validate_guide_schema(guide_data)
     if not ok:
@@ -196,13 +245,15 @@ async def put_guide(
 
 @router.get("/guilds/{guild_id}/greeting")
 async def get_greeting(guild_id: str, _session: dict = Depends(require_guild_admin)):
-    """Fetch greeting components from GuildConfig."""
+    """Fetch greeting components from GuildConfig, and the lock line while New Members
+    Processing is off."""
     doc = await db.guild_config().find_one({"guild_id": str(int(guild_id))})
+    locked = await builder_lock_text(guild_id, _GREETING_SWITCH)
     if doc is None:
-        return {"greeting_data": None}
+        return {"greeting_data": None, "locked": locked}
     new_members = doc.get("new_members", {})
     components = new_members.get("greeting_components")
-    return {"greeting_data": components}
+    return {"greeting_data": components, "locked": locked}
 
 
 @router.put("/guilds/{guild_id}/greeting")
@@ -211,7 +262,9 @@ async def put_greeting(
     body: GreetingPutBody,
     session: dict = Depends(require_guild_admin_for_write),
 ):
-    """Validate and save greeting components for a guild."""
+    """Validate and save greeting components for a guild (refused while New Members
+    Processing is off)."""
+    await _refuse_while_locked(guild_id, _GREETING_SWITCH, "new_members.greeting_components")
     greeting_data = body.greeting_data
     ok, error = validate_greeting_schema(greeting_data)
     if not ok:

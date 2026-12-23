@@ -36,7 +36,7 @@ from typing import Any, Dict, Optional, Tuple
 import discord
 
 from storage.log import get_logger
-from storage.settings.config_manager import get_config
+from storage.settings.config_manager import get_config, greeting_is_on
 
 from Features.NewMembers.greeting_schema import validate_greeting_schema
 
@@ -126,11 +126,10 @@ class _GreetingTestFlow(PanelFlow):
                 f"Pick a new one under **New Members -> Greeting Channel**."
             )
 
-        # The test sends whatever the switches say, so the need is read as if New
-        # Members Processing and Greeting Messages were on, in this channel.
+        # The test sends whatever New Members Processing says, so the need is read as if
+        # it were on, in this channel (the set channel is what turns greetings on).
         verdict = await self.verdict_for(_GREETING_FEATURE, overrides={
             "new_members.enabled": True,
-            "new_members.greeting_enabled": True,
             "new_members.greeting_channel_id": channel.id,
         })
         if verdict is not None and not verdict.ok:
@@ -218,7 +217,7 @@ class _GreetingTestFlow(PanelFlow):
         member = self._target_member()
         greeted = member.mention if member is not None else "*nobody selected*"
         on_join = (
-            "On" if settings.get("greeting_enabled", True)
+            "On" if greeting_is_on(settings)
             else "Off - real joins are not greeted, but this test still sends"
         )
         builder.add_item(editable_container(

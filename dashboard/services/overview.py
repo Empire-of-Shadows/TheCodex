@@ -952,10 +952,11 @@ def build_features(
                      "detail": detail, "settings_key": "suggestions"})
 
     # -- New members ---------------------------------------------------------
+    # No "needs setup" for an unset greeting channel (owner ruling 2026-12-22): the
+    # greeting runs while a channel is set (``greeting_is_on``) and is simply off without
+    # one, so screening that is on is on.
     if not new_members_cfg.get("enabled", False):
         state, detail = "off", "Turned off"
-    elif new_members_cfg.get("greeting_enabled", True) and not new_members_cfg.get("greeting_channel_id"):
-        state, detail = "needs_setup", "No welcome channel set"
     else:
         state = "on"
         joined = (members or {}).get("joined_30d")
@@ -968,7 +969,7 @@ def build_features(
 
     # -- Guide ---------------------------------------------------------------
     guide_doc = (content or {}).get("guide") or {}
-    if not guide_cfg.get("enabled", True):
+    if not guide_cfg.get("enabled", False):
         state, detail = "off", "Turned off"
     elif not guide_doc.get("exists"):
         state, detail = "needs_setup", "No pages written yet"

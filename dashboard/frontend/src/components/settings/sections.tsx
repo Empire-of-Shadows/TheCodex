@@ -32,6 +32,10 @@ import {
   MINUTE_OPTIONS,
 } from "../../_engine/components/settings/options";
 import { TimezoneField } from "../../_engine/components/settings/timezone";
+import { LockedSettings, ReadySwitch } from "../../_engine/components/permissions/SwitchReadiness";
+import type { LockedReduction } from "../../_engine/components/permissions/SwitchReadiness";
+import type { ChannelNames } from "../../_engine/components/permissions/PermissionProblem";
+import type { SwitchReadinessResponse } from "../../_engine/api/permissions";
 import {
   ACCOUNT_AGE_OPTIONS,
   DROPS_TRACKER_BUCKETS,
@@ -42,7 +46,7 @@ import {
   WYR_MAX_PENDING_OPTIONS,
   WYR_SOURCE_OPTIONS,
 } from "./options";
-import { NO_SERVER_TAGS, type FieldErrors } from "./requirements";
+import { NO_SERVER_TAGS, hasValue, type FieldErrors } from "./requirements";
 
 /*
  * The settings form, one component per rail section.
@@ -51,7 +55,99 @@ import { NO_SERVER_TAGS, type FieldErrors } from "./requirements";
  * of the fields it renders. That is what the rail search box matches against.
  * Keep the array next to the component and update both in the same edit - the
  * arrays are only used for search, so a stale one costs findability, not data.
+ *
+ * Round E1 (2026-12-22, owner rulings): every switch the permission manifest knows is a
+ * `SettingSwitch`, greyed out BEFORE anyone presses it when the bot could not honour it
+ * (the engine's `ReadySwitch`, with the missing permissions and Grant permissions beside
+ * it; a switch that is on never is), and a feature's settings sit in the engine's
+ * `LockedSettings`, unchangeable while the feature is off (the save refuses the same
+ * change, the manifest's `SettingsLock`). `notes` are what a switched-on feature still
+ * waits for (`sectionNotes`), never holding Save off.
+ *
+ * Round E3 (2026-12-22, "no dead ends"): a lock never refuses a reduction, so each locked
+ * section offers a way out for what is on or set inside it (`waysOut`: switch a sub-switch
+ * off, clear a channel or role), and a switch that is on in the SAVED settings (`stored`)
+ * is never greyed out, so one unticked by mistake can be ticked back.
  */
+
+/** What a form needs to judge its switches before a press (`useSwitchReadiness`). */
+export interface SwitchReadinessProps {
+  readiness: SwitchReadinessResponse | null;
+  guildId: string;
+  reload: () => Promise<SwitchReadinessResponse>;
+  onReadiness: (value: SwitchReadinessResponse) => void;
+  channelNames?: ChannelNames;
+  /** A switch's value as SAVED, by its manifest path (undefined when unknown). */
+  stored?: (path: string) => boolean | undefined;
+}
+
+/** A way out of a locked section, one per setting that is on or set (round E3): a
+ *  "switch_off" entry while its value is true, a "clear" entry while it holds a value
+ *  (`hasValue`, the engine's `has_value`). Each applies to the draft; the admin saves. */
+function waysOut(
+  ...ways: Array<[string, "switch_off" | "clear", unknown, () => void]>
+): LockedReduction[] {
+  return ways
+    .filter(([, action, present]) => (action === "switch_off" ? present === true : hasValue(present)))
+    .map(([label, action, , onReduce]) => ({ label, action, onReduce }));
+}
+
+/** A manifest switch: the engine's `ReadySwitch` when the page gave its readiness. */
+function SettingSwitch({
+  ready,
+  path,
+  label,
+  value,
+  onChange,
+  description,
+  disabled,
+}: {
+  ready?: SwitchReadinessProps;
+  path: string;
+  label: string;
+  value: boolean;
+  onChange: (v: boolean) => void;
+  description?: string;
+  disabled?: boolean;
+}) {
+  if (!ready) {
+    return (
+      <ToggleField
+        label={label}
+        value={value}
+        onChange={onChange}
+        description={description}
+        disabled={disabled}
+      />
+    );
+  }
+  return (
+    <ReadySwitch
+      path={path}
+      label={label}
+      value={value}
+      storedValue={ready.stored?.(path)}
+      onChange={onChange}
+      description={description}
+      disabled={disabled}
+      readiness={ready.readiness}
+      guildId={ready.guildId}
+      reload={ready.reload}
+      onReadiness={ready.onReadiness}
+      channelNames={ready.channelNames}
+    />
+  );
+}
+
+/** A plain note of what a switched-on feature still waits for. */
+function PendingNote({ text }: { text?: string }) {
+  if (!text) return null;
+  return (
+    <p className="muted" role="note" style={{ margin: 0 }}>
+      {text}
+    </p>
+  );
+}
 
 /** Text (0) or announcement (5). Every channel picker here takes both, because
  *  only the bot posts in those channels (or, for Announcements, the channel is
@@ -103,50 +199,70 @@ export function WyrSectionForm({
   channels,
   roles,
   onChange,
-  errors,
+  notes,
+  ready,
 }: {
   value: WyrSection;
   channels: Channel[];
   roles: Role[];
   onChange: (v: WyrSection) => void;
-  errors?: FieldErrors;
+  notes?: FieldErrors;
+  ready?: SwitchReadinessProps;
 }) {
+  const wyrLocked = !value.enabled;
+  const suggestionsLocked = !value.submissions_enabled;
   return (
     <>
       <Fieldset title="Posting">
         <FRow>
-          <ToggleField
+          <SettingSwitch
+            ready={ready}
+            path="wyr.enabled"
             label="Enabled"
             value={value.enabled}
             onChange={(v) => onChange({ ...value, enabled: v })}
           />
-          <ToggleField
-            label="Notification Offer"
-            value={value.subscribe_prompt_enabled}
-            onChange={(v) => onChange({ ...value, subscribe_prompt_enabled: v })}
-            description="Offer the ping role to members who vote or check results without it."
-          />
         </FRow>
-        <FRow>
-          <ChannelField
-            label="WYR Channel"
-            value={value.channel_id}
-            channels={channels}
-            channelTypes={POSTING_CHANNEL_TYPES}
-            onChange={(v) => onChange({ ...value, channel_id: v })}
-            error={errors?.channel_id}
-          />
-          <RoleField
-            label="Ping Role"
-            value={value.ping_role_id}
-            roles={roles}
-            onChange={(v) => onChange({ ...value, ping_role_id: v })}
-            description="Pinged on each post, and self-assignable by members. Leave blank for no ping."
-          />
-        </FRow>
+        <PendingNote text={notes?.channel_id} />
+        <LockedSettings
+          locked={wyrLocked}
+          label="Would You Rather"
+          reductions={waysOut(
+            ["Notification Offer", "switch_off", value.subscribe_prompt_enabled,
+              () => onChange({ ...value, subscribe_prompt_enabled: false })],
+            ["WYR Channel", "clear", value.channel_id, () => onChange({ ...value, channel_id: null })],
+            ["Ping Role", "clear", value.ping_role_id, () => onChange({ ...value, ping_role_id: null })],
+          )}
+        >
+          <FRow>
+            <ToggleField
+              label="Notification Offer"
+              value={value.subscribe_prompt_enabled}
+              onChange={(v) => onChange({ ...value, subscribe_prompt_enabled: v })}
+              description="Offer the ping role to members who vote or check results without it."
+            />
+          </FRow>
+          <FRow>
+            <ChannelField
+              label="WYR Channel"
+              value={value.channel_id}
+              channels={channels}
+              channelTypes={POSTING_CHANNEL_TYPES}
+              onChange={(v) => onChange({ ...value, channel_id: v })}
+            />
+            <RoleField
+              label="Ping Role"
+              value={value.ping_role_id}
+              roles={roles}
+              onChange={(v) => onChange({ ...value, ping_role_id: v })}
+              description="Pinged on each post, and self-assignable by members. Leave blank for no ping."
+            />
+          </FRow>
+        </LockedSettings>
       </Fieldset>
 
       <Fieldset title="Schedule">
+        <LockedSettings locked={wyrLocked} label="Would You Rather">
         <FRow>
           <OptionSelect<number>
             label="Post Hour"
@@ -175,9 +291,11 @@ export function WyrSectionForm({
             description="NSFW questions are only posted in age-restricted channels. If the WYR channel is not age-restricted, SFW questions are posted instead."
           />
         </FRow>
+        </LockedSettings>
       </Fieldset>
 
       <Fieldset title="Questions">
+        <LockedSettings locked={wyrLocked} label="Would You Rather">
         <FRow>
           <OptionSelect<string>
             label="Where questions come from"
@@ -195,16 +313,32 @@ export function WyrSectionForm({
             description="A question of a type you have not ticked stays in the bank and is never posted. At least one type has to stay ticked."
           />
         </FRow>
+        </LockedSettings>
       </Fieldset>
 
       <Fieldset title="Member suggestions">
         <FRow>
-          <ToggleField
+          <SettingSwitch
+            ready={ready}
+            path="wyr.submissions_enabled"
             label="Let members suggest questions"
             value={value.submissions_enabled}
             onChange={(v) => onChange({ ...value, submissions_enabled: v })}
             description="Suggestions go to a review channel first. Nothing reaches the daily post until someone approves it."
           />
+        </FRow>
+        <PendingNote text={notes?.submission_review_channel_id} />
+        <LockedSettings
+          locked={suggestionsLocked}
+          label="Member Suggestions"
+          reductions={waysOut(
+            ["Suggestion review channel", "clear", value.submission_review_channel_id,
+              () => onChange({ ...value, submission_review_channel_id: null })],
+            ["Who reviews suggestions", "clear", value.submission_moderator_role_id,
+              () => onChange({ ...value, submission_moderator_role_id: null })],
+          )}
+        >
+        <FRow>
           <OptionSelect<number>
             label="Suggestions a member can have waiting"
             value={value.submission_max_pending}
@@ -220,7 +354,6 @@ export function WyrSectionForm({
             channels={channels}
             channelTypes={POSTING_CHANNEL_TYPES}
             onChange={(v) => onChange({ ...value, submission_review_channel_id: v })}
-            error={errors?.submission_review_channel_id}
             description="Where member suggestions land to be approved or rejected."
           />
           <RoleField
@@ -228,13 +361,14 @@ export function WyrSectionForm({
             value={value.submission_moderator_role_id}
             roles={roles}
             onChange={(v) => onChange({ ...value, submission_moderator_role_id: v })}
-            error={errors?.submission_moderator_role_id}
             description="Members with this role can approve or reject suggestions."
           />
         </FRow>
+        </LockedSettings>
       </Fieldset>
 
       <Fieldset title="Discussion threads">
+        <LockedSettings locked={wyrLocked} label="Would You Rather">
         <p className="muted" style={{ margin: 0 }}>
           Each question type gets its own thread wording, because a Would You Rather
           template lists its options and would leave empty numbering behind on a
@@ -306,6 +440,7 @@ export function WyrSectionForm({
             description="Days before old message-question mappings are pruned."
           />
         </FRow>
+        </LockedSettings>
       </Fieldset>
     </>
   );
@@ -319,13 +454,16 @@ export const SEARCH_NEW_MEMBERS = [
   "Greeting Channel",
   "Whitelist Role",
   "Account Age Requirement",
-  "System Enabled",
+  "New Members Processing",
   "Master toggle for new-member processing.",
-  "Auto-Kick Underage Accounts",
-  "Greeting Messages",
-  "Whitelist System",
+  "Auto-Kick New Accounts",
+  "Kicks accounts younger than the Account Age Requirement.",
+  "Greeting Channel",
+  "Setting a channel turns greetings on. Clear it to stop them.",
+  "Whitelist Role",
+  "Setting a role turns the whitelist on: whitelisted accounts get past Auto-Kick and get this role until they meet the age requirement. Clear it to stop the whitelist.",
   "Whitelist Role Name",
-  "Only used when no Whitelist Role is picked above: the bot gives an existing role with exactly this name (default Whitelisted New Member). It never creates one.",
+  "Only used when no Whitelist Role is picked above: the bot gives an existing role with exactly this name. It never creates one.",
 ];
 
 export function NewMembersSectionForm({
@@ -334,58 +472,84 @@ export function NewMembersSectionForm({
   channels,
   roles,
   onChange,
-  errors,
+  ready,
 }: {
   guildId: string;
   value: NewMembersSection;
   channels: Channel[];
   roles: Role[];
   onChange: (v: NewMembersSection) => void;
-  errors?: FieldErrors;
+  ready?: SwitchReadinessProps;
 }) {
   const adminHref = useAdminHref();
+  // Every setting below New Members Processing is locked while it is off (round E1): a
+  // sub-switch locked there shows no permission problem until Processing is on.
+  const locked = !value.enabled;
   return (
     <>
       <Fieldset title="Screening">
         <FRow>
-          <ToggleField
-            label="System Enabled"
+          <SettingSwitch
+            ready={ready}
+            path="new_members.enabled"
+            label="New Members Processing"
             value={value.enabled}
             onChange={(v) => onChange({ ...value, enabled: v })}
             description="Master toggle for new-member processing."
           />
-          <ToggleField
-            label="Auto-Kick Underage Accounts"
-            value={value.auto_kick}
-            onChange={(v) => onChange({ ...value, auto_kick: v })}
-          />
         </FRow>
-        <FRow>
-          <OptionSelect<number>
-            label="Account Age Requirement"
-            value={value.account_age_requirement_days}
-            options={ACCOUNT_AGE_OPTIONS}
-            onChange={(v) => onChange({ ...value, account_age_requirement_days: v })}
-          />
-        </FRow>
+        <LockedSettings
+          locked={locked}
+          label="New Members Processing"
+          reductions={waysOut(
+            ["Auto-Kick New Accounts", "switch_off", value.auto_kick,
+              () => onChange({ ...value, auto_kick: false })],
+          )}
+        >
+          <FRow>
+            <SettingSwitch
+              ready={ready}
+              path="new_members.auto_kick"
+              label="Auto-Kick New Accounts"
+              value={value.auto_kick}
+              onChange={(v) => onChange({ ...value, auto_kick: v })}
+              description="Kicks accounts younger than the Account Age Requirement."
+              disabled={locked}
+            />
+            <OptionSelect<number>
+              label="Account Age Requirement"
+              value={value.account_age_requirement_days}
+              options={ACCOUNT_AGE_OPTIONS}
+              onChange={(v) => onChange({ ...value, account_age_requirement_days: v })}
+            />
+          </FRow>
+        </LockedSettings>
       </Fieldset>
 
+      {/* Round E2 (2026-12-22, owner ruling): Greeting Messages and the Whitelist have no
+          switch. Setting the channel or role is what turns each on, clearing it stops it
+          (the bot's greeting_is_on / whitelist_is_on, requirements.ts greetingOn /
+          whitelistOn). Both stay locked while New Members Processing is off. */}
       <Fieldset title="Greeting">
-        <FRow>
-          <ToggleField
-            label="Greeting Messages"
-            value={value.greeting_enabled}
-            onChange={(v) => onChange({ ...value, greeting_enabled: v })}
-          />
-          <ChannelField
-            label="Greeting Channel"
-            value={value.greeting_channel_id}
-            channels={channels}
-            channelTypes={POSTING_CHANNEL_TYPES}
-            onChange={(v) => onChange({ ...value, greeting_channel_id: v })}
-            error={errors?.greeting_channel_id}
-          />
-        </FRow>
+        <LockedSettings
+          locked={locked}
+          label="New Members Processing"
+          reductions={waysOut(
+            ["Greeting Channel", "clear", value.greeting_channel_id,
+              () => onChange({ ...value, greeting_channel_id: null })],
+          )}
+        >
+          <FRow>
+            <ChannelField
+              label="Greeting Channel"
+              value={value.greeting_channel_id}
+              channels={channels}
+              channelTypes={POSTING_CHANNEL_TYPES}
+              onChange={(v) => onChange({ ...value, greeting_channel_id: v })}
+              description="Setting a channel turns greetings on. Clear it to stop them."
+            />
+          </FRow>
+        </LockedSettings>
         <p className="muted" style={{ margin: 0 }}>
           What the greeting actually says is put together in the{" "}
           <Link to={adminHref(`/settings/guilds/${guildId}/builder?mode=greeting`)}>builder</Link>.
@@ -393,18 +557,23 @@ export function NewMembersSectionForm({
       </Fieldset>
 
       <Fieldset title="Starter role">
+        <LockedSettings
+          locked={locked}
+          label="New Members Processing"
+          reductions={waysOut(
+            ["Whitelist Role", "clear", value.whitelist_role_id,
+              () => onChange({ ...value, whitelist_role_id: null })],
+            ["Whitelist Role Name", "clear", value.whitelist_role_name,
+              () => onChange({ ...value, whitelist_role_name: "" })],
+          )}
+        >
         <FRow>
-          <ToggleField
-            label="Whitelist System"
-            value={value.whitelist_enabled}
-            onChange={(v) => onChange({ ...value, whitelist_enabled: v })}
-          />
           <RoleField
             label="Whitelist Role"
             value={value.whitelist_role_id}
             roles={roles}
             onChange={(v) => onChange({ ...value, whitelist_role_id: v })}
-            error={errors?.whitelist_role_id}
+            description="Setting a role turns the whitelist on: whitelisted accounts get past Auto-Kick and get this role until they meet the age requirement. Clear it to stop the whitelist."
           />
         </FRow>
         <FRow>
@@ -413,10 +582,10 @@ export function NewMembersSectionForm({
             value={value.whitelist_role_name}
             maxLength={100}
             onChange={(v) => onChange({ ...value, whitelist_role_name: v })}
-            error={errors?.whitelist_role_name}
-            description="Only used when no Whitelist Role is picked above: the bot gives an existing role with exactly this name (default Whitelisted New Member). It never creates one. Clearing the Whitelist Role also clears this name, so a blank name finds no role."
+            description="Only used when no Whitelist Role is picked above: the bot gives an existing role with exactly this name. It never creates one. A name also turns the whitelist on. Clearing the Whitelist Role also clears this name, so a blank name finds no role."
           />
         </FRow>
+        </LockedSettings>
       </Fieldset>
     </>
   );
@@ -491,45 +660,70 @@ export function DropsSectionForm({
   channels,
   roles,
   onChange,
-  errors,
+  notes,
+  ready,
 }: {
   value: DropsSection;
   channels: Channel[];
   roles: Role[];
   onChange: (v: DropsSection) => void;
-  errors?: FieldErrors;
+  notes?: FieldErrors;
+  ready?: SwitchReadinessProps;
 }) {
   const tracker = value.tracker_channels ?? {};
+  const locked = !value.enabled;
   return (
     <>
       <Fieldset title="Posting">
         <FRow>
-          <ToggleField
+          <SettingSwitch
+            ready={ready}
+            path="drops.enabled"
             label="Enabled"
             value={value.enabled}
             onChange={(v) => onChange({ ...value, enabled: v })}
           />
-          <ChannelField
-            label="Drops Channel"
-            value={value.channel_id}
-            channels={channels}
-            channelTypes={POSTING_CHANNEL_TYPES}
-            onChange={(v) => onChange({ ...value, channel_id: v })}
-            error={errors?.channel_id}
-          />
         </FRow>
-        <FRow>
-          <RoleField
-            label="Manager Role"
-            value={value.manager_role_id}
-            roles={roles}
-            onChange={(v) => onChange({ ...value, manager_role_id: v })}
-            description="Role allowed to manage drops via /drop."
-          />
-        </FRow>
+        <PendingNote text={notes?.channel_id} />
+        <LockedSettings
+          locked={locked}
+          label="Updates & Drops"
+          reductions={waysOut(
+            ["Drops Channel", "clear", value.channel_id, () => onChange({ ...value, channel_id: null })],
+            ["Manager Role", "clear", value.manager_role_id,
+              () => onChange({ ...value, manager_role_id: null })],
+          )}
+        >
+          <FRow>
+            <ChannelField
+              label="Drops Channel"
+              value={value.channel_id}
+              channels={channels}
+              channelTypes={POSTING_CHANNEL_TYPES}
+              onChange={(v) => onChange({ ...value, channel_id: v })}
+            />
+            <RoleField
+              label="Manager Role"
+              value={value.manager_role_id}
+              roles={roles}
+              onChange={(v) => onChange({ ...value, manager_role_id: v })}
+              description="Role allowed to manage drops via /drop."
+            />
+          </FRow>
+        </LockedSettings>
       </Fieldset>
 
       <Fieldset title="Tracker Channels">
+        <LockedSettings
+          locked={locked}
+          label="Updates & Drops"
+          reductions={waysOut(
+            ...DROPS_TRACKER_BUCKETS.map((bucket): [string, "clear", unknown, () => void] => [
+              bucket, "clear", tracker[bucket] ?? null,
+              () => onChange({ ...value, tracker_channels: { ...tracker, [bucket]: null } }),
+            ]),
+          )}
+        >
         <p className="muted" style={{ margin: 0 }}>
           Each of these keeps its own running list in the channel you pick, so
           members can scroll back through one kind of drop without the others in
@@ -552,9 +746,11 @@ export function DropsSectionForm({
             />
           ))}
         </FRow>
+        </LockedSettings>
       </Fieldset>
 
       <Fieldset title="Schedule">
+        <LockedSettings locked={locked} label="Updates & Drops">
         <FRow>
           <OptionSelect<number>
             label="Post Hour"
@@ -576,6 +772,7 @@ export function DropsSectionForm({
             onChange={(v) => onChange({ ...value, timezone: v })}
           />
         </FRow>
+        </LockedSettings>
       </Fieldset>
     </>
   );
@@ -600,22 +797,28 @@ export function AnnouncementSectionForm({
   channels,
   onChange,
   errors,
+  ready,
 }: {
   value: AnnouncementSection;
   channels: Channel[];
   onChange: (v: AnnouncementSection) => void;
   errors?: FieldErrors;
+  ready?: SwitchReadinessProps;
 }) {
   return (
     <>
       <Fieldset title="Threads on announcements">
         <FRow>
-          <ToggleField
+          <SettingSwitch
+            ready={ready}
+            path="announcement.thread_auto_create"
             label="Auto-Create Threads"
             value={value.thread_auto_create}
             onChange={(v) => onChange({ ...value, thread_auto_create: v })}
           />
-          <ToggleField
+          <SettingSwitch
+            ready={ready}
+            path="announcement.auto_delete_threads"
             label="Auto-Delete Threads"
             value={value.auto_delete_threads}
             onChange={(v) => onChange({ ...value, auto_delete_threads: v })}
@@ -680,30 +883,44 @@ export function GuideSectionForm({
   value,
   channels,
   onChange,
+  ready,
 }: {
   guildId: string;
   value: GuideSection;
   channels: Channel[];
   onChange: (v: GuideSection) => void;
+  ready?: SwitchReadinessProps;
 }) {
   const adminHref = useAdminHref();
   return (
     <Fieldset title="Guide">
       <FRow>
-        <ToggleField
+        <SettingSwitch
+          ready={ready}
+          path="guide.enabled"
           label="Enabled"
           value={value.enabled}
           onChange={(v) => onChange({ ...value, enabled: v })}
         />
-        <ChannelField
-          label="Guide Channel"
-          value={value.channel_id}
-          channels={channels}
-          filterType={0}
-          onChange={(v) => onChange({ ...value, channel_id: v })}
-          description="Optional - restrict /guide invocation to this channel."
-        />
       </FRow>
+      <LockedSettings
+        locked={!value.enabled}
+        label="Guide"
+        reductions={waysOut(
+          ["Guide Channel", "clear", value.channel_id, () => onChange({ ...value, channel_id: null })],
+        )}
+      >
+        <FRow>
+          <ChannelField
+            label="Guide Channel"
+            value={value.channel_id}
+            channels={channels}
+            filterType={0}
+            onChange={(v) => onChange({ ...value, channel_id: v })}
+            description="Optional - restrict /guide invocation to this channel."
+          />
+        </FRow>
+      </LockedSettings>
       <p className="muted" style={{ margin: 0 }}>
         Guide content (pages, components) is managed in the{" "}
         <Link to={adminHref(`/settings/guilds/${guildId}/builder`)}>builder</Link>. The info
@@ -737,9 +954,11 @@ export function TrackersSectionForm({
   onTagChange,
   onBoostChange,
   tagErrors,
-  boostErrors,
+  tagNotes,
+  boostNotes,
   tagAvailable,
   tagWasOn,
+  ready,
 }: {
   tag: TagTrackerSection;
   boost: BoostSection;
@@ -748,11 +967,13 @@ export function TrackersSectionForm({
   onTagChange: (v: TagTrackerSection) => void;
   onBoostChange: (v: BoostSection) => void;
   tagErrors?: FieldErrors;
-  boostErrors?: FieldErrors;
+  tagNotes?: FieldErrors;
+  boostNotes?: FieldErrors;
   /** GUILD_TAGS from Discord; null/undefined when unknown. */
   tagAvailable?: boolean | null;
   /** Whether the saved setting is on. */
   tagWasOn?: boolean;
+  ready?: SwitchReadinessProps;
 }) {
   return (
     <>
@@ -767,7 +988,9 @@ export function TrackersSectionForm({
           </p>
         )}
         <FRow>
-          <ToggleField
+          <SettingSwitch
+            ready={ready}
+            path="tag_tracker.enabled"
             label="Enabled"
             value={tag.enabled}
             // Switching ON needs server tags; switching OFF always works, and so
@@ -793,16 +1016,24 @@ export function TrackersSectionForm({
         {tagErrors?.enabled && tagAvailable !== false && (
           <p className="eos-field__error" style={{ margin: 0 }}>{tagErrors.enabled}</p>
         )}
-        <FRow>
-          <RoleField
-            label="Tag Role"
-            value={tag.role_id}
-            roles={roles}
-            onChange={(v) => onTagChange({ ...tag, role_id: v })}
-            error={tagErrors?.role_id}
-            description="Role granted to members wearing the tag."
-          />
-        </FRow>
+        <PendingNote text={tagNotes?.role_id} />
+        <LockedSettings
+          locked={!tag.enabled}
+          label="Tag Tracker"
+          reductions={waysOut(
+            ["Tag Role", "clear", tag.role_id, () => onTagChange({ ...tag, role_id: null })],
+          )}
+        >
+          <FRow>
+            <RoleField
+              label="Tag Role"
+              value={tag.role_id}
+              roles={roles}
+              onChange={(v) => onTagChange({ ...tag, role_id: v })}
+              description="Role granted to members wearing the tag."
+            />
+          </FRow>
+        </LockedSettings>
       </Fieldset>
 
       <Fieldset title="Boost Tracker">
@@ -810,20 +1041,33 @@ export function TrackersSectionForm({
           Posts a note in the channel you pick whenever someone boosts the server.
         </p>
         <FRow>
-          <ToggleField
+          <SettingSwitch
+            ready={ready}
+            path="boost.enabled"
             label="Enabled"
             value={boost.enabled}
             onChange={(v) => onBoostChange({ ...boost, enabled: v })}
           />
-          <ChannelField
-            label="Boost Log Channel"
-            value={boost.channel_id}
-            channels={channels}
-            channelTypes={POSTING_CHANNEL_TYPES}
-            onChange={(v) => onBoostChange({ ...boost, channel_id: v })}
-            error={boostErrors?.channel_id}
-          />
         </FRow>
+        <PendingNote text={boostNotes?.channel_id} />
+        <LockedSettings
+          locked={!boost.enabled}
+          label="Boost Tracker"
+          reductions={waysOut(
+            ["Boost Log Channel", "clear", boost.channel_id,
+              () => onBoostChange({ ...boost, channel_id: null })],
+          )}
+        >
+          <FRow>
+            <ChannelField
+              label="Boost Log Channel"
+              value={boost.channel_id}
+              channels={channels}
+              channelTypes={POSTING_CHANNEL_TYPES}
+              onChange={(v) => onBoostChange({ ...boost, channel_id: v })}
+            />
+          </FRow>
+        </LockedSettings>
       </Fieldset>
     </>
   );

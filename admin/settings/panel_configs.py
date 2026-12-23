@@ -271,20 +271,10 @@ _FEATURE_AUTO_ENABLE = {
             "Configure **Color Sets** and **Feature Access** to control what they can do."
         ),
     },
-    "wyr": {
-        "get_enabled": WYRConfigActions.get_enabled,
-        "has_config":  WYRConfigActions.has_channel_configured,
-        "set_enabled": WYRConfigActions.set_enabled,
-        "invalidate":  setup_gatekeeper.invalidate_wyr,
-        "message": (
-            "✅ **WYR is now enabled.** Questions will post daily at the configured time. "
-            "If the scheduled time has already passed today, a post will be sent shortly. "
-            "Use the button below to skip that first post if you'd prefer to wait.\n\n"
-            "Use **WYR Schedule** to set the posting time and **WYR Thread Settings** to "
-            "customize how discussions are created."
-        ),
-        "view_factory": lambda guild_id, owner_id: _SkipInitialPostView(guild_id, owner_id),
-    },
+    # WYR is deliberately NOT here since round E1 (2026-12-22, owner ruling "to edit a
+    # feature's settings, that feature needs to be on first"): its channel can only be
+    # picked while WYR is on, so a channel save never switches it on. The first channel
+    # picked offers the skip-first-post button instead (``_wyr_channel_saved``).
     # New Members is deliberately NOT here: screening has its own Enable switch and auto-kick
     # defaults on, so switching it on because a greeting channel was saved would start kicking
     # accounts nobody chose to screen. (An unused entry for it was removed 2026-11-22.)
@@ -296,8 +286,8 @@ async def _auto_enable_feature_if_ready(
 ) -> None:
     """Generic post-save hook that auto-enables a feature when its minimum config is met.
 
-    Called by each feature's own post-save hook (``_wyr_channel_saved``,
-    ``_embed_tier_saved``), which passes feature_key and decides when it applies.
+    Called by each feature's own post-save hook (``_embed_tier_saved``), which passes
+    feature_key and decides when it applies.
     """
     cfg = _FEATURE_AUTO_ENABLE[feature_key]
 
@@ -748,10 +738,9 @@ _WYR_CLEANUP_OPTIONS = [
 # ── WYR PanelNode configs ─────────────────────────────────────────────────────
 
 # Guilds whose last WYR Channel save gave WYR its first channel (none was set
-# before). The node's post-save hook reads and forgets it, so saving a channel
-# switches WYR on only during first-time setup: an admin who switched WYR off and
-# then changes the channel keeps it off. Rewritten by every save, so an entry can
-# never outlive the save that made it.
+# before). The node's post-save hook reads and forgets it, so the skip-first-post
+# offer is made only during first-time setup. Rewritten by every save, so an entry
+# can never outlive the save that made it.
 _wyr_first_channel_saves: set[int] = set()
 
 
@@ -775,13 +764,32 @@ async def _clear_wyr_channel(guild_id: int) -> bool:
     return ok
 
 
+#: Shown when WYR's first channel is picked (WYR is on: the channel is locked while it is
+#: off, round E1), with the skip-first-post button.
+_WYR_FIRST_CHANNEL_MESSAGE = (
+    "✅ **WYR will now post in this channel.** Questions will post daily at the configured "
+    "time. If the scheduled time has already passed today, a post will be sent shortly. "
+    "Use the button below to skip that first post if you'd prefer to wait.\n\n"
+    "Use **WYR Schedule** to set the posting time and **WYR Thread Settings** to "
+    "customize how discussions are created."
+)
+
+
 async def _wyr_channel_saved(interaction, guild_id: int, selected_values: list) -> None:
-    """WYR Channel post-save hook: switch WYR on only when this save set its first
-    channel. A changed channel leaves the switch as the admin left it."""
+    """WYR Channel post-save hook: when this save set WYR's first channel and WYR is on,
+    offer to skip the first post (the scheduled time may already have passed today). A
+    changed channel says nothing. Since round E1 (2026-12-22) a channel save never
+    switches WYR on: the channel can only be picked while WYR is on."""
     if guild_id not in _wyr_first_channel_saves:
         return
     _wyr_first_channel_saves.discard(guild_id)
-    await _auto_enable_feature_if_ready(interaction, guild_id, selected_values, feature_key="wyr")
+    if not selected_values or not await WYRConfigActions.get_enabled(guild_id):
+        return
+    await interaction.followup.send(
+        _WYR_FIRST_CHANNEL_MESSAGE,
+        view=_SkipInitialPostView(guild_id, interaction.user.id),
+        ephemeral=True,
+    )
 
 
 async def _set_wyr_enabled(guild_id: int, enabled: bool) -> bool:
@@ -791,13 +799,6 @@ async def _set_wyr_enabled(guild_id: int, enabled: bool) -> bool:
     if ok:
         setup_gatekeeper.invalidate_wyr(guild_id)
     return ok
-
-
-async def _wyr_toggle_guard(guild_id: int, enabled: bool) -> str | None:
-    """Refuse switching WYR on without a channel, the state the dashboard refuses too."""
-    if enabled and not await WYRConfigActions.has_channel_configured(guild_id):
-        return "Pick a WYR Channel first."
-    return None
 
 
 # What the daily WYR post exercises in its channel is declared once, in the permission
@@ -810,7 +811,7 @@ WYR_CHANNEL_CONFIG = PanelNode(
     key="wyr_channel",
     label="WYR Channel",
     kind="channel_select",
-    description="The first channel picked turns WYR on. Clearing it turns WYR off.",
+    description="Where the daily question is posted. Clearing it turns WYR off.",
     get_values=WYRConfigActions._get_channel_list,
     set_values=_set_wyr_channel,
     clear_values=_clear_wyr_channel,
@@ -915,6 +916,7 @@ WYR_SCHEDULE_CONFIG = PanelNode(
     inline_pickers=True,
     description="Configure when WYR questions post each day. Each field autosaves independently.",
     default_summary="Using defaults",
+    permission_lock="wyr.enabled",
     children={
         "wyr_hour": PanelNode(
             key="wyr_hour",
@@ -969,6 +971,7 @@ WYR_THREAD_CONFIG = PanelNode(
     inline_pickers=True,
     description="Configure discussion threads created with each WYR post.",
     default_summary="Using defaults",
+    permission_lock="wyr.enabled",
     children={
         "wyr_thread_format": PanelNode(
             key="wyr_thread_format",
@@ -1029,6 +1032,7 @@ DROPS_SCHEDULE_CONFIG = PanelNode(
     inline_pickers=True,
     description="Configure when daily Prime Gaming drops post. Each field autosaves independently.",
     default_summary="Using defaults",
+    permission_lock="drops.enabled",
     children={
         "drops_hour": PanelNode(
             key="drops_hour",
@@ -1094,9 +1098,10 @@ NM_GREETING_CHANNEL_CONFIG = PanelNode(
     key="nm_greeting_channel",
     label="Greeting Channel",
     kind="channel_select",
-    # Features/NewMembers/joining.py sends a greeting only while new_members
-    # "enabled" and "greeting_enabled" are both on (General Settings).
-    description="Greetings also need New Members Processing and Greeting Messages turned on.",
+    # Features/NewMembers/joining.py greets while New Members Processing is on and this
+    # channel is set (``greeting_is_on``; owner ruling 2026-12-22, there is no Greeting
+    # Messages switch): setting it turns the greeting on, Clear stops it.
+    description="Setting a channel turns greetings on; Clear stops them.",
     get_values=NewMemberActions.get_greeting_channel_as_list,
     set_values=NewMemberActions.set_greeting_channel_from_list,
     clear_values=NewMemberActions.clear_greeting_channel,
@@ -1135,10 +1140,11 @@ NM_GREETING_TEXT_CONFIG = PanelNode(
 # goes from off to on while the bot cannot do what that switch starts. What each
 # switch starts is a feature of the permission manifest (storage/settings/
 # permissions.py), and a need is only asked for while the settings that use it are on
-# (an over-ask is a wrong answer, see the greeting channel above): the three New
-# Members sub-features each need New Members Processing AND their own switch, so a
-# sub-switch checks nothing while Processing is off, and switching Processing on
-# checks whichever of the three are on at that moment.
+# (an over-ask is a wrong answer, see the greeting channel above): Auto-Kick needs New
+# Members Processing AND its own switch, so it checks nothing while Processing is off;
+# Greeting Messages and the Whitelist need Processing AND their channel or role set
+# (owner ruling 2026-12-22, no switch of their own), so switching Processing on checks
+# Auto-Kick if it is on and whichever channel or role is set at that moment.
 #
 # The engine does all of it from the manifest (2026-12-21, owner ruling: New Members is one
 # feature with extensions, and drift is not acceptable): each option names the switch it
@@ -1154,27 +1160,19 @@ NM_SETTINGS_CONFIG = PanelNode(
     label="General Settings",
     kind="menu",
     inline_pickers=True,
-    description="Account age requirement, auto-kick, and system feature toggles.",
+    description="Account age requirement and auto-kick.",
     default_summary="Using defaults",
+    # Round E1 (2026-12-22): every option here is locked while New Members Processing is
+    # off, and an option the bot cannot honour shows a "Missing permissions" note before
+    # it is picked (``PERMISSION_READINESS``). Round E3 (2026-12-22, owner ruling: a
+    # feature's master switch is a real Enable / Disable button): Processing is the New
+    # Members menu's own Enable / Disable button, no longer an option here; a locked
+    # Auto-Kick New Accounts that is on can still be switched off ("no dead ends").
+    permission_lock="new_members.enabled",
     # The notes below follow Features/NewMembers/joining.py's join handler: nothing
     # runs while "enabled" is off, the age check only acts through Auto-Kick, and
-    # the whitelist bypass and role only apply while Whitelist System is on.
+    # the whitelist bypass and role only apply while a Whitelist Role is set.
     children={
-        "nm_enabled": PanelNode(
-            key="nm_enabled",
-            label="New Members Processing",
-            kind="option_select",
-            description="When off, joins get no age check, greeting or whitelist role.",
-            options=_NM_TOGGLE_OPTIONS,
-            get_values=NewMemberActions.get_enabled_as_list,
-            set_values=NewMemberActions.set_enabled_from_list,
-            is_customized=_value_diverges(NewMemberActions.get_enabled_as_list, "false"),
-            # Starts Auto-Kick, Greeting Messages and the Whitelist System; saved off,
-            # their incidents close (2026-12-21).
-            permission_switch="new_members.enabled",
-            min_values=1,
-            max_values=1,
-        ),
         "nm_account_age": PanelNode(
             key="nm_account_age",
             label="Account Age Requirement",
@@ -1189,41 +1187,15 @@ NM_SETTINGS_CONFIG = PanelNode(
         ),
         "nm_auto_kick": PanelNode(
             key="nm_auto_kick",
-            label="Auto-Kick",
+            label="Auto-Kick New Accounts",
             kind="option_select",
             description="Kicks accounts younger than the Account Age Requirement.",
             options=_NM_TOGGLE_OPTIONS,
             get_values=NewMemberActions.get_auto_kick_as_list,
             set_values=NewMemberActions.set_auto_kick_from_list,
-            # Off by default, like the Whitelist System (owner ruling 2026-12-21).
+            # Off by default (owner ruling 2026-12-21).
             is_customized=_value_diverges(NewMemberActions.get_auto_kick_as_list, "false"),
             permission_switch="new_members.auto_kick",
-            min_values=1,
-            max_values=1,
-        ),
-        "nm_greeting_msg": PanelNode(
-            key="nm_greeting_msg",
-            label="Greeting Messages",
-            kind="option_select",
-            description="Needs a Greeting Channel and a Greeting Message Builder layout.",
-            options=_NM_TOGGLE_OPTIONS,
-            get_values=NewMemberActions.get_greeting_enabled_as_list,
-            set_values=NewMemberActions.set_greeting_enabled_from_list,
-            is_customized=_value_diverges(NewMemberActions.get_greeting_enabled_as_list, "true"),
-            permission_switch="new_members.greeting_enabled",
-            min_values=1,
-            max_values=1,
-        ),
-        "nm_whitelist_system": PanelNode(
-            key="nm_whitelist_system",
-            label="Whitelist System",
-            kind="option_select",
-            description="Lets whitelisted accounts past Auto-Kick and gives them the Whitelist Role.",
-            options=_NM_TOGGLE_OPTIONS,
-            get_values=NewMemberActions.get_whitelist_system_as_list,
-            set_values=NewMemberActions.set_whitelist_system_from_list,
-            is_customized=_value_diverges(NewMemberActions.get_whitelist_system_as_list, "false"),
-            permission_switch="new_members.whitelist_enabled",
             min_values=1,
             max_values=1,
         ),
@@ -1237,18 +1209,19 @@ NM_SETTINGS_CONFIG = PanelNode(
 # sit below its own top role. A CHANGED (or unset) role closes the incidents of
 # "new_members_whitelist": the engine does it after the picker's save or Clear went
 # through (2026-12-21, owner ruling). The bot never creates this role (owner ruling
-# 2026-12-21, "Admin picks or creates"): the Whitelist System switch is refused going on
-# while none is set (the manifest's ``required``), so an admin picks one here or makes
-# one with Create.
+# 2026-12-21, "Admin picks or creates"): an admin picks one here or makes one with
+# Create. Setting it is what turns the whitelist on, Clear stops it (owner ruling
+# 2026-12-22, there is no Whitelist System switch; ``whitelist_is_on``).
 
 
 NM_WHITELIST_ROLE_CONFIG = PanelNode(
     key="nm_whitelist_role",
     label="Whitelist Role",
     kind="role_select",
-    # Removed again by Features/NewMembers/tasks/whitelist_role_cleanup.py once
-    # the account is as old as the Account Age Requirement.
-    description="Taken away again once the account meets the age requirement.",
+    # Setting it lets whitelisted accounts past Auto-Kick and gives them this role;
+    # Features/NewMembers/tasks/whitelist_role_cleanup.py takes it away again once the
+    # account is as old as the Account Age Requirement.
+    description="Setting a role turns the whitelist on; Clear stops it. Removed once the account is old enough.",
     get_values=NewMemberActions.get_whitelist_role_as_list,
     set_values=NewMemberActions.set_whitelist_role_from_list,
     clear_values=NewMemberActions.clear_whitelist_role,
@@ -1434,7 +1407,6 @@ SUG_CHANNEL_CONFIG = PanelNode(
 
 # ── Guide ────────────────────────────────────────────────────────────────────
 
-_GUIDE_TOGGLE_OPTIONS = [("true", "Enabled"), ("false", "Disabled")]
 
 # Deliberately carries NO ``required_channel_perms``, unlike the four channel
 # leaves above. The guide only ever replies where the bot was just mentioned: the
@@ -1475,23 +1447,6 @@ GUIDE_UPLOAD_CONFIG = PanelNode(
     schema_validator=validate_guide_schema,
     template_data=_guide_template_data,
 )
-
-GUIDE_ENABLED_CONFIG = PanelNode(
-    key="guide_enabled",
-    label="Guide Enabled",
-    kind="option_select",
-    description="",
-    options=_GUIDE_TOGGLE_OPTIONS,
-    get_values=GuideActions.get_enabled_as_list,
-    set_values=GuideActions.set_enabled_from_list,
-    is_customized=_value_diverges(GuideActions.get_enabled_as_list, "true"),
-    # Saved off, the guide's role-button incident closes (2026-12-21). Switching it on
-    # checks the manifest's "guide" feature, which needs nothing panel-side.
-    permission_switch="guide.enabled",
-    min_values=1,
-    max_values=1,
-)
-
 
 # ── Panel Access role list ───────────────────────────────────────────────────
 
@@ -1705,11 +1660,13 @@ _WYR_SETTINGS_GROUP = PanelNode(
     inline_pickers=True,
     description="Configure Would You Rather scheduling and behavior.",
     category_group="feature",
-    # Enable/Disable: off stops the daily posts and deletes nothing. Switching it
-    # on needs a WYR Channel (the guard refuses with a reason, as the dashboard does).
+    # Enable/Disable: off stops the daily posts and deletes nothing. Since round E1
+    # (2026-12-22, owner rulings) switching it on needs nothing picked (with no channel
+    # nothing is posted, Features/daily/WYR.py :1145, and the page says so through the
+    # manifest's ``Pending`` note), and its settings are locked while it is off
+    # (``permission_lock``, the manifest's ``SettingsLock`` on ``wyr.enabled``).
     toggle_get=WYRConfigActions.get_enabled,
     toggle_set=_set_wyr_enabled,
-    toggle_guard=_wyr_toggle_guard,
     # Enable is also refused while the bot is missing a permission in the stored
     # WYR Channel or cannot hand out the stored ping role, and the page says so
     # while WYR is on (2026-12-17). Both come from manifest feature "wyr", whose
@@ -1717,6 +1674,7 @@ _WYR_SETTINGS_GROUP = PanelNode(
     # too. Member Suggestions' runtime failures show here as well.
     permission_feature="wyr",
     permission_incident_features=("wyr_submissions",),
+    permission_lock="wyr.enabled",
     children={
         "wyr_channel": WYR_CHANNEL_CONFIG,
         "wyr_questions": build_wyr_questions_group(),
@@ -1737,6 +1695,18 @@ _NEW_MEMBERS_GROUP = PanelNode(
     inline_pickers=True,
     description="Configure greeting messages, account age, and whitelist.",
     category_group="feature",
+    # New Members Processing is this menu's Enable / Disable button (round E3, 2026-12-22,
+    # owner ruling: a feature's master switch is a real button, as on the Guide and WYR
+    # menus; it was the General Settings option ``nm_enabled``). It starts several
+    # features and is none of them, so it names its manifest switch in
+    # ``permission_switch`` (no ``permission_feature``): Enable is judged exactly as the
+    # option was ("Cannot Enable" with the Grant link, every feature the switch starts:
+    # Auto-Kick if on, the greeting and whitelist while their channel or role is set),
+    # greyed out before the press when it is not ready (the note names the saved setting
+    # that causes it), and Disable closes the incidents of every feature it switches off.
+    toggle_get=NewMemberActions.get_enabled,
+    toggle_set=NewMemberActions.set_enabled,
+    permission_switch="new_members.enabled",
     # No feature of its own (naming one would add Enable refusals and page notes the
     # parity fixture forbids), but the runtime failures of Auto-Kick and the Whitelist
     # Role show here, each re-checked and closed like a feature page's (2026-12-21). The
@@ -1744,6 +1714,13 @@ _NEW_MEMBERS_GROUP = PanelNode(
     permission_incident_features=(
         "new_members_auto_kick", "new_members_whitelist",
     ),
+    # Round E1 (2026-12-22, owner rulings): every setting here is locked while New
+    # Members Processing is off (the manifest's ``SettingsLock``; General Settings locks
+    # the same way). Round E3: a setting that is set can still be cleared, and a
+    # sub-switch that is on switched off, while locked ("no dead ends"). No "Still to set
+    # up" note (round E2, owner ruling 2026-12-22): an unset Greeting Channel or Whitelist
+    # Role is simply off.
+    permission_lock="new_members.enabled",
     children={
         "nm_greeting_channel": NM_GREETING_CHANNEL_CONFIG,
         "nm_greeting_builder": NM_GREETING_TEXT_CONFIG,
@@ -1779,6 +1756,11 @@ _UPDATES_DROPS_GROUP = PanelNode(
     inline_pickers=True,
     description="Configure drops channel and tracked channels.",
     category_group="feature",
+    # Round E1 (2026-12-22): every setting here is locked while Updates & Drops is off;
+    # the Drops Channel screen holds the switch (its node names ``drops.enabled`` in
+    # ``permission_switch``), so it stays reachable and locks its own picker.
+    permission_lock="drops.enabled",
+    permission_pending=("drops",),
     children={
         "drops_channel": build_drops_channel_node(),
         "drops_schedule": DROPS_SCHEDULE_CONFIG,
@@ -1832,12 +1814,19 @@ _GUIDE_SETTINGS_GROUP = PanelNode(
     inline_pickers=True,
     description="Configure the server guide system.",
     category_group="feature",
-    # The guide's role buttons' runtime failures show here (2026-12-21).
-    permission_incident_features=("guide",),
+    # Enable/Disable (round E1, 2026-12-22, owner ruling: a real button, as WYR has, in
+    # place of the "Guide Enabled" dropdown). The stored key is unchanged
+    # (``guide.enabled``); new servers start with it off (owner ruling 2026-12-22).
+    # Manifest feature "guide": switching it on is checked (it needs nothing panel-side),
+    # switching it off closes the role buttons' runtime incidents, and while it is on the
+    # page shows them. Its settings are locked while it is off.
+    toggle_get=GuideActions.get_enabled,
+    toggle_set=GuideActions.set_enabled,
+    permission_feature="guide",
+    permission_lock="guide.enabled",
     children={
         "guide_channel": GUIDE_CHANNEL_CONFIG,
         "guide_upload": GUIDE_UPLOAD_CONFIG,
-        "guide_enabled": GUIDE_ENABLED_CONFIG,
     },
 )
 

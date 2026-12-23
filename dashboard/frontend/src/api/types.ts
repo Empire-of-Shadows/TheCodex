@@ -669,9 +669,7 @@ export interface NewMembersSection {
   auto_kick: boolean;
   greeting_channel_id: string | null;
   whitelist_role_id: string | null;
-  whitelist_enabled: boolean;
   whitelist_role_name: string;
-  greeting_enabled: boolean;
 }
 
 export interface AnnouncementSection {

@@ -493,6 +493,17 @@ export default function BuilderPage() {
     board: "",
   });
   const [loading, setLoading] = useState(true);
+  /**
+   * The lock line of each builder while its feature is off (round E2, 2026-12-22, owner
+   * rule "to edit a feature's settings, that feature needs to be on first"): the guide
+   * while the Guide is off, the greeting while New Members Processing is off, as the
+   * server answers them (null: unlocked). The Info Board has no switch and never locks.
+   * The save refuses the same, server-side ("Setting Locked").
+   */
+  const [locks, setLocks] = useState<{ guide: string | null; greeting: string | null }>({
+    guide: null,
+    greeting: null,
+  });
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
   // Where the palette item being dragged lands if released now (see paletteDropIndex).
   const [dropIndex, setDropIndex] = useState<number | null>(null);
@@ -612,6 +623,7 @@ export default function BuilderPage() {
         setChannels(channelsRes);
         setRoles(rolesRes);
         setGuild(allGuilds.find((g) => g.id === guildId) ?? null);
+        setLocks({ guide: guideRes.locked ?? null, greeting: greetingRes.locked ?? null });
         // Hydrate guide cache
         if (guideRes.guide_data) {
           const normalizedDbPages = normalizePages(guideRes.guide_data.pages);
@@ -1384,6 +1396,9 @@ export default function BuilderPage() {
       currentGreetingSig !== savedSigs.greeting ||
       currentBoardSig !== savedSigs.board);
 
+  /** The open builder's lock line, or null (the board never locks). */
+  const lockedText = mode === "board" ? null : locks[mode];
+
   // The server picker asks before a switch would drop these edits.
   useUnsavedGuard(dirty);
 
@@ -1505,12 +1520,14 @@ export default function BuilderPage() {
       // Ctrl/Cmd+S - save (always intercept)
       if (mod && (e.key === "s" || e.key === "S")) {
         e.preventDefault();
-        if (!saving && errors.length === 0 && dirty) save();
+        if (!saving && errors.length === 0 && dirty && !lockedText) save();
         return;
       }
       // Skip remaining shortcuts when typing in form fields
       if (isEditableTarget(e.target)) return;
       if (simulating) return;
+      // A locked builder takes no edits (round E2).
+      if (lockedText) return;
 
       if (mod && (e.key === "d" || e.key === "D")) {
         if (selectedId) {
@@ -1536,7 +1553,7 @@ export default function BuilderPage() {
 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [saving, errors.length, dirty, selectedId, simulating, duplicateComponent, deleteComponent]);
+  }, [saving, errors.length, dirty, lockedText, selectedId, simulating, duplicateComponent, deleteComponent]);
 
   // ── Render ─────────────────────────────────────────────────────────────
 
@@ -1589,6 +1606,7 @@ export default function BuilderPage() {
               type="color"
               value={accentColor || (mode === "greeting" ? "#5865f2" : BOARD_DEFAULT_ACCENT)}
               onChange={(e) => setAccentColor(e.target.value)}
+              disabled={!!lockedText}
               style={{ width: 28, height: 28, border: "none", background: "none", cursor: "pointer" }}
             />
           </label>
@@ -1599,7 +1617,12 @@ export default function BuilderPage() {
             style={{ display: "none" }}
             onChange={handleImport}
           />
-          <button className="btn btn-secondary" onClick={() => fileInputRef.current?.click()} style={{ fontSize: 12 }}>
+          <button
+            className="btn btn-secondary"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={!!lockedText}
+            style={{ fontSize: 12 }}
+          >
             Import JSON
           </button>
           <button className="btn btn-secondary" onClick={handleExport} style={{ fontSize: 12 }}>
@@ -1613,7 +1636,7 @@ export default function BuilderPage() {
           <button
             className={`btn btn-success save-btn save-btn--${saveState}`}
             onClick={save}
-            disabled={saving || errors.length > 0 || !dirty}
+            disabled={saving || errors.length > 0 || !dirty || !!lockedText}
             title={`Save to ${serverName} (Ctrl+S)`}
             style={{ maxWidth: 280, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
           >
@@ -1630,6 +1653,14 @@ export default function BuilderPage() {
         </div>
       </header>
 
+      {/* Round E2 (2026-12-22): a locked builder says why under the header, in the
+          lock's words (the settings page's LockedSettings line), and takes no edits. */}
+      {lockedText ? (
+        <p className="eos-muted eos-locked-settings__line builder-locked-line" role="note" data-locked="true">
+          {lockedText}
+        </p>
+      ) : null}
+
       <DndContext
         sensors={sensors}
         onDragStart={onDragStart}
@@ -1639,8 +1670,10 @@ export default function BuilderPage() {
         onDragCancel={onDragCancel}
       >
         <div
-          className={`builder-layout${simulating ? " simulating" : ""}`}
+          className={`builder-layout${simulating ? " simulating" : ""}${lockedText ? " builder-layout--locked" : ""}`}
           style={{ "--panel-width": `${panelWidth}px` } as React.CSSProperties}
+          inert={!!lockedText}
+          aria-disabled={lockedText ? true : undefined}
         >
           {/* Left sidebar */}
           {!simulating && (

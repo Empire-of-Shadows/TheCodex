@@ -1,5 +1,57 @@
 # Changelog
 
+## [Unreleased] - 2026-12-22 (switches that guide you before you press them)
+
+### Changed
+- **A switch the bot cannot honour is greyed out before you touch it.** In the admin panel
+  and on the web dashboard, every switch is now checked ahead of time against the bot's
+  server, category and channel permissions. If the bot could not do the job, Enable is greyed
+  out and the page says what is missing, with a Grant permissions button beside it. Once you
+  grant it, the dashboard checks again and unlocks the switch by itself. A switch that is
+  already on can always be switched off.
+- **A feature's settings can only be changed while the feature is on.** While Would You
+  Rather, Member Suggestions, New Members Processing, Updates & Drops, Tag Tracker, Boost
+  Tracker or the Server Guide is off, its settings are locked, and the page says to switch it
+  on first. This stops settings like Auto-Kick being switched on while New Members Processing
+  is off, where they would quietly do nothing. The same goes for the dashboard's Greeting
+  builder (New Members Processing) and Guide builder (the Server Guide): while the feature is
+  off, the builder shows why and saves nothing. The Info Board builder is always open.
+- **Switching something off or clearing it always works, even while its feature is off.**
+  If a setting saved earlier is what keeps a feature from switching on (for example
+  Auto-Kick New Accounts left on while the bot cannot kick, or a Greeting Channel the bot
+  cannot post in), the note beside the switch now names that setting, and you can switch
+  it off or clear it right there without switching the feature on first. In the admin panel
+  that is the setting's Off choice or Clear (Tag Tracker, Boost Tracker and the Drops
+  Channel now have a Clear button too); on the dashboard a locked section shows a button for
+  each setting you can still switch off or clear. Then the feature switches on normally.
+- **A switch the bot could not check is no longer greyed out on the dashboard.** If the bot
+  could not read your server's roles for a moment, the switch stays usable and says the check
+  will run again when you save, instead of locking you out.
+- **Features switch on before you pick their channel or role.** Would You Rather, Member
+  Suggestions, Updates & Drops, Tag Tracker and Boost Tracker no longer refuse to switch on
+  until a channel or role is picked. They switch on, wait quietly until it is set, and the
+  page tells you exactly what is still to pick before anything happens.
+- **Greeting Messages and the Whitelist System no longer have their own switches.** Inside
+  New Members, picking a Greeting Channel is what turns greetings on, and picking a Whitelist
+  Role is what turns the whitelist on; press Clear on the channel or role to stop it. Both
+  run while New Members Processing is on. Your server keeps working exactly as it did: if
+  greetings or the whitelist were switched off, their channel or role was cleared for you, so
+  nothing starts by itself.
+- **Saving the first Would You Rather channel no longer switches Would You Rather on.**
+  Switch it on with its Enable button; the offer to skip the first post now appears when you
+  pick the first channel while it is on.
+- **The Server Guide has a real Enable / Disable button** on its menu in the admin panel,
+  like Would You Rather, instead of an Enabled / Disabled dropdown.
+- **New Members has a real Enable / Disable button too.** New Members Processing is now the
+  New Members menu's own button in the admin panel instead of a dropdown inside General
+  Settings, and it is greyed out with the reason when the bot could not do the job.
+  Auto-Kick New Accounts stays a setting inside.
+- **The Server Guide starts switched off on new servers.** Servers that already had it keep
+  it on.
+- **Auto-Kick has one name everywhere: Auto-Kick New Accounts.** It kicks accounts younger
+  than the Account Age Requirement. On the dashboard the New Members master switch now reads
+  New Members Processing, as in the admin panel.
+
 ## [Unreleased] - 2026-12-21 (permission problems you can see and fix)
 
 ### Added

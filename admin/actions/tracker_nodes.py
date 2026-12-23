@@ -18,6 +18,20 @@ there to be told: picking the role or channel (the engine's save check,
 ``feature_save_refusal``), and switching the feature on (``verdict_for``, against what is
 stored). Both features fail silently at runtime without them: the Tag Tracker cannot assign
 a role that outranks the bot, and the Boost Tracker cannot post to a channel it cannot see.
+
+Round E1 (2026-12-22, owner rulings): each screen is judged BEFORE a press too
+(``PanelFlow.readiness_notices``: the switch greyed out with the missing permissions and
+the Grant permissions link while it is off and the bot could not honour it, and what a
+switched-on tracker still waits for), the picker is locked while its tracker is off (the
+manifest's ``SettingsLock``, ``PanelFlow.lock_text``), and switching a tracker on no longer
+needs its role or channel first: with none, the bot does nothing (the tag sweep's
+``_resolve_tag_settings`` returns None without a role, ``tag_tracker.py`` :175; the boost
+log returns without a channel, ``boost_tracker.py`` :364) and the screen says so.
+
+Round E3 (2026-12-22, "no dead ends"): each screen has a Clear button while a role or
+channel is saved, usable with the tracker off too. A lock refuses setting or changing a
+value, never clearing it, so a stored role or channel that keeps the tracker from being
+switched on can always be taken back (the readiness note names it).
 """
 
 from __future__ import annotations
@@ -26,7 +40,7 @@ import discord
 
 from storage.log import get_logger
 from ..flow import PanelFlow
-from ..permission_checks import feature_save_refusal
+from ..permission_checks import LOCKED_TITLE, feature_save_refusal
 from ..views.panel_engine import ActionContext, PanelNode
 from ..views.tracker_views import (
     NO_TAGS_TEXT,
@@ -92,6 +106,10 @@ class _TagTrackerFlow(PanelFlow):
     async def _layout(self) -> discord.ui.LayoutView:
         settings = await TrackerActions.get_tag_tracker_settings(self.guild.id)
         tag, wearers = TrackerActions.detect_server_tag(self.guild)
+        blocked, notices = await self.readiness_notices(
+            "tag_tracker.enabled", is_on=bool(settings.get("tag_tracker_enabled")),
+            feature_key="tag_tracker",
+        )
         return build_tag_tracker_settings_view(
             settings=settings,
             guild=self.guild,
@@ -102,28 +120,27 @@ class _TagTrackerFlow(PanelFlow):
             on_role_select=self._select_role,
             on_refresh_tag=self._refresh_tag,
             on_cancel=self._back_to_parent,
+            toggle_blocked=blocked,
+            notices=notices,
+            role_locked=await self.lock_text("tag_tracker.role_id"),
+            on_role_clear=self._clear_role,
         )
 
     async def start(self, interaction: discord.Interaction) -> None:
         await self._render(interaction, await self._layout())
 
     async def _toggle(self, interaction: discord.Interaction, enabled: bool) -> None:
-        # Switching on needs a server that can have a tag at all, and a role to
-        # hand out. The tag itself is not needed: members are matched by this
-        # server's id, and its text is filled in from whoever wears it.
+        # Switching on needs a server that can have a tag at all. The tag itself is not
+        # needed: members are matched by this server's id, and its text is filled in from
+        # whoever wears it. Nor is the role since round E1 (2026-12-22, owner ruling "the
+        # bot ignores settings that are not set"): the role picker is locked while the
+        # tracker is off, and with no role the sweep does nothing (``tag_tracker.py``
+        # :175); the screen says what is still to pick.
         if enabled:
             if not TrackerActions.server_tags_available(self.guild):
                 await self._notice(interaction, "Server Tags Not Available", NO_TAGS_TEXT)
                 return
-            settings = await TrackerActions.get_tag_tracker_settings(self.guild.id)
-            if not settings.get("tag_tracker_role_id"):
-                await self._notice(
-                    interaction, "Not Ready Yet",
-                    "Pick the **tracked role** before switching Tag Tracker on. "
-                    "It is the role members get while they wear this server's tag.",
-                )
-                return
-            # The stored role must still be one the bot can hand out (2026-12-21).
+            # A stored role must still be one the bot can hand out (2026-12-21).
             verdict = await self.verdict_for("tag_tracker", overrides={"tag_tracker.enabled": True})
             if await self.refuse(interaction, verdict, title="Cannot Enable"):
                 return
@@ -143,6 +160,11 @@ class _TagTrackerFlow(PanelFlow):
         await self._render(interaction, await self._layout())
 
     async def _select_role(self, interaction: discord.Interaction, role_id: int) -> None:
+        # Locked while the tracker is off (round E1); a switch that cannot be read refuses.
+        locked = await self.lock_text("tag_tracker.role_id", fail_closed=True)
+        if locked is not None:
+            await self._notice(interaction, LOCKED_TITLE, locked)
+            return
         refusal = await feature_save_refusal(
             self.cog, self.node, "tag_tracker", self.guild, [role_id], title="Cannot Use That Role",
         )
@@ -160,6 +182,27 @@ class _TagTrackerFlow(PanelFlow):
         # A CHANGED role clears the tag_tracker incident (2026-12-21, owner ruling).
         await self.forget_changed_setting("tag_tracker.role_id", old, role_id)
         await self._after_write(interaction, "set", old, role_id)
+        await self._render(interaction, await self._layout())
+
+    async def _clear_role(self, interaction: discord.Interaction) -> None:
+        """Clear the tracked role (round E3): never locked, since clearing is the way out
+        of a role the bot cannot hand out while the tracker is off."""
+        old = (await TrackerActions.get_tag_tracker_settings(self.guild.id)).get("tag_tracker_role_id")
+        if not old:
+            await self._refresh_then_notice(
+                interaction, "Nothing to Clear", "No role is set. Showing the current settings.",
+                await self._layout(),
+            )
+            return
+        if not self._allowed(interaction):
+            await self._too_fast(interaction)
+            return
+        if not await TrackerActions.set_tag_tracker_role(self.guild.id, None):
+            await self._failure_notice(interaction, "Failed to Save", "Could not clear that role.")
+            return
+        # A CHANGED role clears the tag_tracker incident, as a pick does (2026-12-21).
+        await self.forget_changed_setting("tag_tracker.role_id", old, None)
+        await self._after_write(interaction, "clear", old, None)
         await self._render(interaction, await self._layout())
 
     async def _refresh_tag(self, interaction: discord.Interaction) -> None:
@@ -245,30 +288,32 @@ class _BoostTrackerFlow(PanelFlow):
 
     async def _layout(self) -> discord.ui.LayoutView:
         settings = await TrackerActions.get_boost_tracker_settings(self.guild.id)
+        blocked, notices = await self.readiness_notices(
+            "boost.enabled", is_on=bool(settings.get("boost_enabled")),
+            feature_key="boost_tracker",
+        )
         return build_boost_tracker_settings_view(
             settings=settings,
             guild=self.guild,
             on_toggle=self._toggle,
             on_channel_select=self._select_channel,
             on_cancel=self._back_to_parent,
+            toggle_blocked=blocked,
+            notices=notices,
+            channel_locked=await self.lock_text("boost.channel_id"),
+            on_channel_clear=self._clear_channel,
         )
 
     async def start(self, interaction: discord.Interaction) -> None:
         await self._render(interaction, await self._layout())
 
     async def _toggle(self, interaction: discord.Interaction, enabled: bool) -> None:
-        # With no log channel there is nowhere to write boost events, so enabling
-        # would look like it worked and then do nothing.
+        # No channel is needed first since round E1 (2026-12-22, owner ruling "the bot
+        # ignores settings that are not set"): the channel picker is locked while the
+        # tracker is off, with no channel a boost is simply not logged
+        # (``boost_tracker.py`` :364), and the screen says what is still to pick.
         if enabled:
-            settings = await TrackerActions.get_boost_tracker_settings(self.guild.id)
-            if not settings.get("boost_log_channel_id"):
-                await self._notice(
-                    interaction, "Pick a Channel First",
-                    "Choose a boost log channel below before switching Boost Tracker "
-                    "on - otherwise there is nowhere for boost events to be posted.",
-                )
-                return
-            # The stored channel must still be one the bot can post in (2026-12-21).
+            # A stored channel must still be one the bot can post in (2026-12-21).
             verdict = await self.verdict_for("boost_tracker", overrides={"boost.enabled": True})
             if await self.refuse(interaction, verdict, title="Cannot Enable"):
                 return
@@ -285,6 +330,11 @@ class _BoostTrackerFlow(PanelFlow):
         await self._render(interaction, await self._layout())
 
     async def _select_channel(self, interaction: discord.Interaction, channel_id: int) -> None:
+        # Locked while the tracker is off (round E1); a switch that cannot be read refuses.
+        locked = await self.lock_text("boost.channel_id", fail_closed=True)
+        if locked is not None:
+            await self._notice(interaction, LOCKED_TITLE, locked)
+            return
         refusal = await feature_save_refusal(
             self.cog, self.node, "boost_tracker", self.guild, [channel_id],
             title="Cannot Use That Channel",
@@ -301,6 +351,25 @@ class _BoostTrackerFlow(PanelFlow):
             await self._failure_notice(interaction, "Failed to Save", "Could not save that channel.")
             return
         await self._after_write(interaction, "set", old, channel_id)
+        await self._render(interaction, await self._layout())
+
+    async def _clear_channel(self, interaction: discord.Interaction) -> None:
+        """Clear the boost log channel (round E3): never locked, as the Tag Tracker's
+        Clear Role."""
+        old = (await TrackerActions.get_boost_tracker_settings(self.guild.id)).get("boost_log_channel_id")
+        if not old:
+            await self._refresh_then_notice(
+                interaction, "Nothing to Clear", "No channel is set. Showing the current settings.",
+                await self._layout(),
+            )
+            return
+        if not self._allowed(interaction):
+            await self._too_fast(interaction)
+            return
+        if not await TrackerActions.set_boost_log_channel(self.guild.id, None):
+            await self._failure_notice(interaction, "Failed to Save", "Could not clear that channel.")
+            return
+        await self._after_write(interaction, "clear", old, None)
         await self._render(interaction, await self._layout())
 
 

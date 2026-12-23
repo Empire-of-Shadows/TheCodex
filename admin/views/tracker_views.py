@@ -6,16 +6,21 @@ Panel views for managing Tag Tracker and Boost Tracker configuration.
 
 import datetime
 import discord
-from typing import Callable, Awaitable, Dict, Any, List
+from typing import Callable, Awaitable, Dict, Any, List, Optional, Sequence, Tuple
 
 from Features.trackers.boosts.boost_tracker import as_utc, boost_level_label, format_duration
 
-from .base import AdminLayoutBuilder, cid, readonly_container, editable_container
+from .base import AdminLayoutBuilder, cid, notice_blocks, readonly_container, editable_container
 
 # TextDisplay caps at 4000 characters and the panel header eats some of that, so the
 # boosters display stops adding rows once the body reaches this length.
 _BOOSTERS_BODY_BUDGET = 3400
 
+
+# Added to a lock line while something is saved (round E3, 2026-12-22, "no dead ends"):
+# a lock refuses setting or changing a value, never clearing it. Also read by the drops
+# screens (``drops_views``).
+CLEAR_STILL_WORKS = "You can still clear it."
 
 # Shown when a server cannot have a tag, or nobody wears it yet (2026-11-20).
 NO_TAGS_TEXT = (
@@ -52,11 +57,25 @@ def build_tag_tracker_settings_view(
     on_role_select: Callable[[discord.Interaction, int], Awaitable[None]],
     on_refresh_tag: Callable[[discord.Interaction], Awaitable[None]],
     on_cancel: Callable[[discord.Interaction], Awaitable[None]],
+    *,
+    toggle_blocked: bool = False,
+    notices: Sequence[Tuple[str, Optional[str]]] = (),
+    role_locked: Optional[str] = None,
+    on_role_clear: Optional[Callable[[discord.Interaction], Awaitable[None]]] = None,
 ) -> discord.ui.LayoutView:
     """Build the Tag Tracker settings view.
 
     The tag is not typed in (changed 2026-11-20): members are matched by this
     server's id, and the tag text shown here is read from members wearing it.
+
+    Round E1 (2026-12-22, owner rulings): ``toggle_blocked`` greys out the switch while it
+    is off and the bot could not honour it, ``notices`` are the "Missing permissions" and
+    "Still to set up" blocks (``PanelFlow.readiness_notices``), and ``role_locked`` (the
+    manifest lock's text) greys out the role picker while the tracker is off.
+
+    Round E3 (2026-12-22, "no dead ends"): with a role saved, ``on_role_clear`` adds a
+    Clear Role button that is never greyed out, feature on or off, so a role the bot cannot
+    hand out can always be taken back (a lock never refuses a clear).
     """
     builder = AdminLayoutBuilder()
 
@@ -87,8 +106,9 @@ def build_tag_tracker_settings_view(
         label=f"Tag Tracker: {'ON' if enabled else 'OFF'}",
         style=discord.ButtonStyle.green if enabled else discord.ButtonStyle.danger,
         custom_id=cid("editor", "toggle", "tag_tracker"),
-        # Switching ON is impossible without server tags; switching OFF always works.
-        disabled=not available and not enabled,
+        # Switching ON is impossible without server tags, or (round E1) while the bot
+        # could not honour it; switching OFF always works.
+        disabled=(not available or toggle_blocked) and not enabled,
     )
 
     async def toggle_callback(interaction: discord.Interaction):
@@ -110,6 +130,7 @@ def build_tag_tracker_settings_view(
         default_values=(
             [discord.Object(id=int(role_id))] if role_id else []
         ),
+        disabled=bool(role_locked),
     )
 
     async def role_callback(interaction: discord.Interaction):
@@ -121,19 +142,34 @@ def build_tag_tracker_settings_view(
     btn_row = discord.ui.ActionRow()
     btn_row.add_item(toggle_btn)
     btn_row.add_item(detect_btn)
+    if role_id and on_role_clear is not None:
+        clear_btn = discord.ui.Button(
+            label="Clear Role",
+            style=discord.ButtonStyle.danger,
+            custom_id=cid("editor", "clear", "tag_tracker_role"),
+        )
+        clear_btn.callback = on_role_clear
+        btn_row.add_item(clear_btn)
 
     select_row = discord.ui.ActionRow()
     select_row.add_item(role_select)
 
+    status = (
+        f"**Status:** {'Enabled' if enabled else 'Disabled'}\n"
+        f"**Tracked Role:** {role_display}\n"
+        f"**Server Tag:** {server_tag}"
+    )
+    if role_locked:
+        status += f"\n\n{role_locked}"
+        if role_id and on_role_clear is not None:
+            status += f" {CLEAR_STILL_WORKS}"
     builder.add_item(editable_container(
-        discord.ui.TextDisplay(
-            f"**Status:** {'Enabled' if enabled else 'Disabled'}\n"
-            f"**Tracked Role:** {role_display}\n"
-            f"**Server Tag:** {server_tag}"
-        ),
+        discord.ui.TextDisplay(status),
         btn_row,
         select_row,
     ))
+    for block in notice_blocks(notices):
+        builder.add_item(block)
 
     done_btn = discord.ui.Button(
         label="Back",
@@ -159,8 +195,16 @@ def build_boost_tracker_settings_view(
     on_toggle: Callable[[discord.Interaction, bool], Awaitable[None]],
     on_channel_select: Callable[[discord.Interaction, int], Awaitable[None]],
     on_cancel: Callable[[discord.Interaction], Awaitable[None]],
+    *,
+    toggle_blocked: bool = False,
+    notices: Sequence[Tuple[str, Optional[str]]] = (),
+    channel_locked: Optional[str] = None,
+    on_channel_clear: Optional[Callable[[discord.Interaction], Awaitable[None]]] = None,
 ) -> discord.ui.LayoutView:
-    """Build the Boost Tracker settings view."""
+    """Build the Boost Tracker settings view.
+
+    Round E1 (2026-12-22): ``toggle_blocked``, ``notices`` and ``channel_locked`` as for
+    the Tag Tracker view; round E3 ``on_channel_clear`` as its ``on_role_clear``."""
     builder = AdminLayoutBuilder()
 
     enabled = settings.get("boost_enabled", False)
@@ -181,6 +225,8 @@ def build_boost_tracker_settings_view(
         label=f"Boost Tracker: {'ON' if enabled else 'OFF'}",
         style=discord.ButtonStyle.green if enabled else discord.ButtonStyle.danger,
         custom_id=cid("editor", "toggle", "boost_tracker"),
+        # Round E1: greyed out while off and the bot could not honour it; off always works.
+        disabled=toggle_blocked and not enabled,
     )
 
     async def toggle_callback(interaction: discord.Interaction):
@@ -195,6 +241,7 @@ def build_boost_tracker_settings_view(
         default_values=(
             [discord.Object(id=int(channel_id))] if channel_id else []
         ),
+        disabled=bool(channel_locked),
     )
 
     async def channel_callback(interaction: discord.Interaction):
@@ -205,18 +252,33 @@ def build_boost_tracker_settings_view(
 
     toggle_row = discord.ui.ActionRow()
     toggle_row.add_item(toggle_btn)
+    if channel_id and on_channel_clear is not None:
+        clear_btn = discord.ui.Button(
+            label="Clear Channel",
+            style=discord.ButtonStyle.danger,
+            custom_id=cid("editor", "clear", "boost_tracker_channel"),
+        )
+        clear_btn.callback = on_channel_clear
+        toggle_row.add_item(clear_btn)
 
     select_row = discord.ui.ActionRow()
     select_row.add_item(channel_select)
 
+    status = (
+        f"**Status:** {'Enabled' if enabled else 'Disabled'}\n"
+        f"**Boost Log Channel:** {channel_display}"
+    )
+    if channel_locked:
+        status += f"\n\n{channel_locked}"
+        if channel_id and on_channel_clear is not None:
+            status += f" {CLEAR_STILL_WORKS}"
     builder.add_item(editable_container(
-        discord.ui.TextDisplay(
-            f"**Status:** {'Enabled' if enabled else 'Disabled'}\n"
-            f"**Boost Log Channel:** {channel_display}"
-        ),
+        discord.ui.TextDisplay(status),
         toggle_row,
         select_row,
     ))
+    for block in notice_blocks(notices):
+        builder.add_item(block)
 
     done_btn = discord.ui.Button(
         label="Back",

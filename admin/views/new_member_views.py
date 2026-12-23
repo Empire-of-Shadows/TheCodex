@@ -19,9 +19,12 @@ def format_new_member_status(overview: Dict[str, Any], guild: discord.Guild) -> 
     """
     age = overview.get("account_age_requirement_days", 90)
     auto_kick = overview.get("auto_kick_new_accounts", False)
-    greeting_enabled = overview.get("greeting_enabled", True)
-    whitelist_enabled = overview.get("whitelist_enabled", False)
+    # Owner ruling 2026-12-22: no switches; each runs while Processing is on and its
+    # channel or role is set (``greeting_is_on`` / ``whitelist_is_on``).
+    greeting_on = overview.get("greeting_on", False)
+    whitelist_on = overview.get("whitelist_on", False)
     whitelist_role_id = overview.get("whitelist_role_id")
+    whitelist_role_name = (overview.get("whitelist_role_name") or "").strip()
     greeting_channel_id = overview.get("greeting_channel_id")
     stats = overview.get("whitelist_stats", {})
 
@@ -32,10 +35,12 @@ def format_new_member_status(overview: Dict[str, Any], guild: discord.Guild) -> 
     else:
         greeting_display = "Not configured"
 
-    # Whitelist role display
+    # Whitelist role display (a stored name with no id is the role the bot looks for)
     if whitelist_role_id:
         role = guild.get_role(whitelist_role_id)
         role_display = role.mention if role else f"Not found ({whitelist_role_id})"
+    elif whitelist_role_name:
+        role_display = f"Any role named {discord.utils.escape_markdown(whitelist_role_name)}"
     else:
         role_display = "Not configured"
 
@@ -43,9 +48,9 @@ def format_new_member_status(overview: Dict[str, Any], guild: discord.Guild) -> 
         f"**Server:** {guild.name}\n"
         f"**Account Age Requirement:** {age} days\n"
         f"**Auto-Kick New Accounts:** {'Enabled' if auto_kick else 'Disabled'}\n"
-        f"**Greeting Messages:** {'Enabled' if greeting_enabled else 'Disabled'}\n"
+        f"**Greeting Messages:** {'On' if greeting_on else 'Off'}\n"
         f"**Greeting Channel:** {greeting_display}\n"
-        f"**Whitelist System:** {'Enabled' if whitelist_enabled else 'Disabled'}\n"
+        f"**Whitelist:** {'On' if whitelist_on else 'Off'}\n"
         f"**Whitelist Role:** {role_display}\n\n"
         f"**Whitelist Stats:**\n"
         f"- Active entries: {stats.get('active', 0)}\n"

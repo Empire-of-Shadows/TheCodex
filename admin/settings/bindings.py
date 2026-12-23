@@ -65,6 +65,14 @@ SUPPORT_INVITE_URL: str = _SUPPORT_INVITE_URL
 # engine's older, non-manifest notices.
 PERMISSION_GRANT_LINKS: bool = True
 
+# Opt-in (round E1, 2026-12-22, owner ruling "an active system that holds the admin's
+# hand"): before a switch is pressed, the panel has already judged whether the bot can
+# honour it (the manifest's ``evaluate_switch_ready``): a menu's Enable button is greyed out
+# with the "Missing permissions" note and its Grant permissions link, an on/off option shows
+# the same note before it is picked, and a switched-on feature's ``Pending`` notes say what
+# it still waits for. The press itself is still refused as before (the backstop).
+PERMISSION_READINESS: bool = True
+
 
 # ── Permission manifest (2026-12-21) ───────────────────────────────────────────
 # The panel's permission checks come from storage/settings/permissions.py (MANIFEST)
@@ -86,8 +94,10 @@ async def PERMISSION_VALUES(guild_id: int, paths: list[str]) -> dict:
     the typed config manager so the check sees what the bot acts on:
 
     - a manifest switch: True/False as the bot reads it, the default filled in when the
-      server never set it (Greeting Messages and the guide are on by default; Auto-Kick
-      and the Whitelist System are off by default, owner ruling 2026-12-21);
+      server never set it (Auto-Kick is off by default, owner ruling 2026-12-21; the
+      guide is off by default, owner ruling 2026-12-22; Greeting Messages and the
+      Whitelist have no switch since round E2, they are on while their channel or role
+      is set);
     - anything else: the value as the config manager resolved it (a channel or role id,
       a list of ids, the tracked channels' dict, Thread Auto-Create's default True), None
       when unset.

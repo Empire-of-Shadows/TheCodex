@@ -97,16 +97,21 @@ TheHost's; unset means every house press reads as unavailable.
   nobody was told). WYR's Enable button does it through `permission_feature="wyr"` on its
   menu, Member Suggestions' through `permission_feature="wyr_submissions"` on its menu
   (2026-12-21: Enable is refused while the bot cannot post in the stored review channel);
-  the on/off options (`nm_enabled`, `nm_auto_kick`, `nm_greeting_msg`,
-  `nm_whitelist_system`, `ann_thread_auto_create`, `ann_auto_delete`, plus `guide_enabled`
-  for its switch-off clear) through the engine (2026-12-21, owner ruling, no drift): each
-  names its manifest switch in `permission_switch`, and the engine checks every feature
-  that switch starts (`Manifest.switch_check_features`; Thread Auto-Create through the
+  New Members Processing through the New Members menu's Enable / Disable button (round
+  E3, 2026-12-22, owner ruling "a feature's master switch is a real button": the
+  `nm_enabled` dropdown is gone; the menu carries `toggle_get` / `toggle_set` =
+  `NewMemberActions.get_enabled` / `set_enabled` and `permission_switch=
+  "new_members.enabled"`, judged by the engine's `menu_switch_refusal` exactly as the
+  option was, its incidents closed on Disable), and the on/off options (`nm_auto_kick`,
+  `ann_thread_auto_create`, `ann_auto_delete`) through the engine (2026-12-21, owner
+  ruling, no drift): each names its manifest switch in `permission_switch`, and the
+  engine checks every feature that switch starts (`Manifest.switch_check_features`; Thread Auto-Create through the
   Announcements feature's `rechecked_by`),
   refused "Cannot Enable" (it was "Invalid Selection" under the retired bot-owned
   `_switch_on_check`; 23 approved parity entries record the title change).
   A need is asked for only while the settings that use it are on:
-  the three New Members sub-switches check nothing while Processing is off, and Manage
+  Auto-Kick New Accounts checks nothing while Processing is off, Processing going on checks
+  the Greeting Channel and Whitelist Role only while they are set (round E2), and Manage
   Threads is asked for only while Auto-Delete Threads is on (on the switch, and on picking
   the Announcement Channel: the picker is a manifest save since 2026-12-21, and the
   `announcement_auto_delete` need words its refusal itself through its `Refusal`, titled
@@ -116,8 +121,10 @@ TheHost's; unset means every house press reads as unavailable.
   its reason in `test_panel_enable_permissions.py`, which fails otherwise. Every permission
   text the panel shows is pinned by `test_permission_adoption_parity.py` against a fixture
   recorded before the manifest (never hand-edit it); a deliberate change is an entry in
-  `permission_parity_approved.json` with its reason. The guide stays
-  unchecked on purpose (see `GUIDE_CHANNEL_CONFIG`). The dashboard reads the same
+  `permission_parity_approved.json` with its reason. The Guide menu's Enable / Disable
+  button (round E1, 2026-12-22; the `guide_enabled` dropdown is gone) carries
+  `permission_feature="guide"` and `GuideActions.get_enabled` / `set_enabled`; its channel
+  is not checked. The dashboard reads the same
   manifest (2026-12-21, `dashboard/routers/settings.py` `_refuse_unusable`): every
   switch the panel re-checks, the Tag Tracker, Boost Tracker, Updates & Drops and Member
   Suggestions Enables included, is read from the manifest by the dashboard engine
@@ -126,6 +133,86 @@ TheHost's; unset means every house press reads as unavailable.
   is retired since the dashboard round), and every picker setting is in
   `SETTING_FEATURES`; `test_dashboard_enable_permissions.py` pins both to the panel's own
   wiring, so a switch or picker added on one side fails until the other has it.
+- **Switches are judged BEFORE the press, and settings are locked while their feature is
+  off** (round E1, 2026-12-22, owner rulings). `PERMISSION_READINESS = True` in
+  `admin/settings/bindings.py` opts in to the admin engine's readiness: a menu whose switch
+  the bot could not honour shows its "Missing permissions" note with the Grant link and
+  greys Enable out before anyone presses it; an off on/off option that is not ready gets its
+  own note; a feature that is on but still waits for a setting says so under "Still to set
+  up" (the manifest's `Pending`, declared on WYR, Member Suggestions, the drops channel and
+  tracker, Tag Tracker and Boost Tracker; the greeting has none since round E2, an unset
+  Greeting Channel is simply off). Locks are the manifest's
+  `SettingsLock`s (`storage/settings/permissions.py`), drawn on a menu through
+  `permission_lock` (WYR groups, Member Suggestions, New Members, Updates & Drops, Guide)
+  and read by the drops and tracker flows (`PanelFlow.lock_text`); while the master switch
+  is off a CHANGE to its settings (picking, switching a sub-switch on, the Greeting
+  Builder and Guide uploads) is refused "Setting Locked", and the switch itself, menus and
+  View Status stay usable. **No dead ends** (round E3, 2026-12-22, review fix reported to
+  the owner): a lock never refuses a REDUCTION, so a sub-switch saved on can be switched
+  off and a set channel or role cleared while the feature is off (the panel's Off choice
+  and Clear, the Tag Tracker's Clear Role, the Boost Tracker's and Drops Channel's Clear
+  Channel and the Tracked Channels' Clear buttons, the dashboard's reduction buttons above
+  a locked section), and a save that switches the feature OFF may carry only reductions.
+  Picking the value already saved is no change and is not refused. When a master switch
+  is not ready because of a saved setting, its note names that setting ("This comes from
+  **Auto-Kick New Accounts**, which is switched on: switch it off, or fix the problem
+  above."), so an admin can clear it or switch it off and then switch the feature on
+  (pinned end to end by `test_round_e3_codex.py`). A switch the bot could not check (an
+  unreadable role list) is never greyed out on the page; the save still checks it.
+  The dashboard's Greeting and Guide builders are locked the same way since round E2
+  (`builder_lock_text` / `_refuse_while_locked` in `dashboard/routers/builder.py`: GET
+  answers `locked`, a PUT while the feature is off is the engine's 422 "Setting Locked" in
+  the lock's words, and `BuilderPage.tsx` greys the builder out under that line).
+  Embed Settings, Announcements, Suggestions, the Info Board and Panel Access have no lock.
+  The dashboard reads the same: `GET /guilds/{id}/switch-readiness` (the engine's
+  `add_switch_readiness_route`, read gate) feeds `ReadySwitch` / `LockedSettings` /
+  `useSwitchReadiness` on `AdminSettingsPage.tsx` (every manifest switch is drawn with its
+  `path=`, pinned by `test_round_e1_codex.py`), and the save refuses a locked change
+  (`enforce_settings(switched=)`, "Setting Locked"). Consequence (owner rule "the bot
+  ignores settings that are not set"): WYR, Member Suggestions, Updates & Drops, Tag
+  Tracker and Boost Tracker switch on with no channel or role picked (the runtime does
+  nothing for an unset setting; verified per feature in round E1), `_wyr_toggle_guard`, the
+  dashboard's channel-first rules and its `_requirement_errors` are gone (the last, the
+  Whitelist `Required`, went in round E2), and saving the first WYR channel no longer switches WYR on
+  (`_FEATURE_AUTO_ENABLE` no longer lists it; the skip-first-post offer appears when the
+  first channel is picked while WYR is on). The Guide defaults OFF on new servers
+  (`_default_guide`, `GuideActions.get_enabled`, the runtime and the overview read a
+  missing key as off); stored documents are not touched by the code. Auto-Kick is "Auto-Kick
+  New Accounts" in the panel, the manifest and the dashboard, described "Kicks accounts
+  younger than the Account Age Requirement." Panel wording changes are approved entries
+  (classes f, g, h, reason "owner ruling 2026-12-22"; round E3 adds (j), the New Members
+  button, and (k), no dead ends) in `permission_parity_approved.json`; dashboard ones in
+  `dashboard_permission_parity_approved.json` (round E3: `lock_only`, a change the lock
+  refuses is not judged further, and `reduction_allowed`).
+- **A setting that holds a channel, role or name has no switch of its own** (round E2,
+  owner ruling 2026-12-22: "to use the setting the user sets it; to disable it the user
+  clears it; the bot ignores unset settings"). The Greeting Messages and Whitelist System
+  switches are gone (`new_members.greeting_enabled` / `whitelist_enabled`: no default, no
+  `from_dict` field, no panel option, no dashboard toggle). The greeting runs exactly while
+  New Members Processing is on AND a Greeting Channel is set; the whitelist (the Auto-Kick
+  bypass, the role on join, `/whitelist`'s role, the hourly cleanup's incidents, the panel
+  removal) exactly while Processing is on AND a Whitelist Role is set: an id, or a
+  `whitelist_role_name` that is not blank (the find-by-name fallback), whose default is
+  now "". Every reader asks ONE helper, `greeting_is_on(new_members)` /
+  `whitelist_is_on(new_members)` in `storage/settings/config_manager.py`, and the frontend's
+  `greetingOn` / `whitelistOn` in `requirements.ts` answer the same. Both helpers test
+  "set" with the storage engine's `has_value` (round E3; the frontend's `hasValue` mirrors
+  it, compared value by value by `test_whitelist_round_c.py`), so the manifest and the bot
+  can never disagree on an edge value such as a blank name. The manifest says it
+  with the storage engine's opt-in `Feature.on_while_set` (`when=(Processing,)`,
+  `on_while_set=(<the channel or role paths>)`), so readiness, switch checks (Processing
+  going on checks a SET channel or role), incident closing and the cleanup's "an off
+  feature records nothing" all follow it; the whitelist has no `Required` /
+  `clear_turns_off` any more (the engine keeps both, generic). Clear on the picker is the
+  switch-off (the panel's Clear saves the id None and the name "", the dashboard's
+  `_clear_blanks_role_name` blanks the name). A dashboard save that still sends either
+  retired key is refused 400 "Unknown field 'new_members.<key>'" (`_SECTION_EXCLUDED_KEYS`,
+  which also keeps a stored leftover out of every answer). Stored documents may still
+  carry both keys until the round E2 migration `$unset`s them; the code neither reads nor
+  writes them (they ride along through `from_dict`'s unknown-key pass-through). Pinned by
+  `test_round_e2_codex.py`, `test_whitelist_round_c.py`, `test_whitelist_role_required.py`;
+  panel parity class (i) and dashboard kinds `switch_removed` / `set_is_on` /
+  `builder_locked` (reason "owner ruling 2026-12-22").
 - **The invite asks for nothing elevated** (owner, 2026-12-21, for the top.gg listing:
   309237763072, `INSTALL_PERMISSIONS_VALUE` in `storage/settings/permissions.py`, set in the
   Developer Portal). Manage Roles (the WYR ping role, the whitelist and tag roles, the guide
@@ -186,35 +273,31 @@ TheHost's; unset means every house press reads as unavailable.
   saves the id None AND the name "" in one save, and a dashboard save that empties a
   stored role blanks the name too unless it also sets a new name (`_clear_blanks_role_name`
   in `routers/settings.py`), so a cleared role is never found by its old name again.
-  Nothing at rest changes: the 3 production documents keep their names until an admin
-  clears the role. The
-  Whitelist System switch is refused going on while no Whitelist Role is set (the
-  manifest's `required` on `new_members_whitelist`, `test_whitelist_role_required.py`);
-  New Members Processing is not. Clearing the role while the Whitelist System is on
-  clears it AND switches the system off (owner ruling 2026-12-21, round C, the
-  `Required`'s `clear_turns_off=True`, done by the engines): the panel's Clear saves
-  `nm_whitelist_system` off and says so in a "Switched Off" notice; a dashboard save that
-  empties the role adds `new_members.whitelist_enabled: false` to the same write and
-  answers `notices` (`_clear_turns_off` in `routers/settings.py`, shown with the
-  confirmation on the page). A role found by its name with no id stored has its id
+  Stored names change only through migration m21 (round E2): where the Whitelist System
+  was off it blanks the role id and the name (so nothing starts whitelisting), and where
+  it was on with no name stored it writes the old default "Whitelisted New Member";
+  otherwise a name stays until an admin clears the role. Since round E2 (2026-12-22) that
+  Clear IS the whitelist switched off:
+  there is no Whitelist System switch to refuse or turn off (the round C `Required` and
+  its "Switched Off" notice and dashboard `notices` are gone; see the round E2 bullet).
+  A role found by its name with no id stored has its id
   stored once (owner ruling 2026-12-21, `Features/NewMembers/whitelist_role.py`
   `remember_found_whitelist_role`, called by the join, `/whitelist`, the hourly cleanup
   and the panel's removal): one conditional `$set` (round D1, B6: `GuildConfigManager.set_if`,
   the engine's `apply(where=)`, filter "id still unset and name not blank", so a concurrent
   pick or Clear wins), only for a role whose name equals the stored name, never for a
   server with no saved config, and a failed write is logged and never fails the member
-  path; `/whitelist` runs it in the background. Auto-Kick and the Whitelist System DEFAULT OFF (owner ruling
-  2026-12-21: each has its own switch and nothing else turns either on; the config
-  defaults, the stored-document fallback, the panel's getters, status screen and
-  displayed default; production documents all store both keys, so no migration).
-  Pinned by `test_whitelist_round_c.py`. Rules: the member reads exactly what a `Forbidden` gave them (a refusal
+  path; `/whitelist` runs it in the background. Auto-Kick DEFAULTS OFF (owner ruling
+  2026-12-21: the config defaults, the stored-document fallback, the panel's getters,
+  status screen and displayed default), and so does the whitelist on a new server since
+  round E2 (no role id, a blank role name). Pinned by `test_whitelist_round_c.py`. Rules: the member reads exactly what a `Forbidden` gave them (a refusal
   raises `GuardRefused` into the old `except discord.Forbidden` branch); `record_success`
   only after the change landed; `is_blocked` stays BEFORE the guard; a removal never
   clears an ADD's incident (`clear_on_success=False`), but a removal that works closes an
   incident a refused removal of the same role opened (round D1, B2, the engine's
-  `removal_of`); the hourly whitelist cleanup still removes the role while the Whitelist
-  System is off but records and clears nothing then (`record_incidents=False`), so an off
-  feature never shows a fresh notice; `/whitelist` says when the guard refused the role
+  `removal_of`); the hourly whitelist cleanup still removes the role while the whitelist
+  is off (Processing off; `whitelist_is_on`) but records and clears nothing then
+  (`record_incidents=False`), so an off feature never shows a fresh notice; `/whitelist` says when the guard refused the role
   ("Role Assigned: No (the bot could not give the role, see the notice below)", then the
   engine's notice with its Grant link, `guard_refusal_notice` / `action_refusal_notice`),
   and its modal answers before any incident write (`defer_incidents=True`); a loop over many members passes
@@ -230,8 +313,8 @@ TheHost's; unset means every house press reads as unavailable.
   refusal under the site's feature so the admin sees it; the member's words do not change.
   A switch saved OFF closes the incidents of every feature it switches off, since an off
   feature does not run: the engine does it from the manifest (2026-12-21,
-  `Manifest.incidents_cleared_by_switch`) for the `permission_switch` options, Guide Enabled
-  among them, and the Tag Tracker flow's Disable (`PanelFlow.forget_switched_off`); the
+  `Manifest.incidents_cleared_by_switch`) for the `permission_switch` options, the Guide
+  and New Members menus' Disable (the engine toggle's `clear_node_incident`), and the Tag Tracker flow's Disable (`PanelFlow.forget_switched_off`); the
   bot-owned `admin/actions/switch_incidents.py` is retired. The dashboard's save does the
   same through the dashboard engine's `clear_incidents_after_save` (2026-12-21, the
   dashboard round; its own `_clear_switched_off_incidents` is retired), pinned to the
@@ -278,9 +361,8 @@ TheHost's; unset means every house press reads as unavailable.
   stored), with values built as the bot's `PERMISSION_VALUES` builds them. The
   Announcement Channel's Manage Threads while Auto-Delete Threads is on is the manifest
   need's `Refusal`, the panel's words and title ("Invalid Selection"; the dashboard's own
-  `_ann_delete_problem` wording is retired since the dashboard round, 2026-12-21), and
-  switching the Whitelist System on with no Whitelist Role is the manifest's `Required`
-  refusal, as on the panel. A permission refusal is the engine's 422 (it was 400 until
+  `_ann_delete_problem` wording is retired since the dashboard round, 2026-12-21). A
+  permission refusal is the engine's 422 (it was 400 until
   the dashboard round; the section checks and the foreign-id check keep their own
   statuses), with the engine's detail `{message, problems, warnings, grant_url}` (its
   message the panel's title: `refusal_message`, "Invalid Selection" when every problem is
@@ -344,7 +426,8 @@ TheHost's; unset means every house press reads as unavailable.
   recorded from the code before the move; a change is an entry in
   `dashboard_permission_parity_approved.json` of an allowed kind, never a re-record; an
   entry a later round changed keeps its kind and records `round_c: {before, classes}` or
-  `round_d1: {before, ruling, classes, why}`; a `core_wording` change must keep the
+  `round_d1: {before, ruling, classes, why}` (rounds E1 and E2 likewise, `round_e1` /
+  `round_e2`, each checked by its own test); a `core_wording` change must keep the
   recording's reasons, as many of each, B14),
   `test_dashboard_enable_permissions.py`, `test_dashboard_required_and_create.py` and
   `test_dashboard_permission_routes.py`.

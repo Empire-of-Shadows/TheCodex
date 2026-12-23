@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 from storage.settings.collections import db_manager
 from storage.log import get_logger
-from storage.settings.config_manager import get_config
+from storage.settings.config_manager import get_config, whitelist_is_on
 from storage.permissions.guard import guarded, note_refusal
 from admin.setup_notice import permission_notice_embed, setup_notice_embed
 from admin.actions.whitelist_nodes import WhitelistPanelActions
@@ -341,11 +341,13 @@ class WhitelistStateCard(SupportAwareViewMixin, discord.ui.LayoutView):
                 "Their account is under that, so without a whitelist entry they "
                 "are turned away by the account-age check."
             )
-            if not self.new_members.get("whitelist_enabled", False):
+            # The whitelist runs while a Whitelist Role is set (owner ruling 2026-12-22,
+            # there is no Whitelist System switch); Processing is on at this point.
+            if not whitelist_is_on(self.new_members):
                 lines.append(
-                    "Note: the whitelist itself is switched off on this server, "
-                    "so an entry will not let them past until it is switched "
-                    "back on."
+                    "Note: no Whitelist Role is set on this server, so an entry "
+                    "will not let them past until one is set under "
+                    "**New Members -> Whitelist Role**."
                 )
         return "\n".join(lines)
 

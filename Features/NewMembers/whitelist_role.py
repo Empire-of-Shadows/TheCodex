@@ -4,9 +4,9 @@ Servers whose whitelist role the bot created before 2026-12-21 never stored its 
 bot finds that role by the stored ``new_members.whitelist_role_name``. The four places
 that find it (the join, ``/whitelist``, the hourly role cleanup and the panel's removal)
 call ``remember_found_whitelist_role`` when they found the role by name with no id
-stored, so from then on the role is an ordinary picked Whitelist Role: the panel's
-"role required" check passes, a changed role closes its incidents, and Clear switches the
-Whitelist System off.
+stored, so from then on the role is an ordinary picked Whitelist Role: a changed role
+closes its incidents, and Clear (which blanks the name too) stops the whitelist (owner
+ruling 2026-12-22: the whitelist runs while a role is set, there is no switch).
 
 The write is one dotted ``$set`` of ``new_members.whitelist_role_id`` whose filter
 decides it (2026-12-21, B6): it lands only while no id is stored AND the stored role

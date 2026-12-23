@@ -8,7 +8,12 @@ import json
 from typing import Any, Dict
 
 from storage.log import get_logger
-from storage.settings.config_manager import get_config, get_guild_config_manager
+from storage.settings.config_manager import (
+    get_config,
+    get_guild_config_manager,
+    greeting_is_on,
+    whitelist_is_on,
+)
 
 logger = get_logger("NewMemberActions")
 
@@ -20,14 +25,16 @@ class NewMemberActions:
 
     @staticmethod
     async def get_settings(guild_id: int) -> Dict[str, Any]:
-        """Get all NewMembers settings from guild config."""
+        """Get all NewMembers settings from guild config. ``greeting_on`` and
+        ``whitelist_on`` are the runtime's own answers (owner ruling 2026-12-22: no
+        switches, each runs while Processing is on and its channel or role is set)."""
         config = await get_config(guild_id)
         return {
             "new_members_enabled": config.new_members["enabled"],
             "account_age_requirement_days": config.new_members["account_age_requirement_days"],
             "auto_kick_new_accounts": config.new_members["auto_kick"],
-            "greeting_enabled": config.new_members["greeting_enabled"],
-            "whitelist_enabled": config.new_members["whitelist_enabled"],
+            "greeting_on": greeting_is_on(config.new_members),
+            "whitelist_on": whitelist_is_on(config.new_members),
             "whitelist_role_name": config.new_members["whitelist_role_name"],
             "whitelist_role_id": config.new_members["whitelist_role_id"],
             "greeting_channel_id": config.new_members["greeting_channel_id"],
@@ -49,22 +56,6 @@ class NewMemberActions:
         manager = await get_guild_config_manager()
         config = await manager.get_config(guild_id)
         config.new_members["auto_kick"] = enabled
-        return await manager.save_config(config)
-
-    @staticmethod
-    async def set_greeting_enabled(guild_id: int, enabled: bool) -> bool:
-        """Toggle greeting messages."""
-        manager = await get_guild_config_manager()
-        config = await manager.get_config(guild_id)
-        config.new_members["greeting_enabled"] = enabled
-        return await manager.save_config(config)
-
-    @staticmethod
-    async def set_whitelist_enabled(guild_id: int, enabled: bool) -> bool:
-        """Toggle whitelist system."""
-        manager = await get_guild_config_manager()
-        config = await manager.get_config(guild_id)
-        config.new_members["whitelist_enabled"] = enabled
         return await manager.save_config(config)
 
     @staticmethod
@@ -108,24 +99,6 @@ class NewMemberActions:
     @staticmethod
     async def set_auto_kick_from_list(guild_id: int, values: list) -> bool:
         return await NewMemberActions.set_auto_kick(guild_id, values[0] == "true")
-
-    @staticmethod
-    async def get_greeting_enabled_as_list(guild_id: int) -> list:
-        s = await NewMemberActions.get_settings(guild_id)
-        return ["true" if s.get("greeting_enabled", True) else "false"]
-
-    @staticmethod
-    async def set_greeting_enabled_from_list(guild_id: int, values: list) -> bool:
-        return await NewMemberActions.set_greeting_enabled(guild_id, values[0] == "true")
-
-    @staticmethod
-    async def get_whitelist_system_as_list(guild_id: int) -> list:
-        s = await NewMemberActions.get_settings(guild_id)
-        return ["true" if s.get("whitelist_enabled", False) else "false"]
-
-    @staticmethod
-    async def set_whitelist_system_from_list(guild_id: int, values: list) -> bool:
-        return await NewMemberActions.set_whitelist_enabled(guild_id, values[0] == "true")
 
     @staticmethod
     async def get_greeting_channel_as_list(guild_id: int) -> list:

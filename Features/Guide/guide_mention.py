@@ -108,7 +108,7 @@ class HelpListener(commands.Cog):
 		# Respect the per-guild guide toggle - stay silent where an admin
 		# has turned the guide off.
 		config = await get_config(message.guild.id)
-		if not config.guide.get("enabled", True):
+		if not config.guide.get("enabled", False):
 			return
 
 		# Respect the per-guild guide channel restriction. When one is set the

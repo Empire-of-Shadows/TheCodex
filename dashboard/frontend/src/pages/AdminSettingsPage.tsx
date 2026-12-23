@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { PermissionIncidents } from "../_engine/components/permissions/PermissionIncidents";
 import { PermissionSaveNotices, usePermissionSave } from "../_engine/components/permissions/PermissionSave";
+import { useSwitchReadiness } from "../_engine/hooks/useSwitchReadiness";
 import type {
   Channel,
   GuildOverview,
@@ -25,7 +26,7 @@ import {
   type CreateAbilities,
   type EntityCreator,
 } from "../_engine/components/settings/create";
-import { sectionErrors, sectionProblems } from "../components/settings/requirements";
+import { sectionErrors, sectionNotes, sectionProblems } from "../components/settings/requirements";
 import ContextColumn from "../components/settings/ContextColumn";
 import {
   AnnouncementSectionForm,
@@ -244,18 +245,10 @@ function railBadge(slug: Slug, d: GuildSettings): Badge {
       return d.wyr.channel_id
         ? { text: "On", tone: "ok" }
         : { text: "Set up", tone: "warn" };
-    case "new_members": {
-      if (!d.new_members.enabled) return { text: "Off", tone: "" };
-      const greetingGap =
-        d.new_members.greeting_enabled && !d.new_members.greeting_channel_id;
-      const roleGap =
-        d.new_members.whitelist_enabled &&
-        !d.new_members.whitelist_role_id &&
-        !d.new_members.whitelist_role_name;
-      return greetingGap || roleGap
-        ? { text: "Set up", tone: "warn" }
-        : { text: "On", tone: "ok" };
-    }
+    case "new_members":
+      // No "Set up" (round E2, owner ruling 2026-12-22): the greeting and the whitelist
+      // have no switch, so an unset channel or role is simply off, never a gap.
+      return d.new_members.enabled ? { text: "On", tone: "ok" } : { text: "Off", tone: "" };
     case "suggestions":
       return d.suggestions.channel_id
         ? { text: "On", tone: "ok" }
@@ -338,6 +331,11 @@ export default function AdminSettingsPage() {
     send: (patch) => api.saveSettings(guildId, patch),
   });
   const { incidents, setIncidents } = save;
+  // Whether the bot could honour each switch NOW (round E1, 2026-12-22, the engine's
+  // readiness route): a switch it could not is greyed out before anyone presses it, with
+  // the missing permissions and Grant permissions beside it. Read again after every save
+  // that went through, since a save changes what a switch would need.
+  const switchReadiness = useSwitchReadiness(guildId);
 
   useEffect(() => {
     api.me().then(setUser).catch(() => {});
@@ -485,20 +483,14 @@ export default function AdminSettingsPage() {
     setDraft((prev) =>
       prev ? { ...prev, [section]: result.config[section] } : result.config,
     );
-    // A save that changed something on its own (a cleared Whitelist Role switching the
-    // Whitelist System off) says so with the confirmation, as a warning.
-    const notices = result.notices ?? [];
-    setMessage(
-      notices.length > 0
-        ? { kind: "warning", text: `Saved ${section.replace("_", " ")}. ${notices.join(" ")}` }
-        : { kind: "success", text: `Saved ${section.replace("_", " ")}.` },
-    );
+    setMessage({ kind: "success", text: `Saved ${section.replace("_", " ")}.` });
     // A save can go through and still have something to say (a ping role Discord will
     // not ping yet): shown under the section with the confirmation, never instead of
     // it; and it can close runtime incidents. The engine's afterSave takes both (only
     // for the section the save was made in, while it is still the one shown, B10; the
     // incidents read again, B8).
     save.afterSave(target, result);
+    switchReadiness.reload().catch(() => undefined);
   };
 
   const saveSection = async (section: SettingsSection) => {
@@ -531,10 +523,23 @@ export default function AdminSettingsPage() {
   const ruleCtx = {
     tagTrackerAvailable: resp.tag_tracker_available ?? null,
     tagTrackerWasOn: resp.config.tag_tracker.enabled,
-    whitelistRoleWasSet: !!resp.config.new_members.whitelist_role_id,
-    whitelistWasOn: !!resp.config.new_members.whitelist_enabled,
   };
   const activeProblems = active.saves.flatMap((s) => sectionProblems(s.section, draft, ruleCtx));
+  const ready = {
+    readiness: switchReadiness.readiness,
+    guildId,
+    reload: switchReadiness.reload,
+    onReadiness: switchReadiness.set,
+    channelNames,
+    // A switch on as SAVED is never greyed out (round E3): one unticked by mistake in
+    // the draft can be ticked back.
+    stored: (path: string): boolean | undefined => {
+      const [section, key] = path.split(".");
+      const saved = (resp.config as unknown as Record<string, Record<string, unknown> | undefined>)[section];
+      const value = saved?.[key];
+      return typeof value === "boolean" ? value : undefined;
+    },
+  };
 
   // Creating a role or channel adds it to the picker lists straight away (the
   // field then selects it); the abilities are re-read because counts and
@@ -712,7 +717,8 @@ export default function AdminSettingsPage() {
                   channels={channels}
                   roles={roles}
                   onChange={(v) => updateSection("wyr", v)}
-                  errors={sectionErrors("wyr", draft)}
+                  notes={sectionNotes("wyr", draft)}
+                  ready={ready}
                 />
               )}
               {slug === "new_members" && (
@@ -722,7 +728,7 @@ export default function AdminSettingsPage() {
                   channels={channels}
                   roles={roles}
                   onChange={(v) => updateSection("new_members", v)}
-                  errors={sectionErrors("new_members", draft, ruleCtx)}
+                  ready={ready}
                 />
               )}
               {slug === "suggestions" && (
@@ -740,7 +746,8 @@ export default function AdminSettingsPage() {
                   channels={channels}
                   roles={roles}
                   onChange={(v) => updateSection("drops", v)}
-                  errors={sectionErrors("drops", draft)}
+                  notes={sectionNotes("drops", draft)}
+                  ready={ready}
                 />
               )}
               {slug === "announcement" && (
@@ -748,6 +755,7 @@ export default function AdminSettingsPage() {
                   value={draft.announcement}
                   channels={channels}
                   onChange={(v) => updateSection("announcement", v)}
+                  ready={ready}
                 />
               )}
               {slug === "guide" && (
@@ -756,6 +764,7 @@ export default function AdminSettingsPage() {
                   value={draft.guide}
                   channels={channels}
                   onChange={(v) => updateSection("guide", v)}
+                  ready={ready}
                 />
               )}
               {slug === "trackers" && (
@@ -767,9 +776,11 @@ export default function AdminSettingsPage() {
                   onTagChange={(v) => updateSection("tag_tracker", v)}
                   onBoostChange={(v) => updateSection("boost", v)}
                   tagErrors={sectionErrors("tag_tracker", draft, ruleCtx)}
+                  tagNotes={sectionNotes("tag_tracker", draft)}
+                  boostNotes={sectionNotes("boost", draft)}
                   tagAvailable={resp.tag_tracker_available ?? null}
                   tagWasOn={resp.config.tag_tracker.enabled}
-                  boostErrors={sectionErrors("boost", draft)}
+                  ready={ready}
                 />
               )}
               {slug === "panel_access" && (

@@ -34,9 +34,9 @@ from dashboard._engine.permission_save import (
 )
 from dashboard._engine.permissions import (
     add_permission_warnings_route,
+    add_switch_readiness_route,
     clear_incidents_after_save,
     enforce_settings,
-    required_clear_patch,
     warnings_detail,
 )
 from dashboard.auth.dependencies import get_current_user
@@ -78,7 +78,15 @@ _MUTABLE_SECTIONS: frozenset[str] = frozenset({
 # client can never reintroduce them).
 _SECTION_EXCLUDED_KEYS: dict[str, frozenset[str]] = {
     # greeting_components is owned by the builder route.
-    "new_members": frozenset({"greeting_components"}),
+    #
+    # greeting_enabled / whitelist_enabled are the retired Greeting Messages and
+    # Whitelist System switches (round E2, owner ruling 2026-12-22: the greeting and the
+    # whitelist run while their channel or role is set). Listed for the same reason as
+    # tiers below: a stored doc still carrying them until the round E2 migration
+    # `$unset`s them must not be echoed into the client draft, or every New Members save
+    # would be refused as an unknown field. A request that sends either is refused 400
+    # "Unknown field", as any key outside the section's defaults is.
+    "new_members": frozenset({"greeting_components", "greeting_enabled", "whitelist_enabled"}),
     # tiers is a dead pre-v2-collapse field that nothing reads or writes. Kept in the
     # exclusion list only so a stored doc that still carries it (until migration m12
     # `$unset`s it) cannot be echoed back and re-saved by the dashboard. The comment that
@@ -129,78 +137,24 @@ _ROLE_ID_LIST_FIELDS: dict[str, tuple[str, ...]] = {
 PANEL_ACCESS_ROLE_MAX = 10
 
 
-# ── Required fields ─────────────────────────────────────────────────────────
+# ── Settings that are not set ───────────────────────────────────────────────
 #
-# A feature that is switched on but missing the channel (or role, or tag) it
-# cannot run without saves fine and then silently does nothing. Each rule below
-# was checked against the code that runs the feature (2026-11-20):
+# No save is refused for a channel or role still to pick (round E1, 2026-12-22, owner
+# ruling "the bot ignores settings that are not set"): a feature switches on needing only
+# what is server-wide, does nothing until its setting is set, and the page says so from
+# the manifest's ``Pending`` notes; its settings are locked while it is off instead (the
+# manifest's ``SettingsLock``, refused by the engine). Greeting Messages and the
+# Whitelist have no switch at all since round E2 (owner ruling 2026-12-22): each runs
+# while its channel or role is set, so there is no "switched on but missing" state left
+# for them either. The server-tag check below stays (a server Discord gives no tag).
 #
-#   wyr.channel_id              Features/daily/WYR.py posts nowhere without it
-#   wyr review channel OR role  WYR.py:254 refuses suggestions when BOTH are unset;
-#                               either one is enough
-#   new_members greeting        joining.py:574 skips the greeting without a channel
-#   new_members whitelist role  a picked role, or a stored name that finds an existing
-#                               role (the bot never creates one, 2026-12-21); a blank
-#                               name finds nothing (B5)
-#   drops.channel_id            prime-drops.py:162 posts nothing without it
-#
-# Announcements deliberately have NO rule: they have no on/off switch, and
-# thread_auto_create defaults to True with no channel, which is the feature's
-# normal "off" state (announcements.py:41 returns early). A rule there would
-# turn every untouched server's Announcements page red (review 2026-11-20).
-#   boost.channel_id            boost_tracker.py:355 logs nothing without it
-#   tag_tracker role            tag_tracker.py _resolve_tag_settings is inactive
-#                               without it (the tag text is no longer needed:
-#                               matching is by server id since 2026-11-20)
-#
-# The settings page shows the same messages in red and keeps Save switched off
-# (components/settings/requirements.ts, which must say the same thing). This
-# copy is the one that holds when a request does not come from that page.
+# Announcements never had a rule: they have no on/off switch, and thread_auto_create
+# defaults to True with no channel, which is the feature's normal "off" state
+# (announcements.py:41 returns early). A rule there would turn every untouched server's
+# Announcements page red (review 2026-11-20).
 
 def _blank(v: Any) -> bool:
     return v is None or (isinstance(v, str) and not v.strip())
-
-
-def _requirement_errors(section: str, s: dict) -> list[str]:
-    """What a switched-on feature in ``s`` (the section as it would be saved) is missing."""
-    errors: list[str] = []
-    if section == "wyr":
-        if s.get("enabled") and _blank(s.get("channel_id")):
-            errors.append("Pick a WYR channel, or switch Would You Rather off.")
-        if (
-            s.get("submissions_enabled")
-            and _blank(s.get("submission_review_channel_id"))
-            and _blank(s.get("submission_moderator_role_id"))
-        ):
-            errors.append(
-                "Pick a suggestion review channel or a reviewer role, or switch member suggestions off."
-            )
-    elif section == "new_members":
-        if s.get("enabled") and s.get("greeting_enabled") and _blank(s.get("greeting_channel_id")):
-            errors.append("Pick a greeting channel, or switch greeting messages off.")
-        if (
-            s.get("enabled")
-            and s.get("whitelist_enabled")
-            and _blank(s.get("whitelist_role_id"))
-            and _blank(s.get("whitelist_role_name"))
-        ):
-            # The bot never creates the role (2026-12-21, "Admin picks or creates"): the
-            # name only finds a role that already has it, so with neither there is
-            # nothing to give. Switching the system on with no role picked is the
-            # manifest's own refusal (``Required``), in the panel's words.
-            errors.append("Pick a whitelist role, or switch the whitelist system off.")
-    elif section == "drops":
-        if s.get("enabled") and _blank(s.get("channel_id")):
-            errors.append("Pick a drops channel, or switch drops off.")
-    elif section == "boost":
-        if s.get("enabled") and _blank(s.get("channel_id")):
-            errors.append("Pick a boost log channel, or switch the Boost Tracker off.")
-    elif section == "tag_tracker":
-        # No tag-text rule (2026-11-20): members are matched by this server's id
-        # and the bot fills the text in from whoever wears it.
-        if s.get("enabled") and _blank(s.get("role_id")):
-            errors.append("Pick a tag role, or switch the Tag Tracker off.")
-    return errors
 
 
 # ── What the bot needs from Discord: the permission manifest (2026-12-21) ──
@@ -220,11 +174,8 @@ def _requirement_errors(section: str, s: dict) -> list[str]:
 # - A switch going ON re-checks every feature it starts against what is stored, read
 #   from the manifest by the engine (``enforce_settings(switched=...)``, the panel's
 #   ``Manifest.switch_check_features``, so one list serves both, 2026-12-21); already
-#   on, staying off or switching off checks nothing. A switch going on while a setting
-#   it needs is unset is refused too (the manifest's ``Required``: the Whitelist System
-#   needs a Whitelist Role). Clearing that setting while its switch is on switches it off
-#   in the same save, with a ``notices`` line (``Required(clear_turns_off=True)``,
-#   ``_clear_turns_off``), as the panel's Clear does.
+#   on, staying off or switching off checks nothing. (TheCodex declares no ``Required``
+#   since round E2, 2026-12-22: the Whitelist System switch that needed one is gone.)
 # - A refusal is the engine's 422 detail, titled as the panel titles it (the engine's
 #   ``refusal_message``: "Cannot Enable" for a refusal made only of switches going on).
 # - A save that went through closes the runtime incidents the manifest says it closes
@@ -312,9 +263,9 @@ async def _refuse_unusable(gid: str, payload: dict, doc: dict | None) -> Verdict
     One engine call (``enforce_settings``): the changed picker settings
     (SETTING_FEATURES, the core's ``evaluate_setting``; the Announcement Channel says
     Auto-Delete Threads' Manage Threads in the manifest need's own words, as the panel
-    does), and with ``switched`` every switch going on (the manifest's switch list) and
-    a switch going on while a setting it needs is unset (the Whitelist System with no
-    Whitelist Role). The refusal is the engine's 422 with its detail body
+    does), with ``switched`` every switch going on (the manifest's switch list) and every
+    locked setting changed while its feature stays off. The refusal is the engine's 422
+    with its detail body
     ``{message, problems, warnings, grant_url}`` (2026-12-21: the status the panel-side
     engine and every other dashboard use; these refusals were 400 before).
 
@@ -327,31 +278,12 @@ async def _refuse_unusable(gid: str, payload: dict, doc: dict | None) -> Verdict
     return await enforce_settings(MANIFEST, gid, settings=settings, switched=(before, after))
 
 
-def _clear_turns_off(payload: dict, doc: dict | None) -> list[str]:
-    """Switch off, in this same save, every switch whose required setting it clears
-    (the manifest's ``Required(clear_turns_off=True)``, read by the dashboard engine's
-    ``required_clear_patch``; owner ruling 2026-12-21, "clear it and turn the system
-    off"): clearing the Whitelist Role while the Whitelist System is on also saves the
-    system off, as the panel's Clear does. The switch is added to ``payload`` (so the
-    section checks, the write, the audit entry and the switch-off incident clear all
-    see it) and the plain-words notices for the save's answer are returned. Values are
-    resolved as ``_refuse_unusable`` resolves them; a section that is not an object is
-    left to the section checks to refuse."""
-    patch, notices = required_clear_patch(
-        MANIFEST, _resolved_values(doc), _resolved_values(doc, payload))
-    for path, off in patch.items():
-        section, _, key = path.partition(".")
-        target = payload.setdefault(section, {})
-        if isinstance(target, dict):
-            target[key] = off
-    return notices
-
-
 def _clear_blanks_role_name(payload: dict, doc: dict | None) -> None:
     """A save that empties a stored Whitelist Role also blanks the stored Whitelist Role
     Name (2026-12-21, B5), as the panel's Clear does: a blank name finds no role, so the
-    bot never finds the cleared role again by its old name and stores its id back. A
-    name the same save changes is the admin's own choice and is kept."""
+    bot never finds the cleared role again by its old name and stores its id back, and
+    (round E2, 2026-12-22) the whitelist, which runs while a role id or a name is set,
+    stops. A name the same save changes is the admin's own choice and is kept."""
     value = payload.get("new_members")
     if not isinstance(value, dict) or "whitelist_role_id" not in value:
         return
@@ -523,6 +455,19 @@ get_permission_warnings = add_permission_warnings_route(
     parse_guild_id=lambda guild_id: str(int(guild_id)),
 )
 
+# GET /guilds/{guild_id}/switch-readiness (the dashboard engine's route, round E1,
+# 2026-12-22): whether the bot could honour each switch of the manifest NOW, judged before
+# anyone presses it, so the settings page greys out a switch it cannot honour with the
+# missing permissions and the Grant permissions link beside it. Read gate, as above.
+get_switch_readiness = add_switch_readiness_route(
+    router,
+    manifest_getter=lambda: MANIFEST,
+    values_for=lambda gid: _stored_permission_values(gid),
+    current_user=get_current_user,
+    read_gate=lambda session, guild_id: require_panel_access(session, guild_id),
+    parse_guild_id=lambda guild_id: str(int(guild_id)),
+)
+
 
 @router.put("/guilds/{guild_id}/settings")
 async def update_settings(
@@ -540,9 +485,6 @@ async def update_settings(
     payload = patch.model_dump(exclude_none=True)
     if not payload:
         raise HTTPException(status_code=400, detail="No section in patch")
-    # A cleared Whitelist Role also switches the Whitelist System off in this save
-    # (2026-12-21); the answer's ``notices`` says so.
-    notices = _clear_turns_off(payload, doc)
     _clear_blanks_role_name(payload, doc)
 
     user_data = session.get("user_data") or {}
@@ -598,12 +540,6 @@ async def update_settings(
         if not isinstance(existing, dict):
             existing = {}
         defaults = DEFAULT_CONFIG.get(section, {})
-
-        # Judge the section as it would stand after this save, so a patch that
-        # carries only some keys is checked against what is already stored.
-        missing = _requirement_errors(section, {**defaults, **existing, **value})
-        if missing:
-            raise HTTPException(status_code=400, detail=" ".join(missing))
 
         # WYR.py:800 and prime-drops.py:207 hand this straight to pytz; an unknown
         # name stops that guild's daily post (WYR raises, drops skips). Checked
@@ -706,7 +642,4 @@ async def update_settings(
     return {
         "config": _serialize_config(new_doc),
         "permission_warnings": await warnings_detail(gid, verdict),
-        # Plain-words notes about anything the save changed on its own (a cleared
-        # Whitelist Role switching the Whitelist System off), shown with the confirmation.
-        "notices": notices,
     }

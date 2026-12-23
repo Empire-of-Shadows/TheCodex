@@ -6,7 +6,7 @@ from typing import List
 from storage.settings.collections import db_manager
 from storage.log import get_logger
 from storage.permissions.guard import GuardRefused, guarded
-from storage.settings.config_manager import get_config
+from storage.settings.config_manager import get_config, whitelist_is_on
 from Features.NewMembers.whitelist_role import (
     find_whitelist_role_by_name,
     remember_found_whitelist_role,
@@ -137,11 +137,13 @@ class WhitelistRoleCleanupTask(commands.Cog):
                             # recorded for the admin and counted as an error below, as
                             # Forbidden was. Only removals run here and a removal never
                             # closes an add's incident, only one a refused removal of the
-                            # same role opened (2026-12-21, B2). While the Whitelist
-                            # System is OFF the role is still taken back, but nothing is
-                            # recorded or closed (2026-12-21, B2): an off feature's upkeep
-                            # must not open a notice the off page would show as live, after
-                            # the switch-off clear ran.
+                            # same role opened (2026-12-21, B2). While the whitelist is
+                            # OFF (New Members Processing off, or no Whitelist Role set:
+                            # ``whitelist_is_on``, owner ruling 2026-12-22) the role is
+                            # still taken back, but nothing is recorded or closed
+                            # (2026-12-21, B2): an off feature's upkeep must not open a
+                            # notice the off page would show as live, after the
+                            # switch-off clear ran.
                             try:
                                 taken = await guarded(
                                     guild, "new_members_whitelist",
@@ -151,9 +153,7 @@ class WhitelistRoleCleanupTask(commands.Cog):
                                     role=role, role_use="remove",
                                     where="whitelist role taken back when the account aged out",
                                     clear_on_success=False,
-                                    record_incidents=bool(
-                                        guild_config.new_members.get("whitelist_enabled", False)
-                                    ),
+                                    record_incidents=whitelist_is_on(guild_config.new_members),
                                 )
                                 if taken.refused:
                                     raise GuardRefused(taken)

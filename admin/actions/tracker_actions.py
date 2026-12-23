@@ -4,7 +4,7 @@ Tracker Actions - Business logic for Boost Tracker and Tag Tracker configuration
 All read/write goes through storage.config_manager.py.
 """
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from storage.log import get_logger
 from storage.settings.config_manager import get_config, get_guild_config_manager
@@ -38,8 +38,8 @@ class TrackerActions:
         return await manager.save_config(config)
 
     @staticmethod
-    async def set_tag_tracker_role(guild_id: int, role_id: int) -> bool:
-        """Set the role to assign when a member has the server tag."""
+    async def set_tag_tracker_role(guild_id: int, role_id: Optional[int]) -> bool:
+        """Set the role to assign when a member has the server tag (None clears it)."""
         manager = await get_guild_config_manager()
         config = await manager.get_config(guild_id)
         config.tag_tracker["role_id"] = role_id
@@ -88,8 +88,8 @@ class TrackerActions:
     # -- Boost Tracker Setters ----------------------------------------------
 
     @staticmethod
-    async def set_boost_log_channel(guild_id: int, channel_id: int) -> bool:
-        """Set boost log channel via the channel setter."""
+    async def set_boost_log_channel(guild_id: int, channel_id: Optional[int]) -> bool:
+        """Set boost log channel via the channel setter (None clears it)."""
         manager = await get_guild_config_manager()
         return await manager.set_channel(guild_id, 'boost_log', channel_id)
 

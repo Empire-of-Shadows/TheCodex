@@ -15,9 +15,11 @@ Rules (owner, 2026-12-21):
 - Settings are named by their dotted path in the guild config document, the path the
   dashboard writes. The values handed to the evaluator are the RESOLVED settings
   (``admin/settings/bindings.PERMISSION_VALUES``): defaults filled in.
-- A need is asked for only while the settings that use it are on: the three New Members
-  sub-features each need New Members Processing AND their own switch, and Manage Threads
-  is asked for only while Auto-Delete Threads is on.
+- A need is asked for only while the settings that use it are on: Auto-Kick needs New
+  Members Processing AND its own switch, Greeting Messages and the Whitelist need
+  Processing AND their channel or role set (round E2, owner ruling 2026-12-22: settings
+  within a feature have no switch; ``on_while_set``), and Manage Threads is asked for only
+  while Auto-Delete Threads is on.
 - Nothing here imports discord, so the dashboard can import it.
 
 Roles the bot only COMPARES against a member's roles (the WYR reviewer role, the drops
@@ -26,7 +28,16 @@ manager role, the embed role tiers) need nothing from Discord and are not declar
 
 from __future__ import annotations
 
-from ..permissions import ChannelNeed, Feature, Manifest, Refusal, Required, RoleNeed, Switch
+from ..permissions import (
+    ChannelNeed,
+    Feature,
+    Manifest,
+    Pending,
+    Refusal,
+    RoleNeed,
+    SettingsLock,
+    Switch,
+)
 
 # -- Install (309237763072; set in the Developer Portal) ---------------------------------
 INSTALL = frozenset({
@@ -71,6 +82,14 @@ WYR = Feature(
         RoleNeed(setting="wyr.ping_role_id", use="assign", label="WYR Ping Role"),
         RoleNeed(setting="wyr.ping_role_id", use="ping", label="WYR Ping Role"),
     ),
+    # WYR switches on needing nothing picked (round E1, 2026-12-22): with no channel the
+    # daily post is skipped (Features/daily/WYR.py _evaluate_guild_due, :1145).
+    pending=(
+        Pending(
+            settings=("wyr.channel_id",),
+            text="Pick a **WYR Channel**: no question is posted until one is set.",
+        ),
+    ),
 )
 
 # Member question suggestions: each one is posted for review with an embed and the
@@ -87,17 +106,33 @@ WYR_SUBMISSIONS = Feature(
             label="Review Channel",
         ),
     ),
+    # Suggestions switch on needing nothing picked (round E1, 2026-12-22): with neither a
+    # review channel nor a reviewer role, /wyr submit tells the member nobody reviews yet
+    # and stores nothing (Features/daily/WYR.py :410).
+    pending=(
+        Pending(
+            settings=("wyr.submission_review_channel_id", "wyr.submission_moderator_role_id"),
+            text=(
+                "Set a **Review Channel** or a **Who Can Review** role: until one is set, "
+                "members' suggestions are refused."
+            ),
+        ),
+    ),
 )
 
 
 # -- New Members -------------------------------------------------------------------------
-# Nothing runs while New Members Processing is off, so each sub-feature needs it and its
-# own switch (Features/NewMembers/joining.py's join handler).
+# Nothing runs while New Members Processing is off, so each sub-feature needs it
+# (Features/NewMembers/joining.py's join handler). Auto-Kick has its own switch; Greeting
+# Messages and the Whitelist have none (round E2, owner ruling 2026-12-22, "the bot
+# ignores settings that are not set"): each is on while its channel or role is set
+# (``on_while_set``, the same rule as ``config_manager.greeting_is_on`` /
+# ``whitelist_is_on``, pinned to them by test_round_e2_codex.py).
 
 # Auto-Kick kicks with member.kick() (joining.py :674), a server-wide permission.
 NEW_MEMBERS_AUTO_KICK = Feature(
     key="new_members_auto_kick",
-    label="Auto-Kick",
+    label="Auto-Kick New Accounts",
     when=(Switch("new_members.enabled"), Switch("new_members.auto_kick")),
     server=("kick_members",),
 )
@@ -109,7 +144,10 @@ NEW_MEMBERS_AUTO_KICK = Feature(
 NEW_MEMBERS_GREETING = Feature(
     key="new_members_greeting",
     label="Greeting Messages",
-    when=(Switch("new_members.enabled"), Switch("new_members.greeting_enabled")),
+    when=(Switch("new_members.enabled"),),
+    # On while a Greeting Channel is set (joining.py, ``channel and greeting_is_on``);
+    # an unset channel is simply off, nothing still to set up.
+    on_while_set=("new_members.greeting_channel_id",),
     channels=(
         ChannelNeed(
             setting="new_members.greeting_channel_id",
@@ -125,31 +163,16 @@ NEW_MEMBERS_GREETING = Feature(
 # _strip_whitelist_role), each under the runtime guard.
 #
 # The bot never creates the role (owner ruling 2026-12-21, "Admin picks or creates", as for
-# EcomRebuild): an admin picks one or creates it with the picker's Create button. So the
-# Whitelist System switch going on is refused while no Whitelist Role is set (``required``,
-# the engine's refusal), and with none set the join path and /whitelist give no role. A
-# server that switched the system on before this still finds a role of the stored
-# whitelist role name, as the bot always did.
+# EcomRebuild): an admin picks one or creates it with the picker's Create button. The
+# whitelist is on while a role is set: a picked id, or a stored role name that is not blank
+# (a server whose role the bot created before 2026-12-21 finds it by that name, and the
+# bot then stores its id). Clearing the role blanks the name too, which stops it.
 NEW_MEMBERS_WHITELIST = Feature(
     key="new_members_whitelist",
     label="Whitelist System",
-    when=(Switch("new_members.enabled"), Switch("new_members.whitelist_enabled")),
+    when=(Switch("new_members.enabled"),),
+    on_while_set=("new_members.whitelist_role_id", "new_members.whitelist_role_name"),
     roles=(RoleNeed(setting="new_members.whitelist_role_id", use="assign", label="Whitelist Role"),),
-    required=(
-        Required(
-            setting="new_members.whitelist_role_id",
-            label="Whitelist Role",
-            switches=("new_members.whitelist_enabled",),
-            text=(
-                "**{feature}** cannot be switched on until a **{label}** is set.\n\n"
-                "Pick or create one under **New Members -> {label}**, then try again."
-            ),
-            # Clearing the role while the system is on switches the system off in the
-            # same save and tells the admin (owner ruling 2026-12-21, "clear it and turn
-            # the system off"), on the panel's Clear and on a dashboard save.
-            clear_turns_off=True,
-        ),
-    ),
 )
 
 
@@ -235,6 +258,14 @@ TAG_TRACKER = Feature(
     label="Tag Tracker",
     when=(Switch("tag_tracker.enabled"),),
     roles=(RoleNeed(setting="tag_tracker.role_id", use="assign", label="Tracked Role"),),
+    # On with no role, the sweep and the member updates hand out nothing
+    # (Features/trackers/tag/tag_tracker.py _resolve_tag_settings, :175).
+    pending=(
+        Pending(
+            settings=("tag_tracker.role_id",),
+            text="Pick a **Tracked Role**: no role is handed out until one is set.",
+        ),
+    ),
 )
 
 # The boost log is a plain send (Features/trackers/boosts/boost_tracker.py :376).
@@ -247,6 +278,13 @@ BOOST_TRACKER = Feature(
             setting="boost.channel_id",
             perms=("view_channel", "send_messages"),
             label="Boost Log Channel",
+        ),
+    ),
+    # On with no channel, a boost is not logged (boost_tracker.py :364, a debug line).
+    pending=(
+        Pending(
+            settings=("boost.channel_id",),
+            text="Pick a **Boost Log Channel**: boosts are not logged until one is set.",
         ),
     ),
 )
@@ -271,6 +309,14 @@ DROPS = Feature(
             perms=("view_channel",),
             ids="values",
             label="Tracked Channels",
+        ),
+    ),
+    # On with no drops channel, the daily post is skipped (Features/updates-drops/
+    # prime-drops.py :181 and :229).
+    pending=(
+        Pending(
+            settings=("drops.channel_id",),
+            text="Pick a **Drops Channel**: no drops are posted until one is set.",
         ),
     ),
 )
@@ -323,6 +369,80 @@ PANEL_ACCESS = Feature(
 )
 
 
+# -- Settings locked while their feature is off (round E1, 2026-12-22) --------------------
+# Owner ruling: "To edit a feature's settings, that feature needs to be on first." While a
+# master switch is off, the settings below cannot be changed (panel and dashboard, refused
+# server-side by the engine's ``evaluate_locks``); the master switch itself always can.
+# Embed Settings is not locked: its switch only gates /embed create, and its first tier
+# save switching it on is how it is set up. Announcements, Suggestions, the Info Board and
+# Panel Access have no master switch.
+LOCKS = (
+    SettingsLock(
+        switch="wyr.enabled",
+        label="Would You Rather",
+        settings=(
+            "wyr.channel_id",
+            "wyr.ping_role_id",
+            "wyr.post_hour",
+            "wyr.post_minute",
+            "wyr.timezone",
+            "wyr.default_category",
+            "wyr.thread_name_format",
+            "wyr.thread_starter_message",
+            "wyr.thread_auto_archive",
+            "wyr.mapping_cleanup_days",
+            "wyr.subscribe_prompt_enabled",
+            "wyr.question_source",
+            "wyr.question_formats",
+            "wyr.thread_name_format_poll",
+            "wyr.thread_starter_message_poll",
+            "wyr.thread_name_format_open",
+            "wyr.thread_starter_message_open",
+        ),
+    ),
+    # Member Suggestions run whatever WYR's own switch says (/wyr submit reads only its
+    # own switch), so they are their own feature: their switch is never locked by WYR's.
+    SettingsLock(
+        switch="wyr.submissions_enabled",
+        label="Member Suggestions",
+        settings=(
+            "wyr.submission_review_channel_id",
+            "wyr.submission_moderator_role_id",
+            "wyr.submission_max_pending",
+        ),
+    ),
+    SettingsLock(
+        switch="new_members.enabled",
+        label="New Members Processing",
+        settings=(
+            "new_members.account_age_requirement_days",
+            "new_members.auto_kick",
+            "new_members.greeting_channel_id",
+            "new_members.greeting_components",
+            "new_members.whitelist_role_id",
+            "new_members.whitelist_role_name",
+        ),
+    ),
+    SettingsLock(switch="tag_tracker.enabled", label="Tag Tracker",
+                 settings=("tag_tracker.role_id",)),
+    SettingsLock(switch="boost.enabled", label="Boost Tracker",
+                 settings=("boost.channel_id",)),
+    SettingsLock(
+        switch="drops.enabled",
+        label="Updates & Drops",
+        settings=(
+            "drops.channel_id",
+            "drops.tracker_channels",
+            "drops.manager_role_id",
+            "drops.post_hour",
+            "drops.post_minute",
+            "drops.timezone",
+        ),
+    ),
+    SettingsLock(switch="guide.enabled", label="Guide", settings=("guide.channel_id",)),
+)
+
+
 MANIFEST = Manifest(
     install=INSTALL,
     features=(
@@ -342,4 +462,5 @@ MANIFEST = Manifest(
         BOARD,
         PANEL_ACCESS,
     ),
+    locks=LOCKS,
 )

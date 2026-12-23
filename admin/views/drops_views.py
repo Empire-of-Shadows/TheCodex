@@ -8,9 +8,10 @@ Panel views for managing the Updates & Drops system configuration:
 """
 
 import discord
-from typing import Callable, Awaitable, Dict, Any
+from typing import Callable, Awaitable, Dict, Any, Optional, Sequence, Tuple
 
-from .base import AdminLayoutBuilder, cid, readonly_container, editable_container
+from .base import AdminLayoutBuilder, cid, notice_blocks, readonly_container, editable_container
+from .tracker_views import CLEAR_STILL_WORKS
 
 
 TRACKER_CATEGORIES = ("Updates", "Free", "Prime")
@@ -22,8 +23,23 @@ def build_drops_channel_view(
     on_channel_select: Callable[[discord.Interaction, int], Awaitable[None]],
     on_cancel: Callable[[discord.Interaction], Awaitable[None]],
     on_toggle: Callable[[discord.Interaction], Awaitable[None]] | None = None,
+    *,
+    toggle_blocked: bool = False,
+    notices: Sequence[Tuple[str, Optional[str]]] = (),
+    channel_locked: Optional[str] = None,
+    on_channel_clear: Optional[Callable[[discord.Interaction], Awaitable[None]]] = None,
 ) -> discord.ui.LayoutView:
-    """Build the Drops posting channel configuration view."""
+    """Build the Drops posting channel configuration view.
+
+    Round E1 (2026-12-22, owner rulings): the Enable button is always there (Updates &
+    Drops switches on with no channel picked; nothing is posted until one is), greyed out
+    by ``toggle_blocked`` while off and the bot could not honour it; ``notices`` are the
+    "Missing permissions" and "Still to set up" blocks (``PanelFlow.readiness_notices``);
+    ``channel_locked`` (the manifest lock's text) greys out the picker while it is off.
+
+    Round E3 (2026-12-22, "no dead ends"): with a channel saved, ``on_channel_clear`` adds
+    a Clear Channel button that is never greyed out, on or off (a lock never refuses a
+    clear)."""
     builder = AdminLayoutBuilder()
 
     channel_id = settings.get("drops_channel_id")
@@ -49,6 +65,7 @@ def build_drops_channel_view(
         default_values=(
             [discord.Object(id=int(channel_id))] if channel_id else []
         ),
+        disabled=bool(channel_locked),
     )
 
     async def channel_callback(interaction: discord.Interaction):
@@ -60,29 +77,46 @@ def build_drops_channel_view(
     select_row = discord.ui.ActionRow()
     select_row.add_item(channel_select)
 
+    status_text = (
+        f"**Current Channel:** {channel_display}\n"
+        f"**Status:** {status_display}"
+    )
+    if channel_locked:
+        status_text += f"\n\n{channel_locked}"
+        if channel_id and on_channel_clear is not None:
+            status_text += f" {CLEAR_STILL_WORKS}"
     editor_items: list[discord.ui.Item] = [
-        discord.ui.TextDisplay(
-            f"**Current Channel:** {channel_display}\n"
-            f"**Status:** {status_display}"
-        ),
+        discord.ui.TextDisplay(status_text),
         select_row,
     ]
 
-    # The toggle row only exists once a channel is set. Discord rejects an empty
-    # ActionRow (400, "Must be between 1 and 5 in length"), so never add the row
-    # without its button - that broke the first-time channel pick on a fresh guild.
-    if channel_id and on_toggle is not None:
+    # Discord rejects an empty ActionRow (400, "Must be between 1 and 5 in length"), so
+    # the row is only added with a button in it.
+    btn_row = discord.ui.ActionRow()
+    if on_toggle is not None:
         toggle_btn = discord.ui.Button(
             label="Disable" if enabled else "Enable",
             style=discord.ButtonStyle.danger if enabled else discord.ButtonStyle.success,
             custom_id=cid("editor", "toggle", "drops_channel"),
+            # Switching off always works.
+            disabled=toggle_blocked and not enabled,
         )
         toggle_btn.callback = on_toggle
-        btn_row = discord.ui.ActionRow()
         btn_row.add_item(toggle_btn)
+    if channel_id and on_channel_clear is not None:
+        clear_btn = discord.ui.Button(
+            label="Clear Channel",
+            style=discord.ButtonStyle.danger,
+            custom_id=cid("editor", "clear", "drops_channel"),
+        )
+        clear_btn.callback = on_channel_clear
+        btn_row.add_item(clear_btn)
+    if btn_row.children:
         editor_items.append(btn_row)
 
     builder.add_item(editable_container(*editor_items))
+    for block in notice_blocks(notices):
+        builder.add_item(block)
 
     done_btn = discord.ui.Button(
         label="Back",
@@ -104,8 +138,14 @@ def build_drops_tracker_view(
     on_channel_select: Callable[[discord.Interaction, str, int], Awaitable[None]],
     on_remove: Callable[[discord.Interaction, str], Awaitable[None]],
     on_cancel: Callable[[discord.Interaction], Awaitable[None]],
+    *,
+    locked: Optional[str] = None,
 ) -> discord.ui.LayoutView:
-    """Build the tracked channels configuration view (Updates/Free/Prime)."""
+    """Build the tracked channels configuration view (Updates/Free/Prime).
+
+    Round E1 (2026-12-22): ``locked`` (the manifest lock's text) greys out every picker
+    while Updates & Drops is off, and says so. Round E3 ("no dead ends"): the Clear
+    buttons stay usable while it is off, since a lock never refuses a clear."""
     builder = AdminLayoutBuilder()
 
     tracker_channels = settings.get("drops_tracker_channels", {})
@@ -125,7 +165,12 @@ def build_drops_tracker_view(
         "Configure which channels to track for drops statistics."
     )))
 
-    editor_items: list[discord.ui.Item] = [discord.ui.TextDisplay("\n".join(lines))]
+    listing = "\n".join(lines)
+    if locked:
+        listing += f"\n\n{locked}"
+        if any(tracker_channels.get(category) for category in TRACKER_CATEGORIES):
+            listing += f" {CLEAR_STILL_WORKS}"
+    editor_items: list[discord.ui.Item] = [discord.ui.TextDisplay(listing)]
     for category in TRACKER_CATEGORIES:
         cat_ch_id = tracker_channels.get(category)
         ch_select = discord.ui.ChannelSelect(
@@ -135,6 +180,7 @@ def build_drops_tracker_view(
             default_values=(
                 [discord.Object(id=int(cat_ch_id))] if cat_ch_id else []
             ),
+            disabled=bool(locked),
         )
 
         def _make_ch_callback(cat: str):

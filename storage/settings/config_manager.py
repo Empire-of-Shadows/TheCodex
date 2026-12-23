@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from storage.config.guild_config_store import GuildConfigStore
 from storage.log import get_logger
+from storage.permissions import has_value
 
 logger = get_logger("GuildConfig")
 
@@ -162,16 +163,52 @@ def _default_new_members() -> Dict[str, Any]:
     return {
         "enabled": False,
         "account_age_requirement_days": 90,
-        # Auto-Kick and the Whitelist System are their own switches inside New Members
-        # and start OFF; only their own switch turns them on (owner ruling 2026-12-21).
+        # Auto-Kick is its own switch inside New Members and starts OFF; only its own
+        # switch turns it on (owner ruling 2026-12-21).
         "auto_kick": False,
+        # Greeting Messages and the Whitelist have no switch (owner ruling 2026-12-22):
+        # each runs while New Members Processing is on and its channel or role is set
+        # (``greeting_is_on`` / ``whitelist_is_on`` below). The role name defaults BLANK,
+        # since a name alone turns the whitelist on (it finds a role of that name).
         "greeting_channel_id": None,
         "whitelist_role_id": None,
-        "whitelist_enabled": False,
-        "whitelist_role_name": "Whitelisted New Member",
-        "greeting_enabled": True,
+        "whitelist_role_name": "",
         "greeting_components": None,
     }
+
+
+def greeting_is_on(new_members: Any) -> bool:
+    """Whether join greetings run (owner ruling 2026-12-22, "the bot ignores settings that
+    are not set"): New Members Processing on AND a Greeting Channel set. There is no
+    Greeting Messages switch; clearing the channel stops the greetings.
+
+    ``new_members`` is the ``new_members`` section (a ``GuildConfig.new_members`` or a
+    stored document's section). The one rule every reader uses (the join handler, the
+    panel, the dashboard); the permission manifest declares the same thing
+    (``storage/settings/permissions.py``, ``on_while_set``), pinned to this by a test."""
+    if not isinstance(new_members, dict):
+        return False
+    # Round E3 (2026-12-22): "set" is the storage engine's ``has_value``, the test the
+    # manifest's ``on_while_set`` uses, so the two can never disagree (a blank or
+    # whitespace-only id is not set).
+    return bool(new_members.get("enabled", False)) and has_value(new_members.get("greeting_channel_id"))
+
+
+def whitelist_is_on(new_members: Any) -> bool:
+    """Whether the whitelist runs (owner ruling 2026-12-22): New Members Processing on AND a
+    Whitelist Role set, which is a picked role id OR a stored role name that is not blank
+    (the bot finds a role of that name and stores its id). There is no Whitelist System
+    switch; clearing the role (which blanks the name too) stops it.
+
+    While it is on, a whitelisted account gets past Auto-Kick and is given the role on
+    join; the hourly cleanup records and clears permission incidents only while it is on.
+    ``new_members`` as for ``greeting_is_on``; the manifest declares the same rule."""
+    if not isinstance(new_members, dict):
+        return False
+    if not new_members.get("enabled", False):
+        return False
+    # Round E3 (2026-12-22): the storage engine's ``has_value``, as the manifest reads it.
+    return has_value(new_members.get("whitelist_role_id")) or has_value(new_members.get("whitelist_role_name"))
 
 
 def _default_announcement() -> Dict[str, Any]:
@@ -216,8 +253,10 @@ def _default_boost() -> Dict[str, Any]:
 
 
 def _default_guide() -> Dict[str, Any]:
+    # Off on new servers (owner ruling 2026-12-22); existing servers keep their stored
+    # value (migration m21 stores ``enabled: True`` where the key was missing).
     return {
-        "enabled": True,
+        "enabled": False,
         "channel_id": None,
     }
 
@@ -443,11 +482,13 @@ class GuildConfig:
             "auto_kick": stored.get("auto_kick", False),
             "greeting_channel_id": nm_greeting_ch,
             "whitelist_role_id": nm_whitelist_role,
-            "whitelist_enabled": stored.get("whitelist_enabled", False),
-            "whitelist_role_name": stored.get("whitelist_role_name", "Whitelisted New Member"),
-            "greeting_enabled": stored.get("greeting_enabled", True),
+            "whitelist_role_name": stored.get("whitelist_role_name", ""),
             "greeting_components": stored.get("greeting_components"),
         }
+        # A document that still stores the retired ``greeting_enabled`` /
+        # ``whitelist_enabled`` switches (until the round E2 migration unsets them) keeps
+        # them here untouched: nothing reads them, and the diff-based save never writes a
+        # key this caller did not change.
         new_members = _merge_unknown_keys(new_members, stored)
 
         # ── announcement ───────────────────────────────────────────────
