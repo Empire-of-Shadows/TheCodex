@@ -22,7 +22,8 @@ pre_check=, audit_action=; see ``admin/actions/structure/scoped.py``):
   entry is picked, when Confirm is pressed and again on the typed form's own submit
   (panel access through a Panel Access Role is not enough);
 - the admin confirms by typing the server id;
-- a delete that did not finish is reported as a failure, and nothing is audited;
+- a delete that did not finish is reported as a failure and audited as not completed
+  (some data may already be gone), never as done;
 - after a delete that went through, one audit entry is written through the panel's
   normal audit path.
 
