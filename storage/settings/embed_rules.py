@@ -102,6 +102,23 @@ def tier_gate_notice(tier: str) -> tuple[str, str]:
     return "Tier Not Configured", body
 
 
+def tier_limit_opens(tier_has_roles: bool, limit_stored: bool) -> bool:
+    """Whether a tier's description limit may be opened (round H1, 2026-12-23, owner
+    ruling): while the tier holds a role, or while a limit is stored for it, so a stored
+    limit can always be cleared. A tier with neither is gated with ``tier_gate_notice``."""
+    return bool(tier_has_roles or limit_stored)
+
+
+def tier_limit_refusal(tier: str, *, tier_has_roles: bool, clearing: bool) -> tuple[str, str] | None:
+    """The refusal of a save of ``tier``'s description limit, or None when it goes through
+    (the panel's form submit and the dashboard's save both ask this). Clearing a limit
+    always goes through; a value only while the tier holds a role (the "Tier Not
+    Configured" notice, ``(title, body)``)."""
+    if clearing or tier_has_roles:
+        return None
+    return tier_gate_notice(tier)
+
+
 def tiers_without_roles_warning(
     tier_names: list[str],
     *,
@@ -158,7 +175,7 @@ def resolve_embed(stored: Any) -> dict:
     out = copy.deepcopy(stored)
     out.setdefault("default_color", None)
     out.setdefault("role_tier", {})
-    out.setdefault("description_limits", {"default_limit": DEFAULT_DESCRIPTION_LIMIT, "limits": {}})
+    out.setdefault("description_limits", {"default_limit": DEFAULT_DESCRIPTION_LIMIT})
     out.setdefault("feature_access", {})
     out.setdefault("free_color_access", False)
     if "enabled" not in stored:
@@ -338,6 +355,7 @@ def plan_dashboard_save(sent: dict, stored: Any) -> EmbedSavePlan:
                 had = old_tiers.get(tier)
                 if value is None or value == "":
                     if tier in old_tiers:
+                        # A clear is never refused (tier_limit_refusal with clearing=True).
                         new_tiers.pop(tier)
                         clears.append(f"tier_limits.{tier}")
                     continue
@@ -347,8 +365,9 @@ def plan_dashboard_save(sent: dict, stored: Any) -> EmbedSavePlan:
                     LAYOUT.label(f"embed_settings/description_limits/{tier}")))
                 if number == had:
                     continue
-                if tier not in held_after:
-                    title, body = tier_gate_notice(tier)
+                refusal = tier_limit_refusal(tier, tier_has_roles=tier in held_after, clearing=False)
+                if refusal is not None:
+                    title, body = refusal
                     raise EmbedSaveRefused(f"{title}: {plain(body)}")
                 new_tiers[tier] = number
                 writes[f"tier_limits.{tier}"] = number
@@ -452,6 +471,8 @@ __all__ = [
     "resolve_embed",
     "tier_gate_notice",
     "tier_label",
+    "tier_limit_opens",
+    "tier_limit_refusal",
     "tiers_with_roles",
     "tiers_without_roles_warning",
     "validate_char_limit",

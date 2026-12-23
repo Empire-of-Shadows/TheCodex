@@ -267,7 +267,7 @@ def _default_embed() -> Dict[str, Any]:
         "enabled": False,
         "default_color": None,
         "role_tier": {},
-        "description_limits": {"default_limit": DEFAULT_DESCRIPTION_LIMIT, "limits": {}},
+        "description_limits": {"default_limit": DEFAULT_DESCRIPTION_LIMIT},
         "feature_access": {},
         # Owner opt-in (ruled 2026-08-12): every member may use any embed
         # colour, bypassing the palette assignments. Readers default a missing
@@ -552,7 +552,7 @@ class GuildConfig:
             "default_color": stored.get("default_color"),
             "role_tier": stored.get("role_tier", {}),
             "description_limits": stored.get(
-                "description_limits", {"default_limit": DEFAULT_DESCRIPTION_LIMIT, "limits": {}}),
+                "description_limits", {"default_limit": DEFAULT_DESCRIPTION_LIMIT}),
             "feature_access": stored.get("feature_access", {}),
         }
         embed = _merge_unknown_keys(embed, stored)
@@ -917,7 +917,7 @@ class GuildConfigManager:
 
     async def embed_description_limits(self, guild_id: int) -> Dict[str, Any]:
         config = await self.get_config(guild_id)
-        return config.embed.get("description_limits", {"default_limit": 500, "limits": {}})
+        return config.embed.get("description_limits", {"default_limit": 500})
 
     async def embed_feature_access(self, guild_id: int) -> Dict[str, list]:
         config = await self.get_config(guild_id)

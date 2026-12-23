@@ -717,12 +717,12 @@ export interface GuideSection {
 /** Embed Settings' description limits: the default for everyone, and a limit per tier
  *  (`tier_1` ... `tier_5`; a tier with none uses the default). Saved as numbers; while
  *  being typed the draft holds the text when it is not a number yet, which the save
- *  refuses in the panel's words. `limits` (per role) is read by the bot and written by
- *  nothing today; the page sends it back untouched. */
+ *  refuses in the panel's words. (The older per-role limits were removed in round H1,
+ *  2026-12-23; a server whose stored config still holds them until migration m23 gets
+ *  them back in the answer, and the page sends them back untouched.) */
 export interface EmbedDescriptionLimits {
   default_limit?: number | string;
   tier_limits?: Record<string, number | string>;
-  limits?: Record<string, number>;
 }
 
 /** Embed Settings (round G3a, 2026-12-23). Color Sets (`default_color`,

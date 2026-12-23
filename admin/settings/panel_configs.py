@@ -49,6 +49,9 @@ from storage.settings.embed_rules import (
     FEATURE_OPEN_NOTE,
     RETIRED_EMBED_FEATURES,
     TIER_ROLE_MAX,
+    tier_limit_opens,
+    tier_limit_refusal,
+    tiers_with_roles,
     validate_char_limit,
 )
 from ..actions.embed_config_actions import EmbedConfigActions
@@ -390,6 +393,48 @@ async def _clear_tier_limit(guild_id: int, tier_name: str) -> bool:
     return await EmbedConfigActions.remove_tier_description_limit(guild_id, tier_name)
 
 
+# A tier's limit and its "Tier Not Configured" gate (round H1, 2026-12-23, owner ruling):
+# the rule is ``embed_rules.tier_limit_opens`` / ``tier_limit_refusal``, which the
+# dashboard's save asks too. A stored limit can always be opened and cleared, roles or
+# not; a typed value is refused while the tier holds no role.
+
+async def _tier_limit_stored(guild_id: int, tier_name: str) -> bool:
+    data = await EmbedConfigActions.get_description_limits(guild_id)
+    tier_limits = data.get("tier_limits")
+    return isinstance(tier_limits, dict) and tier_name in tier_limits
+
+
+async def _tier_limit_gate(guild_id: int, tier_name: str):
+    """The tier limit's ``pre_check`` (on pick): open while the tier holds a role (the
+    setup gate's cached answer, as before) or a limit is stored for it; otherwise the
+    "Tier Not Configured" notice."""
+    has_roles = await setup_gatekeeper.is_tier_ready(guild_id, tier_name)
+    stored = False if has_roles else await _tier_limit_stored(guild_id, tier_name)
+    if tier_limit_opens(has_roles, stored):
+        return None
+    return setup_gatekeeper.build_tier_not_configured_layout(tier_name)
+
+
+async def _tier_limit_submit_check(interaction, guild_id: int, value, tier_name: str):
+    """The tier limit's ``submit_check`` (the engine runs it on a typed value, never on a
+    clear): refused with the "Tier Not Configured" notice while the tier holds no role.
+    Judged on FRESH state, the stored document read past every cache (not the setup
+    gate's 120 s answer nor the config's 30 s copy), because it exists for the form left
+    open while the tier lost its last role. A read that failed judges nothing (the setup
+    gates fail open too); the write after it reports its own failure."""
+    gcm = await get_config_manager()
+    config = await gcm.get_config(guild_id, use_cache=False)
+    if getattr(config, "_load_failed", False):
+        return None
+    has_roles = tier_name in tiers_with_roles(config.embed.get("role_tier"))
+    refusal = tier_limit_refusal(tier_name, tier_has_roles=has_roles, clearing=False)
+    if refusal is None:
+        return None
+    # The cached gate may still say the tier is ready; the next pick asks again.
+    setup_gatekeeper.invalidate_tier(guild_id, tier_name)
+    return build_notice_layout(*refusal)
+
+
 # ── Role-to-Tier ─────────────────────────────────────────────────────────────
 
 # The one note each tier's picker shows (in the Role Tier Mapping section of the
@@ -520,8 +565,8 @@ DESCRIPTION_LIMITS_CONFIG = PanelNode(
             label=_label("embed_settings/description_limits/default_limit"),
             kind="modal_input",
             # embed_config_loader.get_description_limit_for_user: the default is a
-            # fallback, so any tier or role limit wins even when it is lower.
-            description="Used only when no tier or role limit applies to the member.",
+            # fallback, so any tier limit wins even when it is lower.
+            description="Used only when no tier limit applies to the member.",
             get_values=_get_default_limit,
             set_values=_set_default_limit,
             is_customized=_value_diverges(_get_default_limit, str(DEFAULT_DESCRIPTION_LIMIT)),
@@ -542,7 +587,8 @@ DESCRIPTION_LIMITS_CONFIG = PanelNode(
                 get_values=lambda guild_id, _t=t: _get_tier_limit(guild_id, _t),
                 set_values=lambda guild_id, vals, _t=t: _set_tier_limit(guild_id, vals, _t),
                 clear_values=lambda guild_id, _t=t: _clear_tier_limit(guild_id, _t),
-                pre_check=lambda inter, gid, _t=t: setup_gatekeeper.get_tier_gate_layout(gid, _t),
+                pre_check=lambda inter, gid, _t=t: _tier_limit_gate(gid, _t),
+                submit_check=lambda inter, gid, value, _t=t: _tier_limit_submit_check(inter, gid, value, _t),
                 modal_title=f"Set {TIER_LABELS[t]} Description Limit",
                 modal_label="Character Limit",
                 modal_placeholder="e.g., 1000  (1-4000)",

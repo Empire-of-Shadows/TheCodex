@@ -4,7 +4,7 @@ Embed Config Actions - Business logic for embed configuration via admin panel.
 All read/write goes through storage.config_manager (GuildConfigManager).
 All embed settings live inside config.embed on the GuildConfig dataclass:
   embed.role_tier          - role-to-tier mapping
-  embed.description_limits - default_limit, limits, tier_limits
+  embed.description_limits - default_limit, tier_limits
   embed.feature_access     - feature -> [tier_names]
   embed.free_color_access  - bool, guild-wide opt-out from color restrictions
 
@@ -149,7 +149,10 @@ class EmbedConfigActions:
 
     # ── Description Limits ───────────────────────────────────────────
 
-    _DL_DEFAULT = {"default_limit": DEFAULT_DESCRIPTION_LIMIT, "limits": {}}
+    # The per-role limits (``limits``, with their writer ``set_description_limit`` and
+    # ``remove_limit``, which nothing called) are gone since round H1 (2026-12-23, owner
+    # ruling "remove it"); migration m23 unsets the stored key.
+    _DL_DEFAULT = {"default_limit": DEFAULT_DESCRIPTION_LIMIT}
 
     @staticmethod
     async def get_description_limits(guild_id: int) -> Dict[str, Any]:
@@ -161,32 +164,12 @@ class EmbedConfigActions:
         return data
 
     @staticmethod
-    async def set_description_limit(guild_id: int, role_id: int, limit: int) -> bool:
-        """Set a description limit for a specific role."""
-        gcm = await _get_gcm()
-        config = await gcm.get_config(guild_id)
-        limits_data = dict(config.embed.get("description_limits", EmbedConfigActions._DL_DEFAULT))
-        limits_data.setdefault("limits", {})[str(role_id)] = limit
-        config.embed["description_limits"] = limits_data
-        return await gcm.save_config(config)
-
-    @staticmethod
     async def set_default_limit(guild_id: int, limit: int) -> bool:
         """Set the default description limit."""
         gcm = await _get_gcm()
         config = await gcm.get_config(guild_id)
         limits_data = dict(config.embed.get("description_limits", EmbedConfigActions._DL_DEFAULT))
         limits_data["default_limit"] = limit
-        config.embed["description_limits"] = limits_data
-        return await gcm.save_config(config)
-
-    @staticmethod
-    async def remove_limit(guild_id: int, role_id: int) -> bool:
-        """Remove a role-specific description limit."""
-        gcm = await _get_gcm()
-        config = await gcm.get_config(guild_id)
-        limits_data = dict(config.embed.get("description_limits", EmbedConfigActions._DL_DEFAULT))
-        limits_data.get("limits", {}).pop(str(role_id), None)
         config.embed["description_limits"] = limits_data
         return await gcm.save_config(config)
 
@@ -290,7 +273,7 @@ class EmbedConfigActions:
 
         # Description limits
         limits = config.embed.get(
-            "description_limits", {"default_limit": DEFAULT_DESCRIPTION_LIMIT, "limits": {}})
+            "description_limits", {"default_limit": DEFAULT_DESCRIPTION_LIMIT})
 
         # Feature access
         features: Dict[str, list] = config.embed.get("feature_access", {})

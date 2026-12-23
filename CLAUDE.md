@@ -517,8 +517,8 @@ TheHost's; unset means every house press reads as unavailable.
   written whole, one audit entry per changed top-level key, refusals in the panel's words
   ("Embed Settings > Default Limit: Limit must be between 1 and 4000."; the tier gate as
   "Tier Not Configured: <the notice>", judged against the roles AFTER the save, so a limit
-  and its tier's first role can go in one save; a CLEAR is always allowed, which the
-  panel's gate does not allow, reported to the owner), a role the save adds checked as one
+  and its tier's first role can go in one save; a CLEAR is always allowed, and since round
+  H1 the panel agrees, below), a role the save adds checked as one
   of the server's (failing closed), and the first tier save switching Embed creation on
   unless the same save sets the switch. The answer carries `notices` (the auto-enable
   message, the empty-tier warning) that the page shows under "Saved". The GET resolves the
@@ -530,6 +530,26 @@ TheHost's; unset means every house press reads as unavailable.
   Mapping's picker for an entry without parts and Description Limits' box for one with.
   The page's tiers come from the layout (`embedTiers`). No recorded dashboard parity case
   changed.
+- **A tier's stored description limit can always be cleared, and the per-role limits are
+  gone** (round H1, 2026-12-23, owner rulings). The rule is `embed_rules.tier_limit_opens`
+  (open while the tier holds a role or a limit is stored for it) and `tier_limit_refusal`
+  (a clear always goes through; a value only while the tier holds a role, "Tier Not
+  Configured"), asked by the panel and by `plan_dashboard_save`. On the panel the Tier N
+  Limit nodes' `pre_check` is `_tier_limit_gate` (the setup gate's cached roles answer, then
+  the stored limit) and their `submit_check` (the admin engine's opt-in form submit gate,
+  round H1) is `_tier_limit_submit_check`, which judges the stored document read with
+  `use_cache=False`, so a form left open while the tier lost its last role is refused; a
+  failed read judges nothing (the setup gates fail open too). Pinned by
+  `test_round_h1_codex.py`. The per-role map `embed.description_limits.limits` is read by
+  nothing and written by no default (`config_manager`, `resolve_embed`,
+  `EmbedConfigActions._DL_DEFAULT`; its dead writers `set_description_limit` /
+  `remove_limit` are deleted): a member's limit is the highest limit of their tiers, else
+  the default. Stored copies ride along through `from_dict` until migration m23 unsets
+  them (after the deploy; `--apply` saves a rollback record first, `--rollback <record>`
+  restores). The dashboard's save still refuses a CHANGED value under that key (the
+  generic unknown-key rule of `plan_dashboard_save`), and accepts it sent back unchanged.
+  "What can I use" names each embed feature by the layout's Feature Access label
+  (`embed_rules.feature_label`); its member-worded `FEATURE_LABELS` list is gone.
 - **Render bespoke flows through `cog._rebind_session_view(ctx.session, layout)`.** A freshly
   built `LayoutView` otherwise loses the panel's author lock and runs on its own 300s timeout
   instead of the session's shared idle timer. (The vendored `info_action` does not do this -
@@ -844,8 +864,7 @@ model and layout (no Discord calls), `helpers/embed_builder_flow.py` the presses
   `storage/settings/embed_rules.py` `EMBED_FEATURES` reads, and with it the loader,
   `create_embed.py`, the panel's Feature Access and the dashboard, since round G3a),
   `FEATURE_DESCRIPTIONS` (`create_embed.py`), `_FEATURE_DESCRIPTIONS`
-  (`admin/views/embed_views.py`, a missing key fails at import), `FEATURE_LABELS` (the
-  member's wording on the dashboard's "What can I use", `dashboard/services/entitlements.py`),
+  (`admin/views/embed_views.py`, a missing key fails at import),
   a `<key>: featureEntry,` line in the dashboard's `sections.tsx` (`test_settings_layout.py`
   fails without it), and `GATED_PARTS` + `_part` / `_restore_part` in the builder.
   `author_field` stays retired (`embed_rules.RETIRED_EMBED_FEATURES`); the author line is

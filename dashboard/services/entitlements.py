@@ -23,30 +23,17 @@ from dashboard._engine.discord_cache import discord_cache
 from dashboard import db
 from storage.log import get_logger
 # The honest flag list and the limits, declared once and read by the bot and the panel
-# too (round G3a, 2026-12-23).
+# too (round G3a, 2026-12-23). Each flag's name is the panel's Feature Access label from
+# the settings layout (round H1, 2026-12-23, owner ruling: members read the panel's
+# names; the member-worded list this page kept is gone).
 from storage.settings.embed_rules import (
     DEFAULT_DESCRIPTION_LIMIT,
     DESCRIPTION_LIMIT_MAX,
     EMBED_FEATURES,
+    feature_label,
 )
 
 logger = get_logger("dashboard.services.entitlements")
-
-#: What a MEMBER reads on "What can I use" for each flag. Worded for the member, not the
-#: admin, so these differ from the settings layout's Feature Access labels on purpose.
-FEATURE_LABELS = {
-    "basic_embed": "Build embeds",
-    "title_link": "Title link",
-    "author_line": "Author line",
-    "image_field": "Thumbnail and large image",
-    "footer_field": "Footer",
-    "embed_fields": "Fields",
-    "timestamp": "Timestamp",
-    "component_message": "Build Components messages",
-    "component_containers": "Containers",
-    "component_dividers": "Dividers",
-    "component_images": "Images in Components messages",
-}
 
 #: Submission statuses still waiting on a moderator (wyr_submissions OPEN_STATUSES).
 _SUBMISSION_OPEN = ("pending", "reviewing")
@@ -108,7 +95,7 @@ async def _embed_section(
         restricted = bool(granting_roles)
         features.append({
             "key": key,
-            "label": FEATURE_LABELS[key],
+            "label": feature_label(key),
             "available": (not restricted) or bool(tiers & grants),
             "restricted": restricted,
         })

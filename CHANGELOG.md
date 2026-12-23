@@ -1,5 +1,29 @@
 # Changelog
 
+## [Unreleased] - 2026-12-23 (embed limits and feature names)
+
+### Fixed
+- **A tier's description limit can always be cleared in `/admin panel`.** Once a tier had
+  lost all its roles, its saved limit could no longer be opened, so it could not be removed
+  there. Now a tier with a saved limit always opens: empty the box to clear it. Typing a new
+  limit for a tier with no roles is still refused with the "Tier Not Configured" notice,
+  and a tier with no roles and no saved limit is refused as soon as you pick it, as before.
+- **A limit can no longer be saved for a tier that lost its last role while the box was
+  open.** If someone removes a tier's last role (in the panel or on the dashboard) while you
+  are typing its limit, saving now shows the "Tier Not Configured" notice instead of saving
+  a limit that would do nothing.
+
+### Changed
+- **Description limits now come only from tiers and the server default.** An older,
+  hidden kind of limit set on single roles could not be seen or changed in `/admin panel` or
+  on the dashboard, but still counted. It is gone: a member's embed text limit is now the
+  highest limit of their tiers, or the server default when none of their tiers has a limit.
+  On a server that still had such a role limit saved, a member who relied on it now gets
+  their tier's limit or the default instead, which can be more or less text than before.
+- **"What can I use" on the dashboard now names the embed builder parts the same way
+  `/admin panel` does** in Feature Access (for example "Basic Embed", "Images" and
+  "Components Message"), so members and admins see one set of names.
+
 ## [Unreleased] - 2026-12-23 (dashboard pages open at the top)
 
 ### Fixed
