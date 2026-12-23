@@ -16,6 +16,12 @@ from .tracker_views import CLEAR_STILL_WORKS
 
 TRACKER_CATEGORIES = ("Updates", "Free", "Prime")
 
+# The Drops Channel screen's description while its picker is hidden (round F1,
+# 2026-12-23): there is no picker "below" until Updates & Drops is switched on.
+DROPS_CHANNEL_HIDDEN_TEXT = (
+    "Posts the daily Prime Gaming drops in a channel. Switch Updates & Drops on to pick it."
+)
+
 
 def build_drops_channel_view(
     settings: Dict[str, Any],
@@ -28,6 +34,7 @@ def build_drops_channel_view(
     notices: Sequence[Tuple[str, Optional[str]]] = (),
     channel_locked: Optional[str] = None,
     on_channel_clear: Optional[Callable[[discord.Interaction], Awaitable[None]]] = None,
+    channel_hidden: bool = False,
 ) -> discord.ui.LayoutView:
     """Build the Drops posting channel configuration view.
 
@@ -39,7 +46,13 @@ def build_drops_channel_view(
 
     Round E3 (2026-12-22, "no dead ends"): with a channel saved, ``on_channel_clear`` adds
     a Clear Channel button that is never greyed out, on or off (a lock never refuses a
-    clear)."""
+    clear).
+
+    Round F1 (2026-12-23, owner ruling "until settings are enabled, hide their
+    settings"): ``channel_hidden`` (``PanelFlow.setting_hidden``) leaves out the current
+    channel, the picker and Clear Channel while Updates & Drops is off; the status, the
+    Enable button and the notices stay. A channel that keeps Updates & Drops from being
+    switched on is never hidden (the flow passes False), so it can still be cleared."""
     builder = AdminLayoutBuilder()
 
     channel_id = settings.get("drops_channel_id")
@@ -55,8 +68,34 @@ def build_drops_channel_view(
 
     builder.add_header("## Drops Channel")
     builder.add_item(readonly_container(discord.ui.TextDisplay(
-        "Select a channel below for daily Prime Gaming drops posts."
+        DROPS_CHANNEL_HIDDEN_TEXT if channel_hidden
+        else "Select a channel below for daily Prime Gaming drops posts."
     )))
+
+    if channel_hidden:
+        hidden_items: list[discord.ui.Item] = [
+            discord.ui.TextDisplay(f"**Status:** {status_display}"),
+        ]
+        if on_toggle is not None:
+            toggle_btn = discord.ui.Button(
+                label="Disable" if enabled else "Enable",
+                style=discord.ButtonStyle.danger if enabled else discord.ButtonStyle.success,
+                custom_id=cid("editor", "toggle", "drops_channel"),
+                disabled=toggle_blocked and not enabled,
+            )
+            toggle_btn.callback = on_toggle
+            hidden_items.append(discord.ui.ActionRow(toggle_btn))
+        builder.add_item(editable_container(*hidden_items))
+        for block in notice_blocks(notices):
+            builder.add_item(block)
+        back_btn = discord.ui.Button(
+            label="Back",
+            style=discord.ButtonStyle.secondary,
+            custom_id=cid("editor", "back", "drops_channel"),
+        )
+        back_btn.callback = on_cancel
+        builder.add_item(discord.ui.ActionRow(back_btn))
+        return builder.build()
 
     channel_select = discord.ui.ChannelSelect(
         placeholder="Select drops posting channel...",
@@ -140,15 +179,38 @@ def build_drops_tracker_view(
     on_cancel: Callable[[discord.Interaction], Awaitable[None]],
     *,
     locked: Optional[str] = None,
+    hidden: bool = False,
 ) -> discord.ui.LayoutView:
     """Build the tracked channels configuration view (Updates/Free/Prime).
 
     Round E1 (2026-12-22): ``locked`` (the manifest lock's text) greys out every picker
     while Updates & Drops is off, and says so. Round E3 ("no dead ends"): the Clear
-    buttons stay usable while it is off, since a lock never refuses a clear."""
+    buttons stay usable while it is off, since a lock never refuses a clear.
+
+    Round F1 (2026-12-23, owner ruling "until settings are enabled, hide their
+    settings"): ``hidden`` (``PanelFlow.setting_hidden``) leaves out the listing, the
+    pickers and the Clear buttons while Updates & Drops is off, and says only the lock's
+    line (this screen has no Enable button). A tracked channel that keeps Updates & Drops
+    from being switched on is never hidden (the flow passes False)."""
     builder = AdminLayoutBuilder()
 
     tracker_channels = settings.get("drops_tracker_channels", {})
+
+    if hidden:
+        builder.add_header("## Tracked Channels")
+        builder.add_item(readonly_container(discord.ui.TextDisplay(
+            "Configure which channels to track for drops statistics."
+        )))
+        if locked:
+            builder.add_item(editable_container(discord.ui.TextDisplay(locked)))
+        back_btn = discord.ui.Button(
+            label="Back",
+            style=discord.ButtonStyle.secondary,
+            custom_id=cid("editor", "back", "drops_tracker"),
+        )
+        back_btn.callback = on_cancel
+        builder.add_item(discord.ui.ActionRow(back_btn))
+        return builder.build()
 
     lines = []
     for category in TRACKER_CATEGORIES:

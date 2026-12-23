@@ -94,7 +94,17 @@ TheHost's; unset means every house press reads as unavailable.
   yourself, or the setting saves and then fails silently at runtime.
 - **Switching a feature on re-checks the bot's permissions against what is STORED**
   (2026-12-17, after a sibling bot's feature was enabled where the bot could not work and
-  nobody was told). WYR's Enable button does it through `permission_feature="wyr"` on its
+  nobody was told). **Superseded in part by round F2** (2026-12-23, owner ruling "a saved
+  setting never prevents enabling"; `saved_never_blocks=True` on the manifest in
+  `storage/settings/permissions.py`): a switch going on is judged on its OWN needs only.
+  What an already saved channel, role or sub-switch lacks no longer refuses Enable or greys
+  it out, on the panel, the bespoke flows (`PanelFlow.switch_on_verdict`) or the dashboard;
+  the feature switches on and its page then shows those problems with the Grant link (the
+  menu's Missing permissions note, `switch_page_note` on New Members, a block per on/off
+  option saved on, the flows' `readiness_notices`; the dashboard save answers them as
+  `permission_warnings`). A switch's own need (Auto-Kick going on without Kick Members)
+  and a setting changed in the same save are still refused. Where each check runs is as
+  below. WYR's Enable button does it through `permission_feature="wyr"` on its
   menu, Member Suggestions' through `permission_feature="wyr_submissions"` on its menu
   (2026-12-21: Enable is refused while the bot cannot post in the stored review channel);
   New Members Processing through the New Members menu's Enable / Disable button (round
@@ -146,8 +156,9 @@ TheHost's; unset means every house press reads as unavailable.
   `permission_lock` (WYR groups, Member Suggestions, New Members, Updates & Drops, Guide)
   and read by the drops and tracker flows (`PanelFlow.lock_text`); while the master switch
   is off a CHANGE to its settings (picking, switching a sub-switch on, the Greeting
-  Builder and Guide uploads) is refused "Setting Locked", and the switch itself, menus and
-  View Status stay usable. **No dead ends** (round E3, 2026-12-22, review fix reported to
+  Builder and Guide uploads) is refused "Setting Locked", and the switch itself stays
+  usable (on the dashboard menus and View Status stay usable too; on the panel they are
+  hidden since round F1, below). **No dead ends** (round E3, 2026-12-22, review fix reported to
   the owner): a lock never refuses a REDUCTION, so a sub-switch saved on can be switched
   off and a set channel or role cleared while the feature is off (the panel's Off choice
   and Clear, the Tag Tracker's Clear Role, the Boost Tracker's and Drops Channel's Clear
@@ -157,12 +168,36 @@ TheHost's; unset means every house press reads as unavailable.
   is not ready because of a saved setting, its note names that setting ("This comes from
   **Auto-Kick New Accounts**, which is switched on: switch it off, or fix the problem
   above."), so an admin can clear it or switch it off and then switch the feature on
-  (pinned end to end by `test_round_e3_codex.py`). A switch the bot could not check (an
+  (pinned end to end by `test_round_e3_codex.py`). Since round F2 there are no such causes
+  for codex: nothing saved holds a master switch back, so the dead end cannot arise and
+  the tests pin that Enable goes through and the page names the problem. A switch the bot could not check (an
   unreadable role list) is never greyed out on the page; the save still checks it.
+  **Hidden while off, on the panel** (round F1, 2026-12-23, owner rulings "until settings
+  are enabled, hide their settings"; `PERMISSION_LOCK_HIDES = True` in
+  `admin/settings/bindings.py`): a locked menu drawn while its feature is off shows only
+  its description, notes, Enable and Done; every child (settings, View Status, the
+  greeting Test, Browse Whitelist, sub-menus) comes back when Enable is pressed. One
+  thing stays: the child holding the master switch (Updates & Drops keeps the Drops
+  Channel screen, which holds its Enable). The engine would also keep a saved setting that
+  keeps the master switch from being ready (round E3's causes, found through the node's
+  `permission_setting` / `permission_switch`); under round F2 codex has none, so nothing
+  else stays. A pick from a page drawn while the
+  feature was on is refused "Setting Locked". The bespoke screens ask
+  `PanelFlow.setting_hidden`: Drops Channel, Tag Tracker and Boost Tracker then show only
+  their Status line, their switch, the notes and Back; Tracked Channels shows its lock
+  line and Back. The write backstops did not change.
+  Pinned by `test_round_f1_codex.py` (parity class (l), `round_f1` markers).
+  **Hidden on the dashboard too** (round F2, 2026-12-23): every `LockedSettings` in
+  `components/settings/sections.tsx` passes the engine's `hides`, so a locked section
+  draws only its switch (no greyed fieldset, no lock line, no reduction buttons); a
+  fieldset holding only locked settings sits inside it so its title hides too (pinned by
+  `test_round_f1_codex.py`).
   The dashboard's Greeting and Guide builders are locked the same way since round E2
   (`builder_lock_text` / `_refuse_while_locked` in `dashboard/routers/builder.py`: GET
   answers `locked`, a PUT while the feature is off is the engine's 422 "Setting Locked" in
-  the lock's words, and `BuilderPage.tsx` greys the builder out under that line).
+  the lock's words); since round F2 `BuilderPage.tsx` draws only that line while locked
+  (no builder, no accent or import controls, shortcuts dead; pinned by
+  `test_round_e2_codex.py`).
   Embed Settings, Announcements, Suggestions, the Info Board and Panel Access have no lock.
   The dashboard reads the same: `GET /guilds/{id}/switch-readiness` (the engine's
   `add_switch_readiness_route`, read gate) feeds `ReadySwitch` / `LockedSettings` /
@@ -181,9 +216,14 @@ TheHost's; unset means every house press reads as unavailable.
   New Accounts" in the panel, the manifest and the dashboard, described "Kicks accounts
   younger than the Account Age Requirement." Panel wording changes are approved entries
   (classes f, g, h, reason "owner ruling 2026-12-22"; round E3 adds (j), the New Members
-  button, and (k), no dead ends) in `permission_parity_approved.json`; dashboard ones in
+  button, and (k), no dead ends; round F1 adds (l), hidden while off, reason "owner ruling
+  2026-12-23"; round F2 adds (m), a saved setting never prevents enabling, `round_f2`
+  markers, unwound by `unwind_round_f2` with `without_saved_never_blocks` for the
+  unflagged control) in `permission_parity_approved.json`; dashboard ones in
   `dashboard_permission_parity_approved.json` (round E3: `lock_only`, a change the lock
-  refuses is not judged further, and `reduction_allowed`).
+  refuses is not judged further, and `reduction_allowed`; round F2: `saved_never_blocks`,
+  18 `round_f2` markers, a "Cannot Enable" refusal of a stored setting became the save
+  with its problems as warnings).
 - **A setting that holds a channel, role or name has no switch of its own** (round E2,
   owner ruling 2026-12-22: "to use the setting the user sets it; to disable it the user
   clears it; the bot ignores unset settings"). The Greeting Messages and Whitelist System
@@ -426,8 +466,8 @@ TheHost's; unset means every house press reads as unavailable.
   recorded from the code before the move; a change is an entry in
   `dashboard_permission_parity_approved.json` of an allowed kind, never a re-record; an
   entry a later round changed keeps its kind and records `round_c: {before, classes}` or
-  `round_d1: {before, ruling, classes, why}` (rounds E1 and E2 likewise, `round_e1` /
-  `round_e2`, each checked by its own test); a `core_wording` change must keep the
+  `round_d1: {before, ruling, classes, why}` (rounds E1, E2, E3 and F2 likewise, `round_e1` /
+  `round_e2` / `round_e3` / `round_f2`, each checked by its own test); a `core_wording` change must keep the
   recording's reasons, as many of each, B14),
   `test_dashboard_enable_permissions.py`, `test_dashboard_required_and_create.py` and
   `test_dashboard_permission_routes.py`.
@@ -629,7 +669,8 @@ TheHost's; unset means every house press reads as unavailable.
   `forget_guild`, the guide cache, the incident store). It keeps what the wipe keeps
   (`settings_audit_log`, `settings_user_privacy`) and posted Discord messages, touches no
   pending-wipe record, timer or retry, is not gated by `owns_stored_data` (an admin's own
-  request in a server this process is in), and needs Manage Server on pick, Confirm and the
+  request in a server this process is in; owner ruling 2026-12-23, "leave it ungated", after
+  the commit's security review suggested the gate: do not add it), and needs Manage Server on pick, Confirm and the
   typed form's submit. Because it calls the wipe, the rule above covers it automatically: new
   stored state added to `_cleanup_guild_data` is deleted here too. Pinned by
   `test_delete_server_data.py`.

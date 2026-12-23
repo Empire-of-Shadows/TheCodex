@@ -32,6 +32,12 @@ Round E3 (2026-12-22, "no dead ends"): each screen has a Clear button while a ro
 channel is saved, usable with the tracker off too. A lock refuses setting or changing a
 value, never clearing it, so a stored role or channel that keeps the tracker from being
 switched on can always be taken back (the readiness note names it).
+
+Round F2 (2026-12-23, owner ruling "a saved setting should never prevent enabling of a
+feature"): switching it on is judged on its own needs only (``PanelFlow.switch_on_verdict``),
+so a saved role or channel the bot cannot use never refuses it; once it is on the screen says what
+that role or channel lacks, with the Grant permissions link (``readiness_notices``). While it is off
+its pickers are hidden with nothing kept back (round F1).
 """
 
 from __future__ import annotations
@@ -124,6 +130,9 @@ class _TagTrackerFlow(PanelFlow):
             notices=notices,
             role_locked=await self.lock_text("tag_tracker.role_id"),
             on_role_clear=self._clear_role,
+            # Round F1 (2026-12-23): hidden while the tracker is off (round F2: nothing
+            # saved keeps it from switching on, so nothing is kept back).
+            role_hidden=await self.setting_hidden("tag_tracker.role_id"),
         )
 
     async def start(self, interaction: discord.Interaction) -> None:
@@ -140,8 +149,9 @@ class _TagTrackerFlow(PanelFlow):
             if not TrackerActions.server_tags_available(self.guild):
                 await self._notice(interaction, "Server Tags Not Available", NO_TAGS_TEXT)
                 return
-            # A stored role must still be one the bot can hand out (2026-12-21).
-            verdict = await self.verdict_for("tag_tracker", overrides={"tag_tracker.enabled": True})
+            # Its own needs only (round F2, 2026-12-23: a saved role never prevents
+            # enabling; a stored role the bot cannot hand out is shown here once on).
+            verdict = await self.switch_on_verdict("tag_tracker", "tag_tracker.enabled")
             if await self.refuse(interaction, verdict, title="Cannot Enable"):
                 return
 
@@ -302,6 +312,9 @@ class _BoostTrackerFlow(PanelFlow):
             notices=notices,
             channel_locked=await self.lock_text("boost.channel_id"),
             on_channel_clear=self._clear_channel,
+            # Round F1 (2026-12-23): hidden while the tracker is off (round F2: nothing
+            # saved keeps it from switching on, so nothing is kept back).
+            channel_hidden=await self.setting_hidden("boost.channel_id"),
         )
 
     async def start(self, interaction: discord.Interaction) -> None:
@@ -313,8 +326,9 @@ class _BoostTrackerFlow(PanelFlow):
         # tracker is off, with no channel a boost is simply not logged
         # (``boost_tracker.py`` :364), and the screen says what is still to pick.
         if enabled:
-            # A stored channel must still be one the bot can post in (2026-12-21).
-            verdict = await self.verdict_for("boost_tracker", overrides={"boost.enabled": True})
+            # Its own needs only (round F2, 2026-12-23: a saved channel never prevents
+            # enabling; a stored channel the bot cannot post in is shown here once on).
+            verdict = await self.switch_on_verdict("boost_tracker", "boost.enabled")
             if await self.refuse(interaction, verdict, title="Cannot Enable"):
                 return
 

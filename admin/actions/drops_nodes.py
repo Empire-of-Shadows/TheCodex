@@ -31,6 +31,12 @@ Round E3 (2026-12-22, "no dead ends"): clearing is never locked. The Drops Chann
 has a Clear Channel button while a channel is saved and the Tracked Channels Clear buttons
 work with Updates & Drops off, so a stored channel that keeps it from being switched on can
 always be taken back.
+
+Round F2 (2026-12-23, owner ruling "a saved setting should never prevent enabling of a
+feature"): switching it on is judged on its own needs only (``PanelFlow.switch_on_verdict``),
+so a saved channel the bot cannot use never refuses it; once it is on the screen says what
+that channel lacks, with the Grant permissions link (``readiness_notices``). While it is off
+its pickers are hidden with nothing kept back (round F1).
 """
 
 from __future__ import annotations
@@ -113,6 +119,9 @@ class _DropsChannelFlow(PanelFlow):
             notices=notices,
             channel_locked=await self.lock_text("drops.channel_id"),
             on_channel_clear=self._clear_channel,
+            # Round F1 (2026-12-23): hidden while Updates & Drops is off (round F2: nothing
+            # saved keeps it from switching on, so nothing is kept back).
+            channel_hidden=await self.setting_hidden("drops.channel_id"),
         )
 
     async def start(self, interaction: discord.Interaction) -> None:
@@ -170,8 +179,10 @@ class _DropsChannelFlow(PanelFlow):
         settings = await DropsActions.get_drops_settings(self.guild.id)
         enabled = bool(settings.get("drops_enabled", False))
         if not enabled:
-            # The stored channels must still be ones the bot can use (2026-12-21).
-            verdict = await self.verdict_for("drops", overrides={"drops.enabled": True})
+            # Judged on its own needs only (round F2, 2026-12-23, owner ruling "a saved
+            # setting should never prevent enabling"): a stored channel the bot cannot use
+            # is shown on this screen once it is on (``readiness_notices``).
+            verdict = await self.switch_on_verdict("drops", "drops.enabled")
             if await self.refuse(interaction, verdict, title="Cannot Enable"):
                 return
         if not self._allowed(interaction):
@@ -255,6 +266,9 @@ class _DropsTrackerFlow(PanelFlow):
             on_remove=self._clear_category,
             on_cancel=self._back_to_parent,
             locked=await self.lock_text("drops.tracker_channels"),
+            # Round F1 (2026-12-23): hidden while Updates & Drops is off (round F2: nothing
+            # saved keeps it from switching on, so nothing is kept back).
+            hidden=await self.setting_hidden("drops.tracker_channels"),
         )
 
     async def start(self, interaction: discord.Interaction) -> None:

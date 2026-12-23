@@ -463,4 +463,8 @@ MANIFEST = Manifest(
         PANEL_ACCESS,
     ),
     locks=LOCKS,
+    # Round F2 (2026-12-23, owner ruling "a saved setting should never prevent enabling of
+    # a feature"): switching a feature on is judged on its own needs only; what a saved
+    # channel, role or sub-switch lacks is shown on the feature's page once it is on.
+    saved_never_blocks=True,
 )

@@ -68,6 +68,14 @@ import { NO_SERVER_TAGS, hasValue, type FieldErrors } from "./requirements";
  * section offers a way out for what is on or set inside it (`waysOut`: switch a sub-switch
  * off, clear a channel or role), and a switch that is on in the SAVED settings (`stored`)
  * is never greyed out, so one unticked by mistake can be ticked back.
+ *
+ * Round F2 (2026-12-23, owner rulings "until settings are enabled, hide their settings" and
+ * "a saved setting should never prevent enabling of a feature"): every locked section
+ * passes `hides`, so while its feature is off it draws nothing and the section shows only
+ * the feature's switch; a fieldset holding nothing but a locked section sits inside it, so
+ * its title goes too. Switching the feature on draws everything as before. Nothing saved
+ * can keep a switch from going on, so the way-out buttons (`waysOut`) are never drawn
+ * while hidden; what a saved setting lacks comes back with the save as its warnings.
  */
 
 /** What a form needs to judge its switches before a press (`useSwitchReadiness`). */
@@ -227,6 +235,7 @@ export function WyrSectionForm({
         <LockedSettings
           locked={wyrLocked}
           label="Would You Rather"
+          hides
           reductions={waysOut(
             ["Notification Offer", "switch_off", value.subscribe_prompt_enabled,
               () => onChange({ ...value, subscribe_prompt_enabled: false })],
@@ -261,8 +270,8 @@ export function WyrSectionForm({
         </LockedSettings>
       </Fieldset>
 
+      <LockedSettings locked={wyrLocked} label="Would You Rather" hides>
       <Fieldset title="Schedule">
-        <LockedSettings locked={wyrLocked} label="Would You Rather">
         <FRow>
           <OptionSelect<number>
             label="Post Hour"
@@ -291,11 +300,11 @@ export function WyrSectionForm({
             description="NSFW questions are only posted in age-restricted channels. If the WYR channel is not age-restricted, SFW questions are posted instead."
           />
         </FRow>
-        </LockedSettings>
       </Fieldset>
+      </LockedSettings>
 
+      <LockedSettings locked={wyrLocked} label="Would You Rather" hides>
       <Fieldset title="Questions">
-        <LockedSettings locked={wyrLocked} label="Would You Rather">
         <FRow>
           <OptionSelect<string>
             label="Where questions come from"
@@ -313,8 +322,8 @@ export function WyrSectionForm({
             description="A question of a type you have not ticked stays in the bank and is never posted. At least one type has to stay ticked."
           />
         </FRow>
-        </LockedSettings>
       </Fieldset>
+      </LockedSettings>
 
       <Fieldset title="Member suggestions">
         <FRow>
@@ -331,6 +340,7 @@ export function WyrSectionForm({
         <LockedSettings
           locked={suggestionsLocked}
           label="Member Suggestions"
+          hides
           reductions={waysOut(
             ["Suggestion review channel", "clear", value.submission_review_channel_id,
               () => onChange({ ...value, submission_review_channel_id: null })],
@@ -367,8 +377,8 @@ export function WyrSectionForm({
         </LockedSettings>
       </Fieldset>
 
+      <LockedSettings locked={wyrLocked} label="Would You Rather" hides>
       <Fieldset title="Discussion threads">
-        <LockedSettings locked={wyrLocked} label="Would You Rather">
         <p className="muted" style={{ margin: 0 }}>
           Each question type gets its own thread wording, because a Would You Rather
           template lists its options and would leave empty numbering behind on a
@@ -440,8 +450,8 @@ export function WyrSectionForm({
             description="Days before old message-question mappings are pruned."
           />
         </FRow>
-        </LockedSettings>
       </Fieldset>
+      </LockedSettings>
     </>
   );
 }
@@ -501,6 +511,7 @@ export function NewMembersSectionForm({
         <LockedSettings
           locked={locked}
           label="New Members Processing"
+          hides
           reductions={waysOut(
             ["Auto-Kick New Accounts", "switch_off", value.auto_kick,
               () => onChange({ ...value, auto_kick: false })],
@@ -530,15 +541,16 @@ export function NewMembersSectionForm({
           switch. Setting the channel or role is what turns each on, clearing it stops it
           (the bot's greeting_is_on / whitelist_is_on, requirements.ts greetingOn /
           whitelistOn). Both stay locked while New Members Processing is off. */}
+      <LockedSettings
+        locked={locked}
+        label="New Members Processing"
+        hides
+        reductions={waysOut(
+          ["Greeting Channel", "clear", value.greeting_channel_id,
+            () => onChange({ ...value, greeting_channel_id: null })],
+        )}
+      >
       <Fieldset title="Greeting">
-        <LockedSettings
-          locked={locked}
-          label="New Members Processing"
-          reductions={waysOut(
-            ["Greeting Channel", "clear", value.greeting_channel_id,
-              () => onChange({ ...value, greeting_channel_id: null })],
-          )}
-        >
           <FRow>
             <ChannelField
               label="Greeting Channel"
@@ -549,24 +561,25 @@ export function NewMembersSectionForm({
               description="Setting a channel turns greetings on. Clear it to stop them."
             />
           </FRow>
-        </LockedSettings>
         <p className="muted" style={{ margin: 0 }}>
           What the greeting actually says is put together in the{" "}
           <Link to={adminHref(`/settings/guilds/${guildId}/builder?mode=greeting`)}>builder</Link>.
         </p>
       </Fieldset>
+      </LockedSettings>
 
+      <LockedSettings
+        locked={locked}
+        label="New Members Processing"
+        hides
+        reductions={waysOut(
+          ["Whitelist Role", "clear", value.whitelist_role_id,
+            () => onChange({ ...value, whitelist_role_id: null })],
+          ["Whitelist Role Name", "clear", value.whitelist_role_name,
+            () => onChange({ ...value, whitelist_role_name: "" })],
+        )}
+      >
       <Fieldset title="Starter role">
-        <LockedSettings
-          locked={locked}
-          label="New Members Processing"
-          reductions={waysOut(
-            ["Whitelist Role", "clear", value.whitelist_role_id,
-              () => onChange({ ...value, whitelist_role_id: null })],
-            ["Whitelist Role Name", "clear", value.whitelist_role_name,
-              () => onChange({ ...value, whitelist_role_name: "" })],
-          )}
-        >
         <FRow>
           <RoleField
             label="Whitelist Role"
@@ -585,8 +598,8 @@ export function NewMembersSectionForm({
             description="Only used when no Whitelist Role is picked above: the bot gives an existing role with exactly this name. It never creates one. A name also turns the whitelist on. Clearing the Whitelist Role also clears this name, so a blank name finds no role."
           />
         </FRow>
-        </LockedSettings>
       </Fieldset>
+      </LockedSettings>
     </>
   );
 }
@@ -688,6 +701,7 @@ export function DropsSectionForm({
         <LockedSettings
           locked={locked}
           label="Updates & Drops"
+          hides
           reductions={waysOut(
             ["Drops Channel", "clear", value.channel_id, () => onChange({ ...value, channel_id: null })],
             ["Manager Role", "clear", value.manager_role_id,
@@ -713,17 +727,18 @@ export function DropsSectionForm({
         </LockedSettings>
       </Fieldset>
 
+      <LockedSettings
+        locked={locked}
+        label="Updates & Drops"
+        hides
+        reductions={waysOut(
+          ...DROPS_TRACKER_BUCKETS.map((bucket): [string, "clear", unknown, () => void] => [
+            bucket, "clear", tracker[bucket] ?? null,
+            () => onChange({ ...value, tracker_channels: { ...tracker, [bucket]: null } }),
+          ]),
+        )}
+      >
       <Fieldset title="Tracker Channels">
-        <LockedSettings
-          locked={locked}
-          label="Updates & Drops"
-          reductions={waysOut(
-            ...DROPS_TRACKER_BUCKETS.map((bucket): [string, "clear", unknown, () => void] => [
-              bucket, "clear", tracker[bucket] ?? null,
-              () => onChange({ ...value, tracker_channels: { ...tracker, [bucket]: null } }),
-            ]),
-          )}
-        >
         <p className="muted" style={{ margin: 0 }}>
           Each of these keeps its own running list in the channel you pick, so
           members can scroll back through one kind of drop without the others in
@@ -746,11 +761,11 @@ export function DropsSectionForm({
             />
           ))}
         </FRow>
-        </LockedSettings>
       </Fieldset>
+      </LockedSettings>
 
+      <LockedSettings locked={locked} label="Updates & Drops" hides>
       <Fieldset title="Schedule">
-        <LockedSettings locked={locked} label="Updates & Drops">
         <FRow>
           <OptionSelect<number>
             label="Post Hour"
@@ -772,8 +787,8 @@ export function DropsSectionForm({
             onChange={(v) => onChange({ ...value, timezone: v })}
           />
         </FRow>
-        </LockedSettings>
       </Fieldset>
+      </LockedSettings>
     </>
   );
 }
@@ -906,6 +921,7 @@ export function GuideSectionForm({
       <LockedSettings
         locked={!value.enabled}
         label="Guide"
+        hides
         reductions={waysOut(
           ["Guide Channel", "clear", value.channel_id, () => onChange({ ...value, channel_id: null })],
         )}
@@ -1020,6 +1036,7 @@ export function TrackersSectionForm({
         <LockedSettings
           locked={!tag.enabled}
           label="Tag Tracker"
+          hides
           reductions={waysOut(
             ["Tag Role", "clear", tag.role_id, () => onTagChange({ ...tag, role_id: null })],
           )}
@@ -1053,6 +1070,7 @@ export function TrackersSectionForm({
         <LockedSettings
           locked={!boost.enabled}
           label="Boost Tracker"
+          hides
           reductions={waysOut(
             ["Boost Log Channel", "clear", boost.channel_id,
               () => onBoostChange({ ...boost, channel_id: null })],

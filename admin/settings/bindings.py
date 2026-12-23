@@ -73,6 +73,13 @@ PERMISSION_GRANT_LINKS: bool = True
 # it still waits for. The press itself is still refused as before (the backstop).
 PERMISSION_READINESS: bool = True
 
+# Opt-in (round F1, 2026-12-23, owner rulings "until settings are enabled, hide their
+# settings"): while a feature is off its menu shows only its description, notes, Enable
+# and Done; its settings, View Status, tests, lists and sub-menus come back when it is
+# switched on. A saved setting that keeps the feature from switching on stays visible so
+# it can be cleared or switched off. The flows ask ``PanelFlow.setting_hidden``.
+PERMISSION_LOCK_HIDES: bool = True
+
 
 # ── Permission manifest (2026-12-21) ───────────────────────────────────────────
 # The panel's permission checks come from storage/settings/permissions.py (MANIFEST)

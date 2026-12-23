@@ -22,6 +22,10 @@ _BOOSTERS_BODY_BUDGET = 3400
 # screens (``drops_views``).
 CLEAR_STILL_WORKS = "You can still clear it."
 
+# The Boost Tracker screen's description while its picker is hidden (round F1,
+# 2026-12-23): there is no picker "below" until Boost Tracker is switched on.
+BOOST_HIDDEN_TEXT = "Logs boost events to a channel. Switch Boost Tracker on to pick it."
+
 # Shown when a server cannot have a tag, or nobody wears it yet (2026-11-20).
 NO_TAGS_TEXT = (
     "This server cannot have a server tag yet. Server tags are a boost perk: once "
@@ -62,6 +66,7 @@ def build_tag_tracker_settings_view(
     notices: Sequence[Tuple[str, Optional[str]]] = (),
     role_locked: Optional[str] = None,
     on_role_clear: Optional[Callable[[discord.Interaction], Awaitable[None]]] = None,
+    role_hidden: bool = False,
 ) -> discord.ui.LayoutView:
     """Build the Tag Tracker settings view.
 
@@ -76,6 +81,12 @@ def build_tag_tracker_settings_view(
     Round E3 (2026-12-22, "no dead ends"): with a role saved, ``on_role_clear`` adds a
     Clear Role button that is never greyed out, feature on or off, so a role the bot cannot
     hand out can always be taken back (a lock never refuses a clear).
+
+    Round F1 (2026-12-23, owner ruling "until settings are enabled, hide their
+    settings"): ``role_hidden`` (``PanelFlow.setting_hidden``) leaves out the Tracked Role
+    and Server Tag lines, Refresh Tag, Clear Role and the role picker while the tracker is
+    off; the status, the switch and the notices stay. A role that keeps Tag Tracker from
+    being switched on is never hidden (the flow passes False), so it can still be cleared.
     """
     builder = AdminLayoutBuilder()
 
@@ -115,6 +126,22 @@ def build_tag_tracker_settings_view(
         await on_toggle(interaction, not enabled)
 
     toggle_btn.callback = toggle_callback
+
+    if role_hidden:
+        builder.add_item(editable_container(
+            discord.ui.TextDisplay(f"**Status:** {'Enabled' if enabled else 'Disabled'}"),
+            discord.ui.ActionRow(toggle_btn),
+        ))
+        for block in notice_blocks(notices):
+            builder.add_item(block)
+        back_btn = discord.ui.Button(
+            label="Back",
+            style=discord.ButtonStyle.secondary,
+            custom_id=cid("editor", "back", "tag_tracker"),
+        )
+        back_btn.callback = on_cancel
+        builder.add_item(discord.ui.ActionRow(back_btn))
+        return builder.build()
 
     detect_btn = discord.ui.Button(
         label="Refresh Tag",
@@ -200,11 +227,14 @@ def build_boost_tracker_settings_view(
     notices: Sequence[Tuple[str, Optional[str]]] = (),
     channel_locked: Optional[str] = None,
     on_channel_clear: Optional[Callable[[discord.Interaction], Awaitable[None]]] = None,
+    channel_hidden: bool = False,
 ) -> discord.ui.LayoutView:
     """Build the Boost Tracker settings view.
 
     Round E1 (2026-12-22): ``toggle_blocked``, ``notices`` and ``channel_locked`` as for
-    the Tag Tracker view; round E3 ``on_channel_clear`` as its ``on_role_clear``."""
+    the Tag Tracker view; round E3 ``on_channel_clear`` as its ``on_role_clear``; round F1
+    (2026-12-23) ``channel_hidden`` as its ``role_hidden``: the Boost Log Channel line,
+    Clear Channel and the picker are left out while the tracker is off."""
     builder = AdminLayoutBuilder()
 
     enabled = settings.get("boost_enabled", False)
@@ -218,7 +248,7 @@ def build_boost_tracker_settings_view(
 
     builder.add_header("## Boost Tracker Settings")
     builder.add_item(readonly_container(discord.ui.TextDisplay(
-        "Select a channel below to log boost events."
+        BOOST_HIDDEN_TEXT if channel_hidden else "Select a channel below to log boost events."
     )))
 
     toggle_btn = discord.ui.Button(
@@ -233,6 +263,22 @@ def build_boost_tracker_settings_view(
         await on_toggle(interaction, not enabled)
 
     toggle_btn.callback = toggle_callback
+
+    if channel_hidden:
+        builder.add_item(editable_container(
+            discord.ui.TextDisplay(f"**Status:** {'Enabled' if enabled else 'Disabled'}"),
+            discord.ui.ActionRow(toggle_btn),
+        ))
+        for block in notice_blocks(notices):
+            builder.add_item(block)
+        back_btn = discord.ui.Button(
+            label="Back",
+            style=discord.ButtonStyle.secondary,
+            custom_id=cid("editor", "back", "boost_tracker"),
+        )
+        back_btn.callback = on_cancel
+        builder.add_item(discord.ui.ActionRow(back_btn))
+        return builder.build()
 
     channel_select = discord.ui.ChannelSelect(
         placeholder="Select boost log channel...",

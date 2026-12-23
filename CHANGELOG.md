@@ -1,5 +1,27 @@
 # Changelog
 
+## [Unreleased] - 2026-12-23 (a feature's settings appear once it is on)
+
+### Changed
+- **A feature's settings stay out of the way until you switch it on.** In `/admin panel`,
+  the pages for Would You Rather, Member Suggestions, New Members, Updates & Drops and the
+  Guide now show only what the feature does, any notes and the Enable button while the
+  feature is off. Press Enable and the page fills in with every setting, exactly as before,
+  including View Status, the greeting Test, Browse Whitelist and the sub-menus. Press
+  Disable and they tuck away again. The Drops Channel, Tracked Channels, Tag Tracker and
+  Boost Tracker screens work the same way: their pickers and Clear buttons appear once the
+  feature is on.
+- **The web dashboard works the same way.** While a feature is off its section shows only
+  its on switch; switch it on and every setting appears. The greeting and guide builders
+  show only a line asking you to switch the feature on first.
+- **Switching a feature on always works.** Something you saved earlier can no longer stop
+  you. If a saved setting needs attention (for example Auto-Kick New Accounts left on while
+  the bot cannot kick members, or a channel the bot cannot post in), the feature still
+  switches on and its page tells you right away what is missing, with a Grant permissions
+  button to fix it. On the dashboard the same message appears after you save.
+- Your saved settings are kept while a feature is off. Nothing is deleted, they are only
+  hidden.
+
 ## [Unreleased] - 2026-12-22 (start a server over from scratch)
 
 ### Added
@@ -42,6 +64,8 @@
   that is the setting's Off choice or Clear (Tag Tracker, Boost Tracker and the Drops
   Channel now have a Clear button too); on the dashboard a locked section shows a button for
   each setting you can still switch off or clear. Then the feature switches on normally.
+  (Changed 2026-12-23: a saved setting no longer keeps a feature from switching on at all,
+  see the entry above.)
 - **A switch the bot could not check is no longer greyed out on the dashboard.** If the bot
   could not read your server's roles for a moment, the switch stays usable and says the check
   will run again when you save, instead of locking you out.

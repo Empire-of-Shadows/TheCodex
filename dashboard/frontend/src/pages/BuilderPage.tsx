@@ -1600,16 +1600,18 @@ export default function BuilderPage() {
               Board
             </button>
           </div>
-          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--dc-text-muted)" }}>
-            Accent
-            <input
-              type="color"
-              value={accentColor || (mode === "greeting" ? "#5865f2" : BOARD_DEFAULT_ACCENT)}
-              onChange={(e) => setAccentColor(e.target.value)}
-              disabled={!!lockedText}
-              style={{ width: 28, height: 28, border: "none", background: "none", cursor: "pointer" }}
-            />
-          </label>
+          {/* Round F2 (2026-12-23): nothing to edit is drawn while the feature is off. */}
+          {!lockedText && (
+            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--dc-text-muted)" }}>
+              Accent
+              <input
+                type="color"
+                value={accentColor || (mode === "greeting" ? "#5865f2" : BOARD_DEFAULT_ACCENT)}
+                onChange={(e) => setAccentColor(e.target.value)}
+                style={{ width: 28, height: 28, border: "none", background: "none", cursor: "pointer" }}
+              />
+            </label>
+          )}
           <input
             ref={fileInputRef}
             type="file"
@@ -1617,14 +1619,15 @@ export default function BuilderPage() {
             style={{ display: "none" }}
             onChange={handleImport}
           />
-          <button
-            className="btn btn-secondary"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={!!lockedText}
-            style={{ fontSize: 12 }}
-          >
-            Import JSON
-          </button>
+          {!lockedText && (
+            <button
+              className="btn btn-secondary"
+              onClick={() => fileInputRef.current?.click()}
+              style={{ fontSize: 12 }}
+            >
+              Import JSON
+            </button>
+          )}
           <button className="btn btn-secondary" onClick={handleExport} style={{ fontSize: 12 }}>
             Export JSON
           </button>
@@ -1654,13 +1657,15 @@ export default function BuilderPage() {
       </header>
 
       {/* Round E2 (2026-12-22): a locked builder says why under the header, in the
-          lock's words (the settings page's LockedSettings line), and takes no edits. */}
+          lock's words, and takes no edits. Round F2 (2026-12-23, owner ruling "until
+          settings are enabled, hide their settings"): the builder itself is not drawn
+          while the feature is off, only this line; switching the feature on brings it
+          back as it was. The keyboard shortcuts stay dead while locked (onKey). */}
       {lockedText ? (
         <p className="eos-muted eos-locked-settings__line builder-locked-line" role="note" data-locked="true">
           {lockedText}
         </p>
-      ) : null}
-
+      ) : (
       <DndContext
         sensors={sensors}
         onDragStart={onDragStart}
@@ -1670,10 +1675,8 @@ export default function BuilderPage() {
         onDragCancel={onDragCancel}
       >
         <div
-          className={`builder-layout${simulating ? " simulating" : ""}${lockedText ? " builder-layout--locked" : ""}`}
+          className={`builder-layout${simulating ? " simulating" : ""}`}
           style={{ "--panel-width": `${panelWidth}px` } as React.CSSProperties}
-          inert={!!lockedText}
-          aria-disabled={lockedText ? true : undefined}
         >
           {/* Left sidebar */}
           {!simulating && (
@@ -1846,6 +1849,7 @@ export default function BuilderPage() {
           ) : null}
         </DragOverlay>
       </DndContext>
+      )}
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
 
