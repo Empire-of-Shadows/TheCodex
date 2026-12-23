@@ -38,6 +38,7 @@ from Features.ce_utilities.helpers.embed_builder import (
     custom_id,
     is_edit,
 )
+from storage.settings.color_rules import UNNAMED_SET
 
 KIND = "components"
 
@@ -578,7 +579,7 @@ def _color_rows(draft: dict, access: BuilderAccess, block: dict) -> list[ui.Acti
             min_values=1, max_values=1,
             options=[
                 discord.SelectOption(
-                    label=(cs.get("name") or "Unnamed set")[:100], value=str(i),
+                    label=(cs.get("name") or UNNAMED_SET)[:100], value=str(i),
                     description=f"{len(cs.get('colors', []))} colors"[:100],
                     default=(i == chosen),
                 )

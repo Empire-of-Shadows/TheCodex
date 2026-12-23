@@ -550,6 +550,53 @@ TheHost's; unset means every house press reads as unavailable.
   generic unknown-key rule of `plan_dashboard_save`), and accepts it sent back unchanged.
   "What can I use" names each embed feature by the layout's Feature Access label
   (`embed_rules.feature_label`); its member-worded `FEATURE_LABELS` list is gone.
+- **Color Sets' rules and words are declared once** (round G3b step 1, 2026-12-23; the
+  dashboard half follows, with a draft and a Save button there, owner ruling 2026-12-23).
+  `storage/settings/color_rules.py` (no discord, no database seam) holds the limits
+  (`MAX_COLORS_PER_SET` 25, pinned equal to the builder's `MAX_SELECT_OPTIONS`; at least
+  one color; name 50, colors text 500, default color text 50, the panel forms' limits),
+  `DEFAULT_TIER_PRESETS` / `seed_presets` / `normalize_colors`, every refusal, notice and
+  confirmation the section shows (`(title, body)` pairs or small format functions), and
+  pure planners raising `ColorRefused` (`title`, `body`, `code`): `read_default_color`,
+  `read_colors`, `check_new_set_size`, `check_name_free`, `plan_create`, `plan_add` /
+  `plan_add_colors`, `pick_removal`, `plan_remove`, `plan_tier_change` /
+  `plan_role_change` (only what the picker showed is removed), `missing_targets`. Each
+  step stands alone so a panel action calls them in its old order (the name is read only
+  once the colors pass) and a batched save can call the composites; the panel routes on
+  `code` (Already Present is a plain notice, the rest keep Try Again). `color_set_nodes`,
+  `color_views` and `color_set_actions` read it, with no change in behaviour or wording;
+  discord components and database calls stay where they were.
+  Pinned by `test_round_g3b1_codex.py` (the old literals copied in and compared, the
+  planners, panel flows whose whole bodies are checked).
+  **A new set's name holds at least `SET_NAME_MIN` (2) characters once trimmed** (owner
+  ruling 2026-12-23): `check_name_length` ("Name Too Short", code `name_too_short`) is judged
+  FIRST on create, before the colors are read, by `plan_create` and by the panel's
+  `_submit_create` (Try Again keeps what was typed); the create form's name box has
+  `min_length=SET_NAME_MIN` (Discord counts spaces, so the trimmed check is the rule). Create
+  only: saved sets keep their names (there is no rename).
+  **One store for both processes** (step 2): `storage/settings/color_store.py` makes every read
+  and write of the two collections on RAW async collections (the bot passes
+  `get_collection_manager(key).collection`, the dashboard `dashboard/db.py`
+  `color_sets()` / `color_set_assignments()`), doing what the collection manager did call for
+  call (`with_retry` 3 / 2, the `created_at` / `updated_at` stamps, its success rules) and
+  raising on failure; `ColorSetActions` is a thin delegate that keeps every name, signature
+  and failure value. The manager's cache drop after a write is not repeated: nothing reads
+  these collections through the cache (pinned). `claim_seed_and_seed` is the dashboard's
+  starter palettes: one conditional write claims `color_tiers_seeded` (with `updated_at`), only
+  its winner seeds, a server holding a set is only marked. The panel keeps `ensure_seeded`
+  (flag through the config cache, seed, mark through `GuildConfigManager`); the unique
+  `(guild_id, name)` index stops a second copy when both seed at once. Pinned by
+  `test_round_g3b2_codex.py`, whose call log `round_g3b2_color_store_parity.json` was recorded
+  once from commit ba34683's `ColorSetActions` and is never re-recorded.
+  **The dashboard's save planner** (step 3): `plan_color_save(stored, sent, live_role_ids=)`
+  judges the whole draft before any write (shape, then the setup gate, the default color, Free
+  colors, then each set in draft order) with the step 1 planners and answers a
+  `ColorSavePlan` (config `$set`s, set deletes before inserts, color updates with the colors as
+  read, assignment changes, `added_roles` for the route's role check, the panel's audit
+  entries, notices, `seed`, `confirmations` in the panel's words); the first refusal raises
+  `ColorSaveRefused(set_key, title, body, code)`. A set's role pick holds at most
+  `SET_ROLE_PICK_MAX` (25, the panel's picker) unless the list was already longer. Pinned by
+  `test_round_g3b3_codex.py`. No route or page uses it yet.
 - **Render bespoke flows through `cog._rebind_session_view(ctx.session, layout)`.** A freshly
   built `LayoutView` otherwise loses the panel's author lock and runs on its own 300s timeout
   instead of the session's shared idle timer. (The vendored `info_action` does not do this -

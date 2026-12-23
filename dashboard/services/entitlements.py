@@ -32,6 +32,7 @@ from storage.settings.embed_rules import (
     EMBED_FEATURES,
     feature_label,
 )
+from storage.settings.color_rules import UNNAMED_SET
 
 logger = get_logger("dashboard.services.entitlements")
 
@@ -158,7 +159,7 @@ async def _member_color_sets(
             value = _hex(color.get("value"))
             if name and value:
                 colors[str(name)] = value
-        sets.append({"name": doc.get("name") or "Unnamed set", "colors": colors})
+        sets.append({"name": doc.get("name") or UNNAMED_SET, "colors": colors})
     return sets
 
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased] - 2026-12-23 (color set names)
+
+### Changed
+- **A new color set needs a name of at least 2 characters.** Creating a color set in
+  `/admin panel` with an empty name, a name of only spaces or a single character is now
+  refused with a "Name Too Short" notice, and **Try Again** brings back what you typed.
+  Color sets you already have keep their names.
+
 ## [Unreleased] - 2026-12-23 (embed limits and feature names)
 
 ### Fixed

@@ -31,7 +31,16 @@ import discord
 from ..auth import ensure_panel_access
 from .base import SupportAwareModal, cid
 from Features.ce_utilities.color_normalizer import color_int_to_hex
-from Features.ce_utilities.helpers.embed_builder import MAX_SELECT_OPTIONS as MEMBER_COLOR_PICKER_LIMIT
+from storage.settings.color_rules import (
+    COLORS_TEXT_MAX,
+    DEFAULT_COLOR_TEXT_MAX,
+    MAX_COLORS_PER_SET,
+    SET_NAME_MAX,
+    SET_NAME_MIN,
+    SETUP_TEXT,
+    UNNAMED_SET,
+    free_status_text,
+)
 from storage.settings.embed_rules import TIERS, tier_label
 
 
@@ -48,9 +57,9 @@ SELECT_OPTION_LIMIT = 25
 SETS_PER_PAGE = SELECT_OPTION_LIMIT - 3
 # Colors listed (and offered for removal) per page of an open set.
 COLORS_PER_PAGE = SELECT_OPTION_LIMIT
-# The member-facing color picker (``embed_confirm.py``) shows this many colors of a
-# set, so a set may not be given more from the panel.
-MAX_COLORS_PER_SET = MEMBER_COLOR_PICKER_LIMIT
+# The member-facing color picker (``embed_confirm.py``) shows MAX_COLORS_PER_SET colors
+# of a set, so a set may not be given more from the panel (declared in
+# storage/settings/color_rules.py, pinned equal to the builder's MAX_SELECT_OPTIONS).
 
 # The fixed entries of the section's dropdown. A set's value is its id (a hex
 # ObjectId), which can never start with a colon.
@@ -117,7 +126,7 @@ class DefaultColorModal(SupportAwareModal):
         # or rgb(). Color names are not accepted.
         placeholder="A hex code like #FF0000 or #F00, or rgb(255, 0, 0)",
         required=True,
-        max_length=50,
+        max_length=DEFAULT_COLOR_TEXT_MAX,
     )
 
     def __init__(
@@ -149,13 +158,16 @@ class ColorSetCreateModal(SupportAwareModal, title="Create Color Set"):
         label="Set Name",
         placeholder="e.g. Premium Colors, Staff Palette",
         required=True,
-        max_length=50,
+        # Discord counts spaces; the real rule is judged on the trimmed name
+        # (color_rules.check_name_length).
+        min_length=SET_NAME_MIN,
+        max_length=SET_NAME_MAX,
     )
     colors_input = discord.ui.TextInput(
         label="Colors (one per line: Name: #HEX or rgb())",
         placeholder="Crimson Red: #DC143C\nOcean Blue: rgb(0, 100, 200)\nGold: #FFD700",
         required=True,
-        max_length=500,
+        max_length=COLORS_TEXT_MAX,
         style=discord.TextStyle.paragraph,
     )
 
@@ -169,9 +181,9 @@ class ColorSetCreateModal(SupportAwareModal, title="Create Color Set"):
         super().__init__()
         self._callback = callback
         if name:
-            self.name_input.default = name[:50]
+            self.name_input.default = name[:SET_NAME_MAX]
         if colors:
-            self.colors_input.default = colors[:500]
+            self.colors_input.default = colors[:COLORS_TEXT_MAX]
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         # Checked on the submit's own member (see DefaultColorModal.on_submit).
@@ -193,7 +205,7 @@ class ColorAddModal(SupportAwareModal, title="Add Colors"):
         label="Colors (one per line: Name: #HEX or rgb())",
         placeholder="Crimson Red: #DC143C\nOcean Blue: rgb(0, 100, 200)",
         required=True,
-        max_length=500,
+        max_length=COLORS_TEXT_MAX,
         style=discord.TextStyle.paragraph,
     )
 
@@ -206,7 +218,7 @@ class ColorAddModal(SupportAwareModal, title="Add Colors"):
         super().__init__()
         self._callback = callback
         if colors:
-            self.colors_input.default = colors[:500]
+            self.colors_input.default = colors[:COLORS_TEXT_MAX]
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         # Checked on the submit's own member (see DefaultColorModal.on_submit).
@@ -216,14 +228,8 @@ class ColorAddModal(SupportAwareModal, title="Add Colors"):
 
 
 # -- Section items ---------------------------------------------------------------
-
-SETUP_TEXT = (
-    "**Color Sets - Setup Required**\n"
-    "Before managing Color Sets, you must set a **server default color**.\n\n"
-    "This is a base color that **every member** always has access to, "
-    "regardless of their tier or role assignments. Think of it as your server's theme color.\n\n"
-    "You can change it at any time from the Color Sets section."
-)
+# The section's words (SETUP_TEXT, the Free colors lines) are declared once in
+# storage/settings/color_rules.py.
 
 
 def build_setup_items(on_set_default: Callback) -> List[discord.ui.Item]:
@@ -261,7 +267,7 @@ def build_main_select_row(
     for color_set in page_sets:
         set_id = color_set["set_id"]
         options.append(discord.SelectOption(
-            label=(color_set.get("name") or "Unnamed set")[:_OPTION_TEXT_LIMIT],
+            label=(color_set.get("name") or UNNAMED_SET)[:_OPTION_TEXT_LIMIT],
             value=set_id,
             description=set_descriptions.get(set_id, "")[:_OPTION_TEXT_LIMIT] or None,
             default=open_value == set_id,
@@ -294,18 +300,8 @@ def build_sets_pager_row(page: int, pages: int, on_prev: Callback, on_next: Call
 
 
 def build_free_color_items(free_on: bool, on_on: Callback, on_off: Callback) -> List[discord.ui.Item]:
-    if free_on:
-        status = (
-            "**Free colors:** On - every member can use any color, "
-            "so your color sets are not limiting anyone right now."
-        )
-    else:
-        status = (
-            "**Free colors:** Off - members only get the default color and the "
-            "sets their tiers and roles grant."
-        )
     return [
-        discord.ui.TextDisplay(status),
+        discord.ui.TextDisplay(free_status_text(free_on)),
         _row(
             _button("On", "free_on", on_on,
                     style=discord.ButtonStyle.success if free_on else discord.ButtonStyle.secondary,
@@ -338,7 +334,7 @@ def build_set_items(
     Remove missing button that clears them (after a confirm). Both or neither."""
     colors = color_set.get("colors", [])
     count = len(colors)
-    name = color_set.get("name") or "Unnamed set"
+    name = color_set.get("name") or UNNAMED_SET
     pages = page_count(count, COLORS_PER_PAGE)
     start = colors_page * COLORS_PER_PAGE
     shown = colors[start:start + COLORS_PER_PAGE]

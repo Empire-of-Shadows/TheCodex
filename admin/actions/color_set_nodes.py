@@ -51,7 +51,6 @@ from ..views.base import (
 )
 from ..views.color_views import (
     COLORS_PER_PAGE,
-    MAX_COLORS_PER_SET,
     OPT_CREATE,
     OPT_DEFAULT,
     OPT_FREE,
@@ -79,10 +78,42 @@ from .embed_config_actions import EmbedConfigActions
 from .embed_section_nodes import fit_option_text, warn_tiers_without_roles
 from ..flow import PanelFlow
 
-from Features.ce_utilities.color_normalizer import (
-    color_int_to_hex,
-    normalize_color,
-    parse_named_colors_string,
+from Features.ce_utilities.color_normalizer import color_int_to_hex
+# The limits, the checks and every refusal, notice and confirmation of this section are
+# declared once (round G3b step 1), so the dashboard's save says the same.
+from storage.settings.color_rules import (
+    ADD_FAILED,
+    COLOR_NOT_FOUND,
+    DEFAULT_SAVE_FAILED,
+    FREE_CONFIRM_TEXT,
+    FREE_SAVE_FAILED,
+    REMOVE_FAILED,
+    RETRY_TEXT,
+    SET_NOT_FOUND,
+    SLOW_DOWN,
+    UNNAMED_SET,
+    ColorRefused,
+    check_name_free,
+    check_name_length,
+    check_new_set_size,
+    create_failed,
+    delete_confirm_text,
+    delete_failed,
+    failed_missing_body,
+    failed_roles_body,
+    failed_tiers_body,
+    lines_skipped_notice,
+    added_with_notes_notice,
+    missing_confirm_text,
+    missing_targets,
+    pick_removal,
+    plan_add,
+    plan_remove,
+    plan_role_change,
+    plan_tier_change,
+    read_colors,
+    read_default_color,
+    remove_confirm_text,
 )
 
 logger = get_logger("ColorTiersNode")
@@ -91,30 +122,7 @@ NODE_KEY = "color_tiers"
 NODE_LABEL = label(f"embed_settings/{NODE_KEY}")
 NODE_DESCRIPTION = "Manage per-guild color palettes."
 
-# Every color set must keep at least one color; an empty set would appear in the
-# member-facing picker with nothing to pick.
-_MIN_COLORS_PER_SET = 1
-
 _INTRO = f"**{NODE_LABEL}**\nPick a setting or a set to manage it, or create a new set."
-
-_UNREADABLE = (
-    "None of those lines were readable. Use one color per line as "
-    "`Name: #RRGGBB` or `Name: rgb(r, g, b)`."
-)
-
-_RETRY_TEXT = {
-    "create": "Your new set was not created. Press **Try Again** to reopen the form with what you typed.",
-    "add": "Those colors were not added. Press **Try Again** to reopen the form with what you typed.",
-}
-
-_FREE_CONFIRM_TEXT = (
-    "**Give every member free color access?**\n"
-    "Turning this on lets **anyone** who can build an embed use **any** "
-    "color, including colors you have not put in a palette. Your color "
-    "sets and tier assignments stay exactly as they are, but they stop "
-    "limiting anyone.\n\n"
-    "You can turn this back off at any time."
-)
 
 
 async def color_tiers_summary_values(guild_id: int) -> list:
@@ -251,14 +259,7 @@ class _ColorSetsSection(PanelFlow):
         label)``: roles deleted from the server, and tier ids that are not one of the
         five tiers (left by an older version). Neither picker can show them, so they
         are listed with the set and removed only through Remove missing."""
-        out: list[tuple[str, object, str]] = []
-        for a in assignments:
-            target = a.get("target_id")
-            if a.get("target_type") == "role" and self._role_missing(target):
-                out.append(("role", target, f"deleted role ({target})"))
-            elif a.get("target_type") == "tier" and target not in TIER_NAMES:
-                out.append(("tier", target, f"unknown tier `{target}`"))
-        return out
+        return missing_targets(assignments, self._role_missing)
 
     # -- building ----------------------------------------------------------------
 
@@ -314,7 +315,7 @@ class _ColorSetsSection(PanelFlow):
         if self.open == OPT_FREE:
             if self.sub == "confirm_free":
                 items.extend(build_confirm_items(
-                    _FREE_CONFIRM_TEXT, confirm_label="Yes, allow any color", action="free",
+                    FREE_CONFIRM_TEXT, confirm_label="Yes, allow any color", action="free",
                     on_confirm=self._confirm_free_on, on_cancel=self._cancel_free_on,
                 ))
             else:
@@ -323,12 +324,12 @@ class _ColorSetsSection(PanelFlow):
             items.extend(self._set_items(open_set, by_set.get(open_set["set_id"], [])))
 
         if self.retry:
-            items.extend(build_retry_items(_RETRY_TEXT[self.retry[0]], self._on_retry))
+            items.extend(build_retry_items(RETRY_TEXT[self.retry[0]], self._on_retry))
         return items
 
     def _set_items(self, color_set: dict, assignments: list[dict]) -> List[discord.ui.Item]:
         sid = color_set["set_id"]
-        name = color_set.get("name") or "Unnamed set"
+        name = color_set.get("name") or UNNAMED_SET
         colors = color_set.get("colors", [])
         tiers = [a["target_id"] for a in assignments if a.get("target_type") == "tier"]
         # The tier select can only show the five tiers: what it is drawn with is
@@ -400,8 +401,7 @@ class _ColorSetsSection(PanelFlow):
             count = len(self.pending_remove)
             listed = fit_option_text([label for _, _, label in self.pending_remove], limit=600)
             items.extend(build_confirm_items(
-                f"Remove {count} color{'' if count == 1 else 's'} from **{name}**?\n{listed}\n"
-                "This cannot be undone.",
+                remove_confirm_text(name, count, listed),
                 confirm_label="Remove colors", action="remove_colors",
                 on_confirm=_confirm, on_cancel=_cancel,
             ))
@@ -429,8 +429,7 @@ class _ColorSetsSection(PanelFlow):
                 await self._remove_missing(i, sid)
 
             items.extend(build_confirm_items(
-                f"Remove these from **{name}**? They no longer give anyone its colors:\n"
-                f"{missing_text}",
+                missing_confirm_text(name, missing_text),
                 confirm_label="Remove", action="missing",
                 on_confirm=_confirm_missing, on_cancel=_cancel,
             ))
@@ -439,8 +438,7 @@ class _ColorSetsSection(PanelFlow):
                 await self._delete_set(i, sid)
 
             items.extend(build_confirm_items(
-                f"This will permanently delete **{name}** and all its assignments.\n\n"
-                "This action cannot be undone.",
+                delete_confirm_text(name),
                 confirm_label="Delete", action="delete_set",
                 on_confirm=_confirm_delete, on_cancel=_cancel,
             ))
@@ -489,10 +487,7 @@ class _ColorSetsSection(PanelFlow):
         if self.open == set_id:
             self._close()
         await self.draw(interaction)
-        await self._notice(
-            interaction, "Set Not Found",
-            "That color set no longer exists. Showing the current list.",
-        )
+        await self._notice(interaction, *SET_NOT_FOUND)
 
     async def _after_writes(self, interaction: discord.Interaction, entries: list[tuple]) -> None:
         """``_after_write`` for several changes at once: caches once, one audit entry
@@ -585,13 +580,10 @@ class _ColorSetsSection(PanelFlow):
 
     def _submit_default_color(self, first_run: bool):
         async def _submit(interaction: discord.Interaction, raw: str) -> None:
-            color = normalize_color(raw)
-            if color is None:
-                await self._notice(
-                    interaction, "Invalid Color",
-                    f"Could not read `{raw}` as a color. Use a hex code like `#FF0000` "
-                    "or an rgb value like `rgb(255, 0, 0)`.",
-                )
+            try:
+                color = read_default_color(raw)
+            except ColorRefused as refused:
+                await self._notice(interaction, *refused.words)
                 return
             if not self._allowed(interaction):
                 await self._too_fast(interaction)
@@ -601,9 +593,7 @@ class _ColorSetsSection(PanelFlow):
             await self.cog._ack(interaction, NODE_KEY)
             old = await ColorSetActions.get_default_color(self.guild.id)
             if not await ColorSetActions.set_default_color(self.guild.id, color):
-                await self._failure_notice(
-                    interaction, "Failed to Save", "Could not save the default color.",
-                )
+                await self._failure_notice(interaction, *DEFAULT_SAVE_FAILED)
                 return
             await self._after_write(
                 interaction, "set",
@@ -655,10 +645,7 @@ class _ColorSetsSection(PanelFlow):
         await self.cog._ack(interaction, NODE_KEY)
         previous = await EmbedConfigActions.get_free_color_access(self.guild.id)
         if not await EmbedConfigActions.set_free_color_access(self.guild.id, enabled):
-            await self._failure_notice(
-                interaction, "Failed to Save",
-                "Could not change free color access. Please try again.",
-            )
+            await self._failure_notice(interaction, *FREE_SAVE_FAILED)
             return
 
         await self._after_write(
@@ -679,29 +666,19 @@ class _ColorSetsSection(PanelFlow):
     async def _submit_create(self, interaction: discord.Interaction, name: str, raw_colors: str) -> None:
         name = name.strip()
         retry = ("create", name, raw_colors)
-        colors, failed = parse_named_colors_string(raw_colors)
-        if not colors:
-            await self._refuse_with_retry(interaction, retry, "No Valid Colors", _UNREADABLE)
-            return
-        if len(colors) > MAX_COLORS_PER_SET:
-            await self._refuse_with_retry(
-                interaction, retry, "Too Many Colors",
-                f"A set can hold at most {MAX_COLORS_PER_SET} colors, because that is how many "
-                f"members can pick from. You entered {len(colors)}, so remove "
-                f"{len(colors) - MAX_COLORS_PER_SET}.",
-            )
-            return
-        existing = await self._set_named(name)
-        if existing is not None:
-            await self._refuse_with_retry(
-                interaction, retry, "Name Already Used",
-                f"A set named **{existing}** already exists. Pick another name.",
-            )
+        # The checks in their order (color_rules.plan_create): a name of at least
+        # SET_NAME_MIN characters once trimmed (owner ruling 2026-12-23), a readable color,
+        # at most MAX_COLORS_PER_SET, then a name no set holds (read only once the colors pass).
+        try:
+            check_name_length(name)
+            colors, failed = read_colors(raw_colors)
+            check_new_set_size(colors)
+            check_name_free(name, await self._set_names())
+        except ColorRefused as refused:
+            await self._refuse_with_retry(interaction, retry, *refused.words)
             return
         if not self._allowed(interaction):
-            await self._refuse_with_retry(
-                interaction, retry, "Slow Down", "Please wait a moment before trying again.",
-            )
+            await self._refuse_with_retry(interaction, retry, *SLOW_DOWN)
             return
 
         await self.cog._ack(interaction, NODE_KEY)
@@ -709,16 +686,13 @@ class _ColorSetsSection(PanelFlow):
         if not set_id:
             # Another admin may have taken the name in the meantime (the database
             # refuses a second set of the same name).
-            existing = await self._set_named(name)
-            if existing is not None:
-                await self._refuse_with_retry(
-                    interaction, retry, "Name Already Used",
-                    f"A set named **{existing}** already exists. Pick another name.",
-                )
+            try:
+                check_name_free(name, await self._set_names())
+            except ColorRefused as refused:
+                await self._refuse_with_retry(interaction, retry, *refused.words)
             else:
                 await self._refuse_with_retry(
-                    interaction, retry, "Failed to Save", f"Could not create **{name}**.",
-                    failure=True,
+                    interaction, retry, *create_failed(name), failure=True,
                 )
             return
         await self._after_write(interaction, "create", None, f"{name} ({len(colors)} colors)")
@@ -728,23 +702,14 @@ class _ColorSetsSection(PanelFlow):
         await self.draw(interaction)
         if failed:
             await interaction.followup.send(
-                view=build_notice_layout(
-                    "Some Lines Skipped",
-                    f"Created **{name}** with {len(colors)} color(s). "
-                    f"These lines could not be read:\n"
-                    + "\n".join(f"- `{line}`" for line in failed[:10]),
-                ),
+                view=build_notice_layout(*lines_skipped_notice(name, len(colors), failed)),
                 ephemeral=True,
             )
 
-    async def _set_named(self, name: str) -> Optional[str]:
-        """The stored name of this server's set called ``name`` (the database's
-        rule: the same name once spaces are trimmed), or None."""
-        for color_set in await ColorSetActions.list_color_sets(self.guild.id):
-            stored = (color_set.get("name") or "").strip()
-            if stored == name:
-                return stored
-        return None
+    async def _set_names(self) -> list[str]:
+        """The stored names of this server's sets (``color_rules.taken_name`` applies
+        the database's rule: the same name once spaces are trimmed)."""
+        return [color_set.get("name") or "" for color_set in await ColorSetActions.list_color_sets(self.guild.id)]
 
     # -- an open set -------------------------------------------------------------
 
@@ -777,9 +742,10 @@ class _ColorSetsSection(PanelFlow):
 
     async def _submit_add_colors(self, interaction: discord.Interaction, raw_colors: str, set_id: str) -> None:
         retry = ("add", set_id, raw_colors)
-        new_colors, failed = parse_named_colors_string(raw_colors)
-        if not new_colors:
-            await self._refuse_with_retry(interaction, retry, "No Valid Colors", _UNREADABLE)
+        try:
+            new_colors, failed = read_colors(raw_colors)
+        except ColorRefused as refused:
+            await self._refuse_with_retry(interaction, retry, *refused.words)
             return
 
         color_set = await ColorSetActions.get_color_set(self.guild.id, set_id)
@@ -789,27 +755,18 @@ class _ColorSetsSection(PanelFlow):
             return
 
         existing = color_set.get("colors", [])
-        seen = {c["value"] for c in existing}
-        added = [c for c in new_colors if c["value"] not in seen]
-        if not added:
-            await self._notice(
-                interaction, "Already Present",
-                f"**{color_set['name']}** already has every one of those colors.",
-            )
+        try:
+            plan = plan_add(color_set["name"], existing, new_colors)
+        except ColorRefused as refused:
+            if refused.code == "already_present":
+                # Nothing new to keep behind Try Again: a plain notice.
+                await self._notice(interaction, *refused.words)
+            else:
+                await self._refuse_with_retry(interaction, retry, *refused.words)
             return
-        if len(existing) + len(added) > MAX_COLORS_PER_SET:
-            room = max(0, MAX_COLORS_PER_SET - len(existing))
-            await self._refuse_with_retry(
-                interaction, retry, "Too Many Colors",
-                f"A set can hold at most {MAX_COLORS_PER_SET} colors, because that is how many "
-                f"members can pick from. **{color_set['name']}** has {len(existing)}, so "
-                f"{room} more fit{'s' if room == 1 else ''}, and you entered {len(added)} new.",
-            )
-            return
+        added = plan.added
         if not self._allowed(interaction):
-            await self._refuse_with_retry(
-                interaction, retry, "Slow Down", "Please wait a moment before trying again.",
-            )
+            await self._refuse_with_retry(interaction, retry, *SLOW_DOWN)
             return
 
         await self.cog._ack(interaction, NODE_KEY)
@@ -817,7 +774,7 @@ class _ColorSetsSection(PanelFlow):
             self.guild.id, set_id, existing + added,
         ):
             await self._refuse_with_retry(
-                interaction, retry, "Failed to Save", "Could not add those colors.", failure=True,
+                interaction, retry, *ADD_FAILED, failure=True,
             )
             return
         await self._after_write(interaction, "update", len(existing), len(existing) + len(added))
@@ -829,21 +786,10 @@ class _ColorSetsSection(PanelFlow):
             self.sub = None
             self.pending_remove = []
         await self.draw(interaction)
-        skipped = len(new_colors) - len(added)
-        if failed or skipped:
-            parts = []
-            if skipped:
-                parts.append(f"{skipped} color(s) were already in the set.")
-            if failed:
-                parts.append(
-                    "These lines could not be read:\n"
-                    + "\n".join(f"- `{line}`" for line in failed[:10])
-                )
+        notes = added_with_notes_notice(len(added), plan.skipped, failed)
+        if notes is not None:
             await interaction.followup.send(
-                view=build_notice_layout(
-                    "Added with Notes",
-                    f"Added {len(added)} color(s). " + " ".join(parts),
-                ),
+                view=build_notice_layout(*notes),
                 ephemeral=True,
             )
 
@@ -857,21 +803,16 @@ class _ColorSetsSection(PanelFlow):
             await self._gone(interaction, set_id)
             return
         colors = color_set.get("colors", [])
-        picked = sorted({int(v) for v in values if str(v).isdigit() and int(v) < len(colors)})
-        if self.open != set_id or not picked or len(picked) < len(values):
-            self.sub = "remove" if self.open == set_id else self.sub
+        # A pick from a set that is no longer open is as stale as a place the set lost.
+        try:
+            if self.open != set_id:
+                raise ColorRefused(*COLOR_NOT_FOUND, code="color_not_found")
+            picked = pick_removal(color_set["name"], colors, values)
+        except ColorRefused as refused:
+            if refused.code == "color_not_found":
+                self.sub = "remove" if self.open == set_id else self.sub
             await self._refresh_then_notice(
-                interaction, "Color Not Found",
-                "That color is no longer in this set. Showing the current list.",
-                await self._current_page(),
-            )
-            return
-        if len(colors) - len(picked) < _MIN_COLORS_PER_SET:
-            await self._refresh_then_notice(
-                interaction, "Cannot Remove",
-                f"**{color_set['name']}** must keep at least one color. Delete the "
-                "whole set instead if you no longer need it.",
-                await self._current_page(),
+                interaction, *refused.words, await self._current_page(),
             )
             return
         self.pending_remove = [(i, colors[i]["value"], color_label(colors[i])) for i in picked]
@@ -890,31 +831,20 @@ class _ColorSetsSection(PanelFlow):
         await self.cog._ack(interaction, NODE_KEY)
         colors = color_set.get("colors", [])
         pending = list(self.pending_remove)
-        if not pending or any(i >= len(colors) or colors[i]["value"] != value for i, value, _ in pending):
+        try:
+            plan = plan_remove(color_set["name"], colors, [(i, value) for i, value, _ in pending])
+        except ColorRefused as refused:
             self.pending_remove = []
             self.sub = "remove"
             await self._refresh_then_notice(
-                interaction, "Colors Changed",
-                "This set changed since you picked. Pick the colors to remove again.",
-                await self._current_page(),
-            )
-            return
-        if len(colors) - len(pending) < _MIN_COLORS_PER_SET:
-            self.pending_remove = []
-            self.sub = "remove"
-            await self._refresh_then_notice(
-                interaction, "Cannot Remove",
-                f"**{color_set['name']}** must keep at least one color. Delete the "
-                "whole set instead if you no longer need it.",
-                await self._current_page(),
+                interaction, *refused.words, await self._current_page(),
             )
             return
 
-        indexes = {i for i, _, _ in pending}
-        removed = [colors[i] for i in sorted(indexes)]
-        remaining = [c for i, c in enumerate(colors) if i not in indexes]
+        removed = plan.removed
+        remaining = plan.remaining
         if not await ColorSetActions.update_color_set_colors(self.guild.id, set_id, remaining):
-            await self._failure_notice(interaction, "Failed to Save", "Could not remove those colors.")
+            await self._failure_notice(interaction, *REMOVE_FAILED)
             return
         await self._after_writes(interaction, [
             ("remove", c.get("name") or color_int_to_hex(c["value"]), None) for c in removed
@@ -946,20 +876,16 @@ class _ColorSetsSection(PanelFlow):
             await self._gone(interaction, set_id)
             return
 
-        wanted = [t for t in TIER_NAMES if t in set(picked)]
         stored = await ColorSetActions.list_assignments(self.guild.id, set_id=set_id)
         current = [a["target_id"] for a in stored if a.get("target_type") == "tier"]
-        to_remove = [t for t in current if t in shown and t not in wanted]
-        to_add = [t for t in wanted if t not in current]
+        change = plan_tier_change(current, picked, shown)
+        wanted = change.wanted
 
-        entries, failed = await self._apply_assignments(set_id, "tier", to_add, to_remove)
+        entries, failed = await self._apply_assignments(set_id, "tier", change.to_add, change.to_remove)
         await self._after_writes(interaction, entries)
         await self.draw(interaction)
         if failed:
-            await self._failure_notice(
-                interaction, "Failed to Save",
-                "Could not change " + ", ".join(f"**{TIER_LABELS.get(t, t)}**" for t in failed) + ".",
-            )
+            await self._failure_notice(interaction, *failed_tiers_body(failed))
         if entries and wanted:
             await warn_tiers_without_roles(interaction, self.guild.id, wanted, subject="this color set")
 
@@ -978,19 +904,16 @@ class _ColorSetsSection(PanelFlow):
             await self._gone(interaction, set_id)
             return
 
-        wanted = [str(r) for r in picked]
         stored = await ColorSetActions.list_assignments(self.guild.id, set_id=set_id)
         current = [str(a["target_id"]) for a in stored if a.get("target_type") == "role"]
-        to_remove = [r for r in current if r in shown and r not in wanted]
-        to_add = [r for r in wanted if r not in current]
+        change = plan_role_change(current, picked, shown)
 
-        entries, failed = await self._apply_assignments(set_id, "role", to_add, to_remove)
+        entries, failed = await self._apply_assignments(set_id, "role", change.to_add, change.to_remove)
         await self._after_writes(interaction, entries)
         await self.draw(interaction)
         if failed:
             await self._failure_notice(
-                interaction, "Failed to Save",
-                "Could not change " + ", ".join(_role_name(self.guild, r) for r in failed) + ".",
+                interaction, *failed_roles_body([_role_name(self.guild, r) for r in failed]),
             )
 
     async def _apply_assignments(
@@ -1034,13 +957,7 @@ class _ColorSetsSection(PanelFlow):
         self.sub = None
         await self.draw(interaction)
         if role_failed or tier_failed:
-            await self._failure_notice(
-                interaction, "Failed to Save",
-                "Could not remove "
-                + ", ".join([f"deleted role ({r})" for r in role_failed]
-                            + [f"unknown tier `{t}`" for t in tier_failed])
-                + ".",
-            )
+            await self._failure_notice(interaction, *failed_missing_body(role_failed, tier_failed))
 
     # -- deletion ------------------------------------------------------------------
 
@@ -1056,7 +973,7 @@ class _ColorSetsSection(PanelFlow):
         await self.cog._ack(interaction, NODE_KEY)
         name = color_set["name"]
         if not await ColorSetActions.delete_color_set(self.guild.id, set_id):
-            await self._failure_notice(interaction, "Failed to Delete", f"Could not delete **{name}**.")
+            await self._failure_notice(interaction, *delete_failed(name))
             return
         await self._after_write(interaction, "delete", name, None)
         if self.open == set_id:

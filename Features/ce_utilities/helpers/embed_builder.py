@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 import discord
+from storage.settings.color_rules import UNNAMED_SET
 
 #: Custom id prefix of every builder control.
 PREFIX = "eb"
@@ -475,7 +476,7 @@ def _add_color_panel(view: discord.ui.View, draft: dict, access: BuilderAccess) 
             min_values=1, max_values=1, row=2,
             options=[
                 discord.SelectOption(
-                    label=(cs.get("name") or "Unnamed set")[:100],
+                    label=(cs.get("name") or UNNAMED_SET)[:100],
                     value=str(i),
                     description=f"{len(cs.get('colors', []))} colors"[:100],
                     default=(i == chosen),
