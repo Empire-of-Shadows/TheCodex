@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { PermissionIncidents } from "../_engine/components/permissions/PermissionIncidents";
@@ -26,26 +26,19 @@ import {
   type CreateAbilities,
   type EntityCreator,
 } from "../_engine/components/settings/create";
+import {
+  asSettingsLayout,
+  layoutFeatures,
+  savedPaths,
+  type LayoutFeature,
+  type LayoutNode,
+  type SettingsLayout,
+} from "../_engine/api/layout";
+import { LayoutForm } from "../_engine/components/settings/LayoutForm";
+import { LayoutRail, type RailBadge } from "../_engine/components/settings/LayoutRail";
 import { sectionErrors, sectionNotes, sectionProblems } from "../components/settings/requirements";
 import ContextColumn from "../components/settings/ContextColumn";
-import {
-  AnnouncementSectionForm,
-  DropsSectionForm,
-  GuideSectionForm,
-  NewMembersSectionForm,
-  PanelAccessSectionForm,
-  SEARCH_ANNOUNCEMENT,
-  SEARCH_DROPS,
-  SEARCH_GUIDE,
-  SEARCH_NEW_MEMBERS,
-  SEARCH_PANEL_ACCESS,
-  SEARCH_SUGGESTIONS,
-  SEARCH_TRACKERS,
-  SEARCH_WYR,
-  SuggestionsSectionForm,
-  TrackersSectionForm,
-  WyrSectionForm,
-} from "../components/settings/sections";
+import { SEARCH_TEXT, settingsRenderers } from "../components/settings/sections";
 
 /*
  * Admin settings.
@@ -56,160 +49,85 @@ import {
  * reading-width form column, and a context column showing what the selected
  * feature is actually doing.
  *
+ * Round G1b (2026-12-23, owner rulings: the Discord panel and this page list the same
+ * settings in the same order with the panel's names, declared once): the rail, each
+ * entry's groups and fields, their order and their names come from the settings layout
+ * the settings answer carries (storage/settings/layout.py through the dashboard engine's
+ * `layout_payload`), drawn by the engine's `LayoutRail` and `LayoutForm`. What stays here
+ * is each entry's description (`ENTRY_BLURBS`), its permission features
+ * (`SECTION_FEATURES`), its rail badge and the save.
+ *
  * The save model is unchanged and deliberately uniform: nothing autosaves,
- * every config section has its own Save button, and saving one section leaves
- * unsaved edits in the others alone.
+ * every config section an entry edits has its own Save button, and saving one leaves
+ * unsaved edits elsewhere alone. A save sends only the values its entry draws (the
+ * layout's paths in that section), so it never carries a value another entry owns.
  */
 
 // ---------------------------------------------------------------------------
-// Rail definition
+// Entries
 // ---------------------------------------------------------------------------
 
-type Slug =
-  | "wyr"
-  | "new_members"
-  | "suggestions"
-  | "drops"
-  | "announcement"
-  | "guide"
-  | "trackers"
-  | "panel_access";
+/** A settings layout feature key (the panel's front-screen key). */
+type Slug = string;
 
-interface RailItem {
-  slug: Slug;
-  /** Rail label. */
-  label: string;
-  /** Heading over the form column. */
-  title: string;
-  /** Plain-language description of what the feature does for members. */
-  blurb: string;
-  /** Config sections this rail entry saves, each with its own button. */
-  saves: { section: SettingsSection; label: string }[];
-  /** Field labels and help text, for the rail search box. */
-  search: string[];
-}
+/** The entry a missing or unknown `?s=` opens (it was "wyr" before round G1b). */
+const DEFAULT_SLUG: Slug = "wyr_settings";
 
-const RAIL_GROUPS: { name: string; items: RailItem[] }[] = [
-  {
-    name: "Server",
-    items: [
-      {
-        slug: "wyr",
-        label: "Would You Rather",
-        title: "Would You Rather",
-        blurb:
-          "Posts a question in your chosen channel on a schedule and opens a thread underneath it. Members vote with buttons, argue about it in the thread, and can opt in to a ping whenever a new one goes up.",
-        saves: [{ section: "wyr", label: "Save" }],
-        search: SEARCH_WYR,
-      },
-      {
-        slug: "new_members",
-        label: "New members",
-        title: "New members",
-        blurb:
-          "Checks how old an account is before it can settle in, welcomes people who join, and can hand out a starter role automatically.",
-        saves: [{ section: "new_members", label: "Save" }],
-        search: SEARCH_NEW_MEMBERS,
-      },
-      {
-        slug: "suggestions",
-        label: "Suggestions",
-        title: "Suggestions",
-        blurb:
-          "Members send an idea with a command, it gets posted where everyone can vote on it, and a thread opens underneath for discussion. Staff can get their own copy in a private channel.",
-        saves: [
-          { section: "suggestions", label: "Save suggestions" },
-          { section: "server", label: "Save admin channel" },
-        ],
-        search: SEARCH_SUGGESTIONS,
-      },
-      {
-        slug: "drops",
-        label: "Updates and drops",
-        title: "Updates and drops",
-        blurb:
-          "Posts the day's free games and loot drops in your chosen channel, and can keep a separate running list for each kind so members can scroll back through one without the others in the way.",
-        saves: [{ section: "drops", label: "Save" }],
-        search: SEARCH_DROPS,
-      },
-      {
-        slug: "announcement",
-        label: "Announcements",
-        title: "Announcements",
-        blurb:
-          "Watches your announcement channel and opens a discussion thread under each post, so replies stay together instead of burying the announcement itself.",
-        saves: [{ section: "announcement", label: "Save" }],
-        search: SEARCH_ANNOUNCEMENT,
-      },
-      {
-        slug: "guide",
-        label: "Guide and board",
-        title: "Guide and board",
-        blurb:
-          "The guide is a set of pages members browse with a command. The info board is a message you post once, with buttons that show each member a private answer.",
-        saves: [{ section: "guide", label: "Save" }],
-        search: SEARCH_GUIDE,
-      },
-      {
-        slug: "trackers",
-        label: "Trackers",
-        title: "Trackers",
-        blurb:
-          "Two small watchers. One gives a role to members who wear your server tag and takes it back when they stop. The other posts a note whenever someone boosts the server.",
-        saves: [
-          { section: "tag_tracker", label: "Save Tag Tracker" },
-          { section: "boost", label: "Save Boost Tracker" },
-        ],
-        search: SEARCH_TRACKERS,
-      },
-    ],
-  },
-  {
-    name: "Access",
-    items: [
-      {
-        slug: "panel_access",
-        label: "Who can manage",
-        title: "Who can manage",
-        blurb:
-          "Members holding any of these roles get the same access to the admin panel and this dashboard as someone with Manage Server. Everyone else sees nothing here.",
-        saves: [{ section: "roles", label: "Save" }],
-        search: SEARCH_PANEL_ACCESS,
-      },
-    ],
-  },
-];
-
-const RAIL_ITEMS: RailItem[] = RAIL_GROUPS.flatMap((g) => g.items);
+/** Plain-language description of what each entry does for members (the dashboard's own). */
+const ENTRY_BLURBS: Record<Slug, string> = {
+  admin_roles:
+    "Members holding any of these roles get the same access to the admin panel and this dashboard as someone with Manage Server. Everyone else sees nothing here.",
+  new_members:
+    "Checks how old an account is before it can settle in, welcomes people who join, and can hand out a starter role automatically.",
+  guide_settings: "The guide is a set of pages members browse with a command.",
+  board_settings:
+    "The info board is a message you post once, with buttons that show each member a private answer.",
+  announcements:
+    "Watches your announcement channel and opens a discussion thread under each post, so replies stay together instead of burying the announcement itself.",
+  updates_drops:
+    "Posts the day's free games and loot drops in your chosen channel, and can keep a separate running list for each kind so members can scroll back through one without the others in the way.",
+  suggestions:
+    "Members send an idea with a command, it gets posted where everyone can vote on it, and a thread opens underneath for discussion. Staff can get their own copy in a private channel.",
+  trackers:
+    "Two small watchers. One gives a role to members who wear your server tag and takes it back when they stop. The other posts a note whenever someone boosts the server.",
+  wyr_settings:
+    "Posts a question in your chosen channel on a schedule and opens a thread underneath it. Members vote with buttons, argue about it in the thread, and can opt in to a ping whenever a new one goes up.",
+  delete_server_data:
+    "Delete all of this server's stored data and put every setting back to its default.",
+};
 
 /**
- * The permission manifest's features each rail entry edits (storage/settings/permissions.py):
- * the section shows their open runtime incidents and the warnings of those switched on.
- * Embed Settings has no section here; the overview shows its incidents.
+ * The permission manifest's features each entry edits (storage/settings/permissions.py):
+ * the entry shows their open runtime incidents and the warnings of those switched on.
+ * Embed Settings has no entry here; the overview shows its incidents.
  */
 const SECTION_FEATURES: Record<Slug, readonly string[]> = {
-  wyr: ["wyr", "wyr_submissions"],
+  admin_roles: ["panel_access"],
   new_members: [
     "new_members_auto_kick",
     "new_members_greeting",
     "new_members_whitelist",
   ],
+  guide_settings: ["guide"],
+  board_settings: ["board"],
+  announcements: ["announcements", "announcement_auto_delete"],
+  updates_drops: ["drops"],
   suggestions: ["suggestions"],
-  drops: ["drops"],
-  announcement: ["announcements", "announcement_auto_delete"],
-  guide: ["guide", "board"],
   trackers: ["tag_tracker", "boost_tracker"],
-  panel_access: ["panel_access"],
+  wyr_settings: ["wyr", "wyr_submissions"],
+  delete_server_data: [],
 };
 
 /** What a settings save answers. */
 type SaveResult = Awaited<ReturnType<typeof api.saveSettings>>;
 
-const DEFAULT_SLUG: Slug = "wyr";
-
-function parseSlug(raw: string | null): Slug {
-  const hit = RAIL_ITEMS.find((i) => i.slug === raw);
-  return hit ? hit.slug : DEFAULT_SLUG;
+/** One Save button: the values of one config section an entry draws. */
+interface EntrySave {
+  section: SettingsSection;
+  keys: string[];
+  /** Named after the entry, or (when it saves several sections) the part it saves. */
+  name: string;
+  label: string;
 }
 
 /** Terms that reach the audit-log link in the rail search. */
@@ -220,27 +138,60 @@ const AUDIT_LOG_SEARCH = [
   "Who changed a setting and when",
 ];
 
+/** The node directly under `feature` (or the feature) whose drawing holds `path`. */
+function holderLabel(feature: LayoutFeature, path: string): string {
+  if (feature.parts.some((p) => p.path === path) || feature.switch?.path === path) return feature.label;
+  const holds = (node: LayoutNode): boolean =>
+    node.switch?.path === path || node.parts.some((p) => p.path === path) || node.items.some(holds);
+  return feature.items.find(holds)?.label ?? feature.label;
+}
+
+/**
+ * An entry's Save buttons: the layout's paths it draws, grouped by config section in the
+ * order they come, each section's keys as far as the settings answer has them (a builder's
+ * value, such as the greeting, is not one).
+ */
+function entrySaves(feature: LayoutFeature, config: GuildSettings): EntrySave[] {
+  const bySection = new Map<SettingsSection, { keys: string[]; first: string }>();
+  for (const path of savedPaths(feature)) {
+    const [section, key] = path.split(".") as [SettingsSection, string];
+    const stored = (config as unknown as Record<string, Record<string, unknown> | undefined>)[section];
+    if (!stored || !key || !(key in stored)) continue;
+    const entry = bySection.get(section) ?? { keys: [], first: path };
+    if (!entry.keys.includes(key)) entry.keys.push(key);
+    bySection.set(section, entry);
+  }
+  const several = bySection.size > 1;
+  return Array.from(bySection, ([section, { keys, first }]) => {
+    const name = several ? holderLabel(feature, first) : feature.label;
+    return { section, keys, name, label: several ? `Save ${name}` : "Save" };
+  });
+}
+
+function pick(section: Record<string, unknown> | undefined, keys: string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of keys) if (section && k in section) out[k] = section[k];
+  return out;
+}
+
+function sectionOf(config: GuildSettings, section: SettingsSection): Record<string, unknown> {
+  return (config as unknown as Record<string, Record<string, unknown>>)[section];
+}
+
 // ---------------------------------------------------------------------------
 // Rail badges
 // ---------------------------------------------------------------------------
 
-type BadgeTone = "ok" | "warn" | "";
-
-interface Badge {
-  text: string;
-  tone: BadgeTone;
-}
-
 /**
- * What the rail badge says about a feature.
+ * What the rail badge says about a feature (null: none).
  *
  * "Set up" is the load-bearing one: switched on but missing something it
  * cannot run without, which is the state that looks fine and silently does
  * nothing.
  */
-function railBadge(slug: Slug, d: GuildSettings): Badge {
+function railBadge(slug: Slug, d: GuildSettings): RailBadge | null {
   switch (slug) {
-    case "wyr":
+    case "wyr_settings":
       if (!d.wyr.enabled) return { text: "Off", tone: "" };
       return d.wyr.channel_id
         ? { text: "On", tone: "ok" }
@@ -253,17 +204,17 @@ function railBadge(slug: Slug, d: GuildSettings): Badge {
       return d.suggestions.channel_id
         ? { text: "On", tone: "ok" }
         : { text: "Off", tone: "" };
-    case "drops":
+    case "updates_drops":
       if (!d.drops.enabled) return { text: "Off", tone: "" };
       return d.drops.channel_id
         ? { text: "On", tone: "ok" }
         : { text: "Set up", tone: "warn" };
-    case "announcement":
+    case "announcements":
       if (!d.announcement.thread_auto_create) return { text: "Off", tone: "" };
       return d.announcement.channel_id
         ? { text: "On", tone: "ok" }
         : { text: "Set up", tone: "warn" };
-    case "guide":
+    case "guide_settings":
       return d.guide.enabled ? { text: "On", tone: "ok" } : { text: "Off", tone: "" };
     case "trackers": {
       const tagOn = d.tag_tracker.enabled;
@@ -276,10 +227,13 @@ function railBadge(slug: Slug, d: GuildSettings): Badge {
         ? { text: "Set up", tone: "warn" }
         : { text: "On", tone: "ok" };
     }
-    case "panel_access": {
+    case "admin_roles": {
       const count = (d.roles.admin_role_ids ?? []).length;
       return { text: String(count), tone: count > 0 ? "ok" : "" };
     }
+    default:
+      // The Info Board and Delete Server Data hold no settings of their own.
+      return null;
   }
 }
 
@@ -313,21 +267,47 @@ export default function AdminSettingsPage() {
     { kind: "success" | "warning" | "danger"; text: string } | null
   >(null);
 
-  const slug = parseSlug(searchParams.get("s"));
+  // The settings layout the answer carries (null until it is read, or when it is not one).
+  const layout: SettingsLayout | null = useMemo(
+    () => (resp ? asSettingsLayout(resp.layout) : null),
+    [resp],
+  );
+  const features = useMemo(() => (layout ? layoutFeatures(layout) : []), [layout]);
+  const requested = searchParams.get("s");
+  // An unknown or missing `?s=` opens WYR Settings, as before this round (or the rail's
+  // first entry when the layout has no such entry).
+  const slug: Slug = features.find((f) => f.key === requested)?.key
+    ?? features.find((f) => f.key === DEFAULT_SLUG)?.key ?? features[0]?.key ?? "";
+
+  /**
+   * The draft keyed like a save's patch: each section an entry saves, holding only the
+   * values entries draw there. The engine sends a refused save again (Grant permissions)
+   * only while every key of its patch still holds what was sent, comparing section by
+   * section, so it must see the section as the patch carries it. No section is saved by
+   * two entries (`test_settings_layout.py`).
+   */
+  const saveDraft = useMemo(() => {
+    if (!draft || !resp) return null;
+    const out: Record<string, Record<string, unknown>> = {};
+    for (const feature of features) {
+      for (const s of entrySaves(feature, resp.config)) out[s.section] = pick(sectionOf(draft, s.section), s.keys);
+    }
+    return out;
+  }, [draft, resp, features]);
 
   /**
    * The engine's permission state of this page (2026-12-22): a save refused because the
-   * bot lacks a permission, shown under that section with the exact patch that was refused
+   * bot lacks a permission, shown under that entry with the exact patch that was refused
    * (its Grant permissions button sends that save again once the grant lands, while the
-   * section is unchanged); what a section's switched-on features could use but lack (a WYR
-   * ping role Discord will not ping), the panel's warnings block, read when the section
+   * entry is unchanged); what an entry's switched-on features could use but lack (a WYR
+   * ping role Discord will not ping), the panel's warnings block, read when the entry
    * opens and replaced by what a save of it answers; and the open runtime incidents.
    */
   const save = usePermissionSave<Slug, SettingsPatch, SaveResult, { section: SettingsSection }>({
     guildId,
     slug,
     features: SECTION_FEATURES,
-    draft,
+    draft: saveDraft,
     send: (patch) => api.saveSettings(guildId, patch),
   });
   const { incidents, setIncidents } = save;
@@ -402,17 +382,20 @@ export default function AdminSettingsPage() {
       .catch(() => setAbilitiesFailed(true));
   }, [guildId]);
 
-  // Any rail entry with unsaved edits, by the same comparison as isDirty below
-  // (here because a hook cannot follow the early returns). A server switch from
-  // the picker drops the draft, so it asks first.
+  /** Whether one Save button's values differ from what is saved. */
+  const saveDirty = (s: EntrySave): boolean =>
+    resp !== null &&
+    draft !== null &&
+    JSON.stringify(pick(sectionOf(draft, s.section), s.keys)) !==
+      JSON.stringify(pick(sectionOf(resp.config, s.section), s.keys));
+
+  // Any entry with unsaved edits, by the same comparison as the Save buttons (here
+  // because a hook cannot follow the early returns). A server switch from the picker
+  // drops the draft, so it asks first.
   useUnsavedGuard(
     resp !== null &&
       draft !== null &&
-      RAIL_ITEMS.some((item) =>
-        item.saves.some(
-          (s) => JSON.stringify(draft[s.section]) !== JSON.stringify(resp.config[s.section]),
-        ),
-      ),
+      features.some((f) => entrySaves(f, resp.config).some(saveDirty)),
   );
 
   // The loading and failure branches carry the same shell as the loaded page:
@@ -420,7 +403,9 @@ export default function AdminSettingsPage() {
   // now that the header's back button is gone, and a settings load that fails
   // is exactly when somebody needs to leave for the change history or the
   // builder - both of which read different endpoints and may well be fine.
-  if (loadError) {
+  const shownError =
+    loadError ?? (resp && !layout ? "The settings could not be shown. Reload the page to try again." : null);
+  if (shownError) {
     return (
       <div className="app-layout admin-settings-page">
         <AppHeader user={user} />
@@ -432,13 +417,13 @@ export default function AdminSettingsPage() {
           />
           <AdminNav guildId={guildId} />
           <div className="alert danger" role="alert" style={{ marginTop: 16 }}>
-            {loadError}
+            {shownError}
           </div>
         </div>
       </div>
     );
   }
-  if (!resp || !draft) {
+  if (!resp || !draft || !layout || features.length === 0) {
     return (
       <div className="app-layout admin-settings-page">
         <AppHeader user={user} />
@@ -466,48 +451,59 @@ export default function AdminSettingsPage() {
     setDraft((prev) => (prev ? { ...prev, [key]: value } : prev));
   };
 
-  const isDirty = (section: SettingsSection): boolean => {
-    return JSON.stringify(draft[section]) !== JSON.stringify(resp.config[section]);
-  };
+  const active = features.find((f) => f.key === slug) ?? features[0];
+  const activeSaves = entrySaves(active, resp.config);
+  const activeDirty = activeSaves.some(saveDirty);
 
-  /** Take a successful save of `section` (rail entry `target`) into the page. */
+  /** Take a successful save of `keys` in `section` (entry `target`) into the page. */
   const applySaved = (
     target: Slug,
     section: SettingsSection,
+    keys: string[],
     result: SaveResult,
   ) => {
-    // resp is the canonical server state (full config returned by PUT).
-    // draft preserves unsaved edits on other sections - only the just-saved
-    // section is replaced with the server's canonical version.
+    // resp is the canonical server state (full config returned by PUT). draft keeps
+    // unsaved edits everywhere else - only the values just saved are replaced with the
+    // server's canonical version.
     setResp((prev) => (prev ? { ...prev, config: result.config } : prev));
     setDraft((prev) =>
-      prev ? { ...prev, [section]: result.config[section] } : result.config,
+      prev
+        ? {
+            ...prev,
+            [section]: { ...sectionOf(prev, section), ...pick(sectionOf(result.config, section), keys) },
+          }
+        : result.config,
     );
-    setMessage({ kind: "success", text: `Saved ${section.replace("_", " ")}.` });
+    const feature = features.find((f) => f.key === target);
+    const name = feature
+      ? entrySaves(feature, result.config).find((s) => s.section === section)?.name ?? feature.label
+      : section;
+    setMessage({ kind: "success", text: `Saved ${name}.` });
     // A save can go through and still have something to say (a ping role Discord will
-    // not ping yet): shown under the section with the confirmation, never instead of
+    // not ping yet): shown under the entry with the confirmation, never instead of
     // it; and it can close runtime incidents. The engine's afterSave takes both (only
-    // for the section the save was made in, while it is still the one shown, B10; the
+    // for the entry the save was made in, while it is still the one shown, B10; the
     // incidents read again, B8).
     save.afterSave(target, result);
     switchReadiness.reload().catch(() => undefined);
   };
 
-  const saveSection = async (section: SettingsSection) => {
-    setSavingSection(section);
+  const saveSection = async (s: EntrySave) => {
+    setSavingSection(s.section);
     setMessage(null);
     save.clearProblem();
     const target = slug;
+    // Only the values this entry draws (round G1b): a path-scoped patch.
     const patch: SettingsPatch = {
-      [section]: draft[section],
+      [s.section]: pick(sectionOf(draft, s.section), s.keys),
     } as SettingsPatch;
     try {
       const result = await api.saveSettings(guildId, patch);
-      applySaved(target, section, result);
+      applySaved(target, s.section, s.keys, result);
     } catch (e) {
       // A refusal over the bot's permissions is the engine's detail: shown with its
       // texts and the Grant permissions button instead of one line of error text.
-      if (!save.refuse(e, { slug: target, section, patch })) {
+      if (!save.refuse(e, { slug: target, section: s.section, patch })) {
         setMessage({ kind: "danger", text: formatError(e, "Save failed.") });
       }
     } finally {
@@ -515,8 +511,6 @@ export default function AdminSettingsPage() {
     }
   };
 
-  const active = RAIL_ITEMS.find((i) => i.slug === slug) ?? RAIL_ITEMS[0];
-  const activeDirty = active.saves.some((s) => isDirty(s.section));
   // A switched-on feature missing what it needs: red on the field, Save held off.
   // What the rules need beyond the draft: can this server have a tag at all,
   // and was the Tag Tracker already on when the page loaded.
@@ -524,7 +518,7 @@ export default function AdminSettingsPage() {
     tagTrackerAvailable: resp.tag_tracker_available ?? null,
     tagTrackerWasOn: resp.config.tag_tracker.enabled,
   };
-  const activeProblems = active.saves.flatMap((s) => sectionProblems(s.section, draft, ruleCtx));
+  const activeProblems = activeSaves.flatMap((s) => sectionProblems(s.section, draft, ruleCtx));
   const ready = {
     readiness: switchReadiness.readiness,
     guildId,
@@ -541,9 +535,16 @@ export default function AdminSettingsPage() {
     },
   };
 
+  /** A master switch's value in the draft (what the locks read). */
+  const switchOn = (path: string): boolean => {
+    const [section, key] = path.split(".");
+    const value = (draft as unknown as Record<string, Record<string, unknown> | undefined>)[section]?.[key];
+    return value === true;
+  };
+
   // Creating a role or channel adds it to the picker lists straight away (the
   // field then selects it); the abilities are re-read because counts and
-  // categories may have changed. Nothing is saved until the section is.
+  // categories may have changed. Nothing is saved until the entry is.
   const refreshAbilities = () => {
     api
       .getCreateAbilities(guildId)
@@ -573,6 +574,20 @@ export default function AdminSettingsPage() {
     },
   };
 
+  const renderers = settingsRenderers({
+    guildId,
+    draft,
+    update: updateSection,
+    channels,
+    roles,
+    ready,
+    notes: (section) => sectionNotes(section, draft),
+    errors: (section) => sectionErrors(section, draft, ruleCtx),
+    tagAvailable: resp.tag_tracker_available ?? null,
+    tagWasOn: resp.config.tag_tracker.enabled,
+    adminHref,
+  });
+
   const goTo = (next: Slug) => {
     setSearchParams(
       (prev) => {
@@ -594,14 +609,7 @@ export default function AdminSettingsPage() {
   };
 
   const q = query.trim().toLowerCase();
-  const itemMatches = (item: RailItem): boolean => {
-    if (!q) return true;
-    if (item.label.toLowerCase().includes(q)) return true;
-    if (item.title.toLowerCase().includes(q)) return true;
-    return item.search.some((s) => s.toLowerCase().includes(q));
-  };
   const auditMatches = !q || AUDIT_LOG_SEARCH.some((s) => s.toLowerCase().includes(q));
-  const anyMatch = RAIL_ITEMS.some(itemMatches) || auditMatches;
 
   return (
     <div className="app-layout admin-settings-page">
@@ -639,169 +647,75 @@ export default function AdminSettingsPage() {
               />
             </div>
 
-            <nav className="set-rail" aria-label="Settings sections">
-              {RAIL_GROUPS.map((group) => {
-                const items = group.items.filter(itemMatches);
-                const showAudit = group.name === "Access" && auditMatches;
-                if (items.length === 0 && !showAudit) return null;
-                return (
-                  <Fragment key={group.name}>
-                    <div className="set-rail__grp">{group.name}</div>
-                    {items.map((item) => {
-                      const dirty = item.saves.some((s) => isDirty(s.section));
-                      const badge = dirty
-                        ? { text: "Unsaved", tone: "warn" as BadgeTone }
-                        : railBadge(item.slug, draft);
-                      return (
-                        <button
-                          key={item.slug}
-                          type="button"
-                          className={
-                            "set-rail__item" + (item.slug === slug ? " is-active" : "")
-                          }
-                          aria-current={item.slug === slug ? "page" : undefined}
-                          onClick={() => requestSlug(item.slug)}
-                        >
-                          <span>{item.label}</span>
-                          <span
-                            className={
-                              "set-rail__badge" +
-                              (badge.tone ? ` set-rail__badge--${badge.tone}` : "")
-                            }
-                          >
-                            {badge.text}
-                          </span>
-                        </button>
-                      );
-                    })}
-                    {showAudit && (
-                      <Link
-                        className="set-rail__item"
-                        to={adminHref(`/settings/guilds/${guildId}/audit-log`)}
-                      >
-                        <span>Change history</span>
-                      </Link>
-                    )}
-                  </Fragment>
-                );
-              })}
-              {!anyMatch && (
-                <p className="set-rail__empty">
-                  Nothing here matches "{query.trim()}".
-                </p>
-              )}
-            </nav>
+            <LayoutRail
+              layout={layout}
+              active={slug}
+              onSelect={requestSlug}
+              query={query}
+              searchText={SEARCH_TEXT}
+              badge={(key) => {
+                const feature = features.find((f) => f.key === key);
+                const dirty = feature ? entrySaves(feature, resp.config).some(saveDirty) : false;
+                return dirty ? { text: "Unsaved", tone: "warn" } : railBadge(key, draft);
+              }}
+              after={{
+                main: auditMatches ? (
+                  <Link
+                    className="set-rail__item"
+                    to={adminHref(`/settings/guilds/${guildId}/audit-log`)}
+                  >
+                    <span>Change history</span>
+                  </Link>
+                ) : null,
+              }}
+            />
           </div>
 
           <PickerStatusProvider value={{ channelsFailed, rolesFailed }}>
            <EntityCreatorProvider value={creator}>
             <div className="set-main">
               <div className="set-head">
-                <h1>{active.title}</h1>
-                <p>{active.blurb}</p>
+                <h1>{active.label}</h1>
+                <p>{ENTRY_BLURBS[active.key] ?? ""}</p>
               </div>
 
-              {/* What the bot was refused while running, for this section's features. */}
+              {/* What the bot was refused while running, for this entry's features. */}
               <PermissionIncidents
                 guildId={guildId}
                 incidents={incidents}
                 onIncidents={setIncidents}
-                features={SECTION_FEATURES[slug]}
+                features={SECTION_FEATURES[slug] ?? []}
                 channelNames={channelNames}
                 className="codex-permission-incidents"
               />
 
-              {slug === "wyr" && (
-                <WyrSectionForm
-                  value={draft.wyr}
-                  channels={channels}
-                  roles={roles}
-                  onChange={(v) => updateSection("wyr", v)}
-                  notes={sectionNotes("wyr", draft)}
-                  ready={ready}
-                />
-              )}
-              {slug === "new_members" && (
-                <NewMembersSectionForm
-                  guildId={guildId}
-                  value={draft.new_members}
-                  channels={channels}
-                  roles={roles}
-                  onChange={(v) => updateSection("new_members", v)}
-                  ready={ready}
-                />
-              )}
-              {slug === "suggestions" && (
-                <SuggestionsSectionForm
-                  value={draft.suggestions}
-                  server={draft.server}
-                  channels={channels}
-                  onChange={(v) => updateSection("suggestions", v)}
-                  onServerChange={(v) => updateSection("server", v)}
-                />
-              )}
-              {slug === "drops" && (
-                <DropsSectionForm
-                  value={draft.drops}
-                  channels={channels}
-                  roles={roles}
-                  onChange={(v) => updateSection("drops", v)}
-                  notes={sectionNotes("drops", draft)}
-                  ready={ready}
-                />
-              )}
-              {slug === "announcement" && (
-                <AnnouncementSectionForm
-                  value={draft.announcement}
-                  channels={channels}
-                  onChange={(v) => updateSection("announcement", v)}
-                  ready={ready}
-                />
-              )}
-              {slug === "guide" && (
-                <GuideSectionForm
-                  guildId={guildId}
-                  value={draft.guide}
-                  channels={channels}
-                  onChange={(v) => updateSection("guide", v)}
-                  ready={ready}
-                />
-              )}
-              {slug === "trackers" && (
-                <TrackersSectionForm
-                  tag={draft.tag_tracker}
-                  boost={draft.boost}
-                  channels={channels}
-                  roles={roles}
-                  onTagChange={(v) => updateSection("tag_tracker", v)}
-                  onBoostChange={(v) => updateSection("boost", v)}
-                  tagErrors={sectionErrors("tag_tracker", draft, ruleCtx)}
-                  tagNotes={sectionNotes("tag_tracker", draft)}
-                  boostNotes={sectionNotes("boost", draft)}
-                  tagAvailable={resp.tag_tracker_available ?? null}
-                  tagWasOn={resp.config.tag_tracker.enabled}
-                  ready={ready}
-                />
-              )}
-              {slug === "panel_access" && (
-                <PanelAccessSectionForm
-                  value={draft.roles}
-                  roles={roles}
-                  onChange={(v) => updateSection("roles", v)}
-                />
-              )}
+              <LayoutForm
+                feature={active}
+                locks={layout.locks}
+                renderers={renderers}
+                switchOn={switchOn}
+                hides
+              />
 
-              {/* A refused save of this section and its warnings, each with Grant
+              {/* A refused save of this entry and its warnings, each with Grant
                   permissions (the engine's notices, 2026-12-22). */}
               <PermissionSaveNotices
                 save={save}
-                onSaved={(refused, result) => applySaved(refused.slug, refused.section, result)}
+                onSaved={(refused, result) =>
+                  applySaved(
+                    refused.slug,
+                    refused.section,
+                    Object.keys((refused.patch as Record<string, Record<string, unknown> | undefined>)[refused.section] ?? {}),
+                    result,
+                  )
+                }
                 channelNames={channelNames}
               />
 
+              {activeSaves.length > 0 && (
               <div className="savebar">
-                {active.saves.map((s) => {
-                  const dirty = isDirty(s.section);
+                {activeSaves.map((s) => {
+                  const dirty = saveDirty(s);
                   const saving = savingSection === s.section;
                   const blocked = sectionProblems(s.section, draft, ruleCtx).length > 0;
                   return (
@@ -811,7 +725,7 @@ export default function AdminSettingsPage() {
                       className="btn btn-primary"
                       disabled={!dirty || saving || blocked}
                       title={blocked ? "Fix the fields marked in red first." : undefined}
-                      onClick={() => saveSection(s.section)}
+                      onClick={() => saveSection(s)}
                     >
                       {saving ? "Saving..." : s.label}
                     </button>
@@ -827,6 +741,7 @@ export default function AdminSettingsPage() {
                 </span>
                 )}
               </div>
+              )}
             </div>
            </EntityCreatorProvider>
           </PickerStatusProvider>
@@ -846,7 +761,7 @@ export default function AdminSettingsPage() {
       <ConfirmDialog
         open={pendingSlug !== null}
         title="You have unsaved changes"
-        message={`"${active.title}" has changes you have not saved yet. They are kept while you move around this page, but they are lost if you reload or close it.`}
+        message={`"${active.label}" has changes you have not saved yet. They are kept while you move around this page, but they are lost if you reload or close it.`}
         confirmLabel="Switch anyway"
         cancelLabel="Stay here"
         onConfirm={() => {

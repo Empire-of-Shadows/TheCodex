@@ -40,6 +40,7 @@ from typing import List, Optional
 import discord
 
 from storage.log import get_logger
+from storage.settings.layout import label
 from ..views.panel_engine import PanelNode, ActionContext
 from ..views.base import (
     AdminLayoutBuilder,
@@ -87,7 +88,7 @@ from Features.ce_utilities.color_normalizer import (
 logger = get_logger("ColorTiersNode")
 
 NODE_KEY = "color_tiers"
-NODE_LABEL = "Color Sets"
+NODE_LABEL = label(f"embed_settings/{NODE_KEY}")
 NODE_DESCRIPTION = "Manage per-guild color palettes."
 
 # Every color set must keep at least one color; an empty set would appear in the

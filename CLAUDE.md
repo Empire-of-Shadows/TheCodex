@@ -187,11 +187,13 @@ TheHost's; unset means every house press reads as unavailable.
   their Status line, their switch, the notes and Back; Tracked Channels shows its lock
   line and Back. The write backstops did not change.
   Pinned by `test_round_f1_codex.py` (parity class (l), `round_f1` markers).
-  **Hidden on the dashboard too** (round F2, 2026-12-23): every `LockedSettings` in
-  `components/settings/sections.tsx` passes the engine's `hides`, so a locked section
-  draws only its switch (no greyed fieldset, no lock line, no reduction buttons); a
-  fieldset holding only locked settings sits inside it so its title hides too (pinned by
-  `test_round_f1_codex.py`).
+  **Hidden on the dashboard too** (round F2, 2026-12-23): every `LockedSettings` passes
+  the engine's `hides`, so a locked section draws only its switch (no greyed fieldset, no
+  lock line, no reduction buttons); a fieldset holding only locked settings sits inside it
+  so its title hides too. Since round G1b the engine's `LayoutForm` draws every
+  `LockedSettings` from the layout (one per run of values under a lock; a group whose
+  every value is locked goes inside it), and the page passes `hides` to it (pinned by
+  `test_round_f1_codex.py` and `test_settings_layout.py`).
   The dashboard's Greeting and Guide builders are locked the same way since round E2
   (`builder_lock_text` / `_refuse_while_locked` in `dashboard/routers/builder.py`: GET
   answers `locked`, a PUT while the feature is off is the engine's 422 "Setting Locked" in
@@ -495,6 +497,48 @@ TheHost's; unset means every house press reads as unavailable.
   a picker there. The tier, limit and feature leaves are NOT under `MAIN_PANEL.children`:
   code that walks the tree must follow `section_menu(node)`. The page opts into the engine's
   `PanelNode.section_layout` (buttons under the dropdown, the open section in its own block).
+- **The order and the names of every panel entry come from the settings layout**
+  (round G1a, 2026-12-23, owner rulings: the panel and the dashboard list the same
+  settings in the same order with the panel's names, declared once).
+  `storage/settings/layout.py` (`LAYOUT`, the storage engine's opt-in `storage.layout`;
+  no discord, so the dashboard can import it) declares the top level in the owner's order
+  (Panel Access Roles, Holiday Artwork; "Feature Configurations": New Members, Guide, Info
+  Board, Announcements, Updates & Drops, Suggestions, Trackers, WYR Settings, Embed
+  Settings; "Danger Zone": Delete Server Data), each feature's entries in the panel's
+  order, every label and the config paths each entry stores, with `sides` saying which
+  surface has it today. Node constructors read their label from it (`label("feature/item")`,
+  `NODE_LABEL = label(...)`, `embed_views.TIER_LABELS` / `FEATURE_OPTIONS`), never a
+  literal; `panel_configs.py` ends with `LAYOUT_PROBLEMS = apply_layout(MAIN_PANEL,
+  LAYOUT)` (the admin engine's `layout.py`), which orders every menu in place (the Embed
+  Settings sections' leaves through `section_menu`), sets each top-level
+  `category_group` and draws the dividers; no node sets `category_group` by hand any
+  more. A mismatch is logged, never raised. To add or move an entry, change the layout
+  and the node together: `test_settings_layout.py` fails on a node the layout lacks, a
+  layout entry with no node, a label or an order that differs, a stored setting nobody
+  claims (or listed in `UNCLAIMED` with its reason) and a node's `permission_setting` /
+  `permission_switch` declared somewhere else. The Suggestions page's three actions are
+  built by the codex-only engine master, so their labels stay literals there and the
+  test pins them to the layout. **The dashboard draws the same layout** (round G1b,
+  2026-12-23): `GET /guilds/{id}/settings` carries `layout` (`settings_layout()`, the
+  dashboard engine's `layout_payload(LAYOUT, MANIFEST)`: the dashboard side, each value
+  with the manifest lock covering it), `AdminSettingsPage.tsx` draws the rail with the
+  engine's `LayoutRail` and each entry with `LayoutForm` (`hides`), and
+  `components/settings/sections.tsx` is `settingsRenderers(ctx)`: one renderer per
+  layout entry, keyed by item key (or a switch's or a group's own value's path, or a
+  feature's or group's key for an intro), drawing the layout's `t.label`, never a name of
+  its own. Master switches read "Enabled". Saves are path-scoped (each entry sends only
+  the values it draws, one Save per config section, `entrySaves`), and the engine's
+  Grant re-send is handed the draft keyed the same way (`saveDraft`); no section may be
+  saved by two entries. `?s=` takes the layout's feature keys (`wyr_settings`,
+  `updates_drops`, `guide_settings`, `board_settings`, ...), as do `SECTION_FEATURES`,
+  `ContextColumn`, `AdminOverview`'s links and the overview strip
+  (`services/overview.py` builds its rows from `LAYOUT.features("dashboard")`). Holiday
+  Artwork and Embed Settings are panel-only in the layout until rounds G2 and G3; Delete
+  Server Data is a Danger Zone entry that explains the action and points to the panel (no
+  delete route). A new dashboard field is a layout entry plus a renderer:
+  `test_settings_layout.py` fails on an entry without a renderer, a renderer without an
+  entry, a literal `label="..."` in a renderer, and a dashboard order that differs from
+  the panel's.
 - **Modal submits: respond with `modal_interaction.response.edit_message(...)`.** UPDATE_MESSAGE
   is legal because every panel modal opens from a component on message 2. Do **not** copy
   `_handle_inline_modal`'s pattern of deferring the modal interaction and then calling

@@ -142,7 +142,7 @@ function TodaysQuestion({ guildId, wyr }: { guildId: string; wyr: WyrOverview | 
         title="Today's question"
         chips={<span className="ov-chip">Off</span>}
         action={
-          <Link className="ov-link" to={settingsHref(guildId, "wyr")}>
+          <Link className="ov-link" to={settingsHref(guildId, "wyr_settings")}>
             Turn it on
           </Link>
         }
@@ -162,7 +162,7 @@ function TodaysQuestion({ guildId, wyr }: { guildId: string; wyr: WyrOverview | 
         title="Today's question"
         chips={<span className="ov-chip ov-chip--warn">Nothing posted yet</span>}
         action={
-          <Link className="ov-link" to={settingsHref(guildId, "wyr")}>
+          <Link className="ov-link" to={settingsHref(guildId, "wyr_settings")}>
             Posting schedule
           </Link>
         }
@@ -399,7 +399,7 @@ function QuestionHealth({ guildId, wyr }: { guildId: string; wyr: WyrOverview | 
       span={5}
       title="Daily question health"
       action={
-        <Link className="ov-link" to={settingsHref(guildId, "wyr")}>
+        <Link className="ov-link" to={settingsHref(guildId, "wyr_settings")}>
           Question settings
         </Link>
       }
@@ -672,7 +672,7 @@ function Drops({ guildId, drops }: { guildId: string; drops: DropsOverview | nul
         title="Drops posted"
         chips={<span className="ov-chip">Off</span>}
         action={
-          <Link className="ov-link" to={settingsHref(guildId, "drops")}>
+          <Link className="ov-link" to={settingsHref(guildId, "updates_drops")}>
             Turn it on
           </Link>
         }
@@ -694,7 +694,7 @@ function Drops({ guildId, drops }: { guildId: string; drops: DropsOverview | nul
       span={4}
       title="Drops posted"
       action={
-        <Link className="ov-link" to={settingsHref(guildId, "drops")}>
+        <Link className="ov-link" to={settingsHref(guildId, "updates_drops")}>
           Configure
         </Link>
       }

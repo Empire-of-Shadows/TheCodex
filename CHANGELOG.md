@@ -1,5 +1,39 @@
 # Changelog
 
+## [Unreleased] - 2026-12-23 (the dashboard matches the admin panel)
+
+### Changed
+- **The web dashboard's settings now follow the same order and names as `/admin panel`.**
+  The list on the left runs Panel Access Roles, then Feature Configurations (New Members,
+  Guide, Info Board, Announcements, Updates & Drops, Suggestions, Trackers, WYR Settings),
+  then a Danger Zone heading. Inside each feature the settings are grouped and named as
+  they are in Discord, so "Mapping Cleanup" is now "WYR Cleanup", "Screening" is "General
+  Settings", "Tracker Channels" is "Tracked Channels", and so on.
+- **Guide and Info Board are two separate entries** on the dashboard, as they are in
+  Discord, each with its own builder link (Guide JSON Builder and Board Builder). The
+  greeting's builder link is now called Greeting Message Builder.
+- **Every on/off switch for a whole feature now simply reads "Enabled".**
+- **Would You Rather's Member Suggestions now sit inside the Question Bank group,** as in
+  Discord, so they are hidden while Would You Rather is off, and their own settings stay
+  hidden until Member Suggestions are switched on.
+- **The dashboard has a Delete Server Data entry under Danger Zone** that explains exactly
+  what is deleted and what is kept. The delete itself is still done from `/admin panel` in
+  Discord (it needs Manage Server); the dashboard only points the way.
+- **Saving an entry only sends the settings that entry shows.** On Suggestions the two
+  buttons are now "Save Suggestion Channel" and "Save Admin Channel".
+- **The dashboard home page's feature list uses the same names and order,** and the Info
+  Board there now links to its own settings entry.
+
+## [Unreleased] - 2026-12-23 (the admin panel in a new order)
+
+### Changed
+- **The `/admin panel` front screen lists everything in a new order.** Panel Access Roles
+  and Holiday Artwork stay at the top. Under Feature Configurations the features now run
+  New Members, Guide, Info Board, Announcements, Updates & Drops, Suggestions, Trackers,
+  WYR Settings and Embed Settings. Inside each feature nothing moved.
+- **Delete Server Data has its own place at the bottom,** under a new Danger Zone heading,
+  so it is kept apart from everyday settings.
+
 ## [Unreleased] - 2026-12-23 (a feature's settings appear once it is on)
 
 ### Changed

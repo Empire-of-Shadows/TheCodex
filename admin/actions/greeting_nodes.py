@@ -37,6 +37,7 @@ import discord
 
 from storage.log import get_logger
 from storage.settings.config_manager import get_config, greeting_is_on
+from storage.settings.layout import label
 
 from Features.NewMembers.greeting_schema import validate_greeting_schema
 
@@ -49,7 +50,7 @@ from ..views.panel_engine import ActionContext, PanelNode
 logger = get_logger("GreetingNodes")
 
 NODE_KEY = "nm_greeting_test"
-NODE_LABEL = "Send a Test Greeting"
+NODE_LABEL = label(f"new_members/{NODE_KEY}")
 
 # Only what is strictly required to post at all: the greeting channel's need in the
 # permission manifest (feature ``new_members_greeting``, View Channel and Send Messages),

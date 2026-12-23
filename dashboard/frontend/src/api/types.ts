@@ -739,6 +739,9 @@ export interface SettingsResponse {
   /** Whether Discord lets this server have a server tag (GUILD_TAGS feature).
    *  null when the dashboard could not ask Discord. */
   tag_tracker_available?: boolean | null;
+  /** The settings layout (round G1b, 2026-12-23): the rail, the order and the names, read
+   *  through the engine's `asSettingsLayout` (`_engine/api/layout.ts`). */
+  layout?: unknown;
 }
 
 // ── Fleet staff dashboard ─────────────────────────────────────────────────

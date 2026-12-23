@@ -40,6 +40,7 @@ from typing import Any, Dict
 import discord
 
 from storage.log import get_logger
+from storage.settings.layout import label
 
 from ..auth import manage_guild_pre_check_saying
 from ..views.panel_engine import PanelNode
@@ -48,7 +49,7 @@ from .structure import scoped_guild_action
 logger = get_logger("ServerDataNodes")
 
 NODE_KEY = "delete_server_data"
-NODE_LABEL = "Delete Server Data"
+NODE_LABEL = label(NODE_KEY)
 
 # The option text under the entry on the front-screen select (Discord caps it at 100).
 NODE_DESCRIPTION = "Delete all of this server's stored data and put every setting back to its default."
@@ -146,7 +147,8 @@ async def _reset_server(guild: discord.Guild, interaction: discord.Interaction) 
 
 
 def build_delete_server_data_node() -> PanelNode:
-    """The Delete Server Data entry for MAIN_PANEL (Main Configurations group)."""
+    """The Delete Server Data entry for MAIN_PANEL (under the Danger Zone divider, which
+    the settings layout gives it)."""
     node = scoped_guild_action(
         NODE_KEY,
         label=NODE_LABEL,
@@ -157,5 +159,4 @@ def build_delete_server_data_node() -> PanelNode:
         pre_check=manage_guild_pre_check_saying(PRE_CHECK_SENTENCE),
         audit_action=AUDIT_ACTION,
     )
-    node.category_group = "main"
     return node

@@ -41,6 +41,7 @@ import pytz
 
 from dashboard import db
 from storage.log import get_logger
+from storage.settings.layout import LAYOUT
 
 logger = get_logger("dashboard.services.overview")
 
@@ -909,6 +910,12 @@ def build_features(
     "needs_setup" is the state that earns this rail: enabled, looks alive, and
     missing the one value it cannot run without. A bot that reports itself online
     while silently doing nothing is the complaint this exists to answer.
+
+    Keys, names and order are the settings layout's (round G1b, 2026-12-23, owner
+    rulings: the panel and the dashboard use the same order and the panel's names,
+    declared once in ``storage/settings/layout.py``): each status is filed under its
+    layout feature key, and the strip lists them in the layout's order with the layout's
+    labels, each linking to that feature's settings entry (``settings_key``).
     """
     config_doc = config_doc or {}
     wyr_cfg = config_doc.get("wyr") or {}
@@ -920,7 +927,8 @@ def build_features(
     boost_cfg = config_doc.get("boost") or {}
     announcement_cfg = config_doc.get("announcement") or {}
 
-    features: list[dict] = []
+    # Layout feature key -> (state, detail).
+    status: dict[str, tuple[str, str]] = {}
 
     # -- Daily question ------------------------------------------------------
     if not wyr_cfg.get("enabled", False):
@@ -937,8 +945,7 @@ def build_features(
             state, detail = "needs_setup", "No questions in the bank yet"
         else:
             detail = "Nothing posted yet today"
-    features.append({"key": "wyr", "label": "Daily Question", "state": state,
-                     "detail": detail, "settings_key": "wyr"})
+    status["wyr_settings"] = (state, detail)
 
     # -- Suggestions ---------------------------------------------------------
     # No on/off switch: the channel is what makes it work at all.
@@ -948,8 +955,7 @@ def build_features(
         state = "on"
         waiting = (suggestions or {}).get("by_status", {}).get("Pending", 0)
         detail = f"{waiting} waiting" if waiting else "Nothing waiting"
-    features.append({"key": "suggestions", "label": "Suggestions", "state": state,
-                     "detail": detail, "settings_key": "suggestions"})
+    status["suggestions"] = (state, detail)
 
     # -- New members ---------------------------------------------------------
     # No "needs setup" for an unset greeting channel (owner ruling 2026-12-22): the
@@ -964,8 +970,7 @@ def build_features(
             f"{_plural(int(joined), 'new member')} in 30 days"
             if isinstance(joined, int) else "Watching new joins"
         )
-    features.append({"key": "new_members", "label": "New Members", "state": state,
-                     "detail": detail, "settings_key": "new_members"})
+    status["new_members"] = (state, detail)
 
     # -- Guide ---------------------------------------------------------------
     guide_doc = (content or {}).get("guide") or {}
@@ -976,11 +981,11 @@ def build_features(
     else:
         state = "on"
         detail = _plural(int(guide_doc.get("count") or 0), "page")
-    features.append({"key": "guide", "label": "Server Guide", "state": state,
-                     "detail": detail, "settings_key": "guide"})
+    status["guide_settings"] = (state, detail)
 
     # -- Info board ----------------------------------------------------------
-    # Content-only: it has no settings section, so there is nothing to link to.
+    # Content-only: no settings of its own, but it has its own settings entry (round G1b,
+    # the panel's Info Board), which leads to the Board Builder.
     board_doc = (content or {}).get("board") or {}
     if not board_doc.get("exists"):
         state, detail = "off", "Not built yet"
@@ -989,8 +994,7 @@ def build_features(
     else:
         state = "on"
         detail = f"Posted - {_plural(int(board_doc.get('count') or 0), 'response')}"
-    features.append({"key": "board", "label": "Info Board", "state": state,
-                     "detail": detail, "settings_key": None})
+    status["board_settings"] = (state, detail)
 
     # -- Drops ---------------------------------------------------------------
     tracker_channels = drops_cfg.get("tracker_channels") or {}
@@ -1006,8 +1010,7 @@ def build_features(
             f"{_plural(int(this_month), 'drop')} this month"
             if isinstance(this_month, int) else f"Watching {_plural(len(tracked), 'channel')}"
         )
-    features.append({"key": "drops", "label": "Drops", "state": state,
-                     "detail": detail, "settings_key": "drops"})
+    status["updates_drops"] = (state, detail)
 
     # -- Trackers (server tag + boosts) --------------------------------------
     tag_on = bool(tag_cfg.get("enabled", False))
@@ -1029,8 +1032,7 @@ def build_features(
         if boost_on and isinstance(boosters, int):
             parts.append(_plural(boosters, "booster"))
         detail = ", ".join(parts) if parts else "Watching"
-    features.append({"key": "trackers", "label": "Trackers", "state": state,
-                     "detail": detail, "settings_key": "trackers"})
+    status["trackers"] = (state, detail)
 
     # -- Announcement threads ------------------------------------------------
     if not announcement_cfg.get("thread_auto_create", True):
@@ -1039,7 +1041,14 @@ def build_features(
         state, detail = "needs_setup", "No channel set"
     else:
         state, detail = "on", "Opening a thread on each announcement"
-    features.append({"key": "announcement", "label": "Announcement Threads", "state": state,
-                     "detail": detail, "settings_key": "announcement"})
+    status["announcements"] = (state, detail)
 
+    # The layout's order and names; a status no dashboard entry of the layout has is never
+    # shown (a test pins every key above to one).
+    features: list[dict] = []
+    for feature in LAYOUT.features("dashboard"):
+        if feature.key in status:
+            state, detail = status[feature.key]
+            features.append({"key": feature.key, "label": feature.label, "state": state,
+                             "detail": detail, "settings_key": feature.key})
     return features

@@ -35,6 +35,7 @@ from storage.log import get_logger
 from storage.permissions.guard import GuardRefused, guarded
 from storage.settings.collections import db_manager
 from storage.settings.config_manager import get_config
+from storage.settings.layout import label
 from Features.NewMembers.whitelist_role import (
     find_whitelist_role_by_name,
     remember_found_whitelist_role,
@@ -45,7 +46,7 @@ from ..views.panel_engine import PanelNode
 logger = get_logger("WhitelistNodes")
 
 NODE_KEY = "nm_whitelist_browse"
-NODE_LABEL = "Whitelisted Members"
+NODE_LABEL = label(f"new_members/{NODE_KEY}")
 
 _COLLECTION = "serverdata_whitelist"
 

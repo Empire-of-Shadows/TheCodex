@@ -23,6 +23,7 @@ from __future__ import annotations
 import discord
 
 from storage.log import get_logger
+from storage.settings.layout import label as layout_label
 
 from Features.daily.wyr_bank import FORMAT_LABELS
 from Features.daily.wyr_question_form import QuestionFormModal
@@ -47,6 +48,10 @@ ADD_NODE_KEY = "wyr_add_question"
 QUEUE_NODE_KEY = "wyr_review_queue"
 BANK_NODE_KEY = "wyr_browse_questions"
 IMPORT_NODE_KEY = "wyr_import_questions"
+
+#: Where these nodes sit in the settings layout, whose labels they carry.
+_BANK_PATH = "wyr_settings/wyr_questions"
+_SUBMISSIONS_PATH = f"{_BANK_PATH}/wyr_submissions"
 
 
 class _AddQuestionFlow(PanelFlow):
@@ -204,7 +209,7 @@ def build_wyr_add_question_node() -> PanelNode:
     """
     return PanelNode(
         key=ADD_NODE_KEY,
-        label="Add a Question",
+        label=layout_label(f"{_BANK_PATH}/{ADD_NODE_KEY}"),
         kind="action",
         description="Write a question and add it to this server's own bank.",
         on_run=_run_add_question,
@@ -220,7 +225,7 @@ def build_wyr_import_node() -> PanelNode:
     """
     return PanelNode(
         key=IMPORT_NODE_KEY,
-        label="Import Questions",
+        label=layout_label(f"{_BANK_PATH}/{IMPORT_NODE_KEY}"),
         kind="file_upload",
         description=(
             "Upload a JSON file to add many questions at once - the fastest way to "
@@ -250,7 +255,7 @@ def build_wyr_question_bank_node() -> PanelNode:
     """
     return PanelNode(
         key=BANK_NODE_KEY,
-        label="Browse and Delete",
+        label=layout_label(f"{_BANK_PATH}/{BANK_NODE_KEY}"),
         kind="paginated_list",
         description=(
             "Every question this server has added. Deleting one removes it from "
@@ -273,7 +278,7 @@ def build_wyr_question_bank_node() -> PanelNode:
 
 WYR_QUESTION_FORMATS_CONFIG = PanelNode(
     key="wyr_question_formats",
-    label="Question Types",
+    label=layout_label(f"{_BANK_PATH}/wyr_question_formats"),
     kind="option_select",
     # The scheduler only draws from the enabled formats (Features/daily/WYR.py
     # _build_formats_clause), so a question of a type that is off is never posted.
@@ -287,7 +292,7 @@ WYR_QUESTION_FORMATS_CONFIG = PanelNode(
 
 WYR_QUESTION_SOURCE_CONFIG = PanelNode(
     key="wyr_question_source",
-    label="Where Questions Come From",
+    label=layout_label(f"{_BANK_PATH}/wyr_question_source"),
     kind="option_select",
     description="**Only my own** posts nothing until this server has added questions.",
     options=QUESTION_SOURCE_OPTIONS,
@@ -319,7 +324,7 @@ _MAX_PENDING_OPTIONS = [
 
 WYR_REVIEW_CHANNEL_CONFIG = PanelNode(
     key="wyr_review_channel",
-    label="Review Channel",
+    label=layout_label(f"{_SUBMISSIONS_PATH}/wyr_review_channel"),
     kind="channel_select",
     description="Use a staff-only channel: anyone who can see it can read suggestions.",
     get_values=WYRQuestionActions.get_review_channel_as_list,
@@ -344,7 +349,7 @@ WYR_REVIEW_CHANNEL_CONFIG = PanelNode(
 # there, so it would reject exactly the roles an admin wants to name here.
 WYR_REVIEWER_ROLE_CONFIG = PanelNode(
     key="wyr_reviewer_role",
-    label="Who Can Review",
+    label=layout_label(f"{_SUBMISSIONS_PATH}/wyr_reviewer_role"),
     kind="role_select",
     description="Manage Server and Panel Access roles can always review without it.",
     get_values=WYRQuestionActions.get_reviewer_role_as_list,
@@ -356,7 +361,7 @@ WYR_REVIEWER_ROLE_CONFIG = PanelNode(
 
 WYR_MAX_PENDING_CONFIG = PanelNode(
     key="wyr_max_pending",
-    label="Suggestions Per Member",
+    label=layout_label(f"{_SUBMISSIONS_PATH}/wyr_max_pending"),
     kind="option_select",
     description="Counts only suggestions still waiting for review.",
     options=_MAX_PENDING_OPTIONS,
@@ -530,7 +535,7 @@ def build_wyr_review_queue_node() -> PanelNode:
     """
     return PanelNode(
         key=QUEUE_NODE_KEY,
-        label="Review Suggestions",
+        label=layout_label(f"{_SUBMISSIONS_PATH}/{QUEUE_NODE_KEY}"),
         kind="action",
         description=(
             "Work through the question suggestions waiting for a decision. "
@@ -621,7 +626,7 @@ def build_wyr_post_now_node() -> PanelNode:
     """Post a question on demand. Stateless, so no ``counts_as_setting``."""
     return PanelNode(
         key="wyr_post_now",
-        label="Post a Question Now",
+        label=layout_label(f"{_BANK_PATH}/wyr_post_now"),
         kind="action",
         description="Post the next question to a channel right away, off-schedule.",
         on_run=_run_post_now,
@@ -636,7 +641,7 @@ def build_wyr_reset_stats_node() -> PanelNode:
     """
     return member_action(
         key="wyr_reset_stats",
-        label="Reset Member Stats",
+        label=layout_label(f"{_BANK_PATH}/wyr_reset_stats"),
         description=(
             "Clear one member's Would You Rather voting record in this server. "
             "Their record in other servers is untouched, and the questions "
@@ -669,7 +674,7 @@ def build_wyr_submissions_group() -> PanelNode:
     """
     return PanelNode(
         key="wyr_submissions",
-        label="Member Suggestions",
+        label=layout_label(_SUBMISSIONS_PATH),
         kind="menu",
         inline_pickers=True,
         description=(
@@ -707,7 +712,7 @@ def build_wyr_questions_group() -> PanelNode:
     """
     return PanelNode(
         key="wyr_questions",
-        label="Question Bank",
+        label=layout_label(_BANK_PATH),
         kind="menu",
         inline_pickers=True,
         description=(

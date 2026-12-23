@@ -21,6 +21,7 @@ import os
 import discord
 
 from ..auth import ensure_panel_access
+from ..layout import apply_layout
 from ..views.panel_engine import PanelNode
 from ..views.base import SupportAwareView, build_notice_layout
 from ..views.embed_views import TIER_NAMES, TIER_LABELS, FEATURE_OPTIONS
@@ -34,6 +35,9 @@ from ..actions.features import panel_roles_pair
 from ..permission_checks import feature_verdict, permission_core, verdict_notice
 from .panel_branding import PANEL_TITLE, PANEL_DESCRIPTION
 from storage.settings.config_manager import get_config_manager
+# Every entry's label (and the panel's order) comes from the settings layout, the one
+# declaration the panel and the dashboard share (2026-12-23).
+from storage.settings.layout import LAYOUT, label as _label
 from ..actions.embed_config_actions import EmbedConfigActions
 from ..actions.wyr_actions import WYRConfigActions
 from ..actions.new_member_actions import NewMemberActions
@@ -431,7 +435,7 @@ async def _embed_tier_saved(interaction, guild_id: int, selected_values: list) -
 # there, so it would reject exactly the roles an admin wants in the upper tiers.
 ROLE_TIER_CONFIG = PanelNode(
     key="role_tiers",
-    label="Role Tier Mapping",
+    label=_label("embed_settings/role_tiers"),
     kind="menu",
     inline_pickers=True,
     description=(
@@ -474,7 +478,7 @@ _RETIRED_EMBED_FEATURES = {"author_field"}
 
 FEATURE_ACCESS_CONFIG = PanelNode(
     key="feature_access",
-    label="Feature Access",
+    label=_label("embed_settings/feature_access"),
     kind="menu",
     inline_pickers=True,
     children={
@@ -503,7 +507,7 @@ FEATURE_ACCESS_CONFIG = PanelNode(
 
 DESCRIPTION_LIMITS_CONFIG = PanelNode(
     key="description_limits",
-    label="Description Limits",
+    label=_label("embed_settings/description_limits"),
     kind="menu",
     inline_pickers=True,
     description="Configure character limits for embed descriptions.",
@@ -514,7 +518,7 @@ DESCRIPTION_LIMITS_CONFIG = PanelNode(
         # an empty submit is refused by the validator rather than clearing it.
         "default_limit": PanelNode(
             key="default_limit",
-            label="Default Limit",
+            label=_label("embed_settings/description_limits/default_limit"),
             kind="modal_input",
             # embed_config_loader.get_description_limit_for_user: the default is a
             # fallback, so any tier or role limit wins even when it is lower.
@@ -533,7 +537,7 @@ DESCRIPTION_LIMITS_CONFIG = PanelNode(
         **{
             t: PanelNode(
                 key=f"{t}_limit",
-                label=f"{TIER_LABELS[t]} Limit",
+                label=_label(f"embed_settings/description_limits/{t}"),
                 kind="modal_input",
                 description=f"Set the character limit for {TIER_LABELS[t]} embed descriptions (1-4000).",
                 get_values=lambda guild_id, _t=t: _get_tier_limit(guild_id, _t),
@@ -695,11 +699,11 @@ def _tz_option_label(tz: str, index: int) -> str:
     return f"{tz_opts.pretty_zone(tz)} - {tz_opts.offset_label(tz)}"[:100]
 
 
-def _timezone_node(key: str, description: str, getter, setter) -> PanelNode:
+def _timezone_node(key: str, label: str, description: str, getter, setter) -> PanelNode:
     """Two-step timezone picker: pick a region, then a city within it."""
     return PanelNode(
         key=key,
-        label="Timezone",
+        label=label,
         kind="grouped_paginated_select",
         description=description,
         get_values=getter,
@@ -810,7 +814,7 @@ async def _set_wyr_enabled(guild_id: int, enabled: bool) -> bool:
 # moment a human is present to be told.
 WYR_CHANNEL_CONFIG = PanelNode(
     key="wyr_channel",
-    label="WYR Channel",
+    label=_label("wyr_settings/wyr_channel"),
     kind="channel_select",
     description="Where the daily question is posted. Clearing it turns WYR off.",
     get_values=WYRConfigActions._get_channel_list,
@@ -882,7 +886,7 @@ async def _warn_unpingable_wyr_role(interaction, guild_id: int, selected_values:
 # (the ``RoleNeed``s reading ``wyr.ping_role_id``).
 WYR_PING_ROLE_CONFIG = PanelNode(
     key="wyr_ping_role",
-    label="WYR Ping Role",
+    label=_label("wyr_settings/wyr_ping_role"),
     kind="role_select",
     description="Members get it from a question post or `/wyr notify`. Leave empty for no ping.",
     get_values=WYRConfigActions.get_ping_role,
@@ -899,7 +903,7 @@ _WYR_TOGGLE_OPTIONS = [("true", "Enabled"), ("false", "Disabled")]
 
 WYR_SUBSCRIBE_PROMPT_CONFIG = PanelNode(
     key="wyr_subscribe_prompt",
-    label="Notification Offer",
+    label=_label("wyr_settings/wyr_subscribe_prompt"),
     kind="option_select",
     description="Offers the ping role to members who vote or check results without it.",
     options=_WYR_TOGGLE_OPTIONS,
@@ -912,7 +916,7 @@ WYR_SUBSCRIBE_PROMPT_CONFIG = PanelNode(
 
 WYR_SCHEDULE_CONFIG = PanelNode(
     key="wyr_schedule",
-    label="WYR Schedule",
+    label=_label("wyr_settings/wyr_schedule"),
     kind="menu",
     inline_pickers=True,
     description="Configure when WYR questions post each day. Each field autosaves independently.",
@@ -921,7 +925,7 @@ WYR_SCHEDULE_CONFIG = PanelNode(
     children={
         "wyr_hour": PanelNode(
             key="wyr_hour",
-            label="Post Hour",
+            label=_label("wyr_settings/wyr_schedule/wyr_hour"),
             kind="option_select",
             description="In the time zone set under Timezone on this page.",
             options=[(str(h), f"{h:02d}:00") for h in range(24)],
@@ -933,7 +937,7 @@ WYR_SCHEDULE_CONFIG = PanelNode(
         ),
         "wyr_minute": PanelNode(
             key="wyr_minute",
-            label="Post Minute",
+            label=_label("wyr_settings/wyr_schedule/wyr_minute"),
             kind="option_select",
             description="",
             options=[("0", ":00"), ("15", ":15"), ("30", ":30"), ("45", ":45")],
@@ -945,6 +949,7 @@ WYR_SCHEDULE_CONFIG = PanelNode(
         ),
         "wyr_timezone": _timezone_node(
             "wyr_timezone",
+            _label("wyr_settings/wyr_schedule/wyr_timezone"),
             "Timezone used when interpreting the post hour/minute - choose a region, then a city.",
             WYRConfigActions.get_schedule_timezone,
             WYRConfigActions.set_schedule_timezone,
@@ -954,7 +959,7 @@ WYR_SCHEDULE_CONFIG = PanelNode(
 
 WYR_CATEGORY_CONFIG = PanelNode(
     key="wyr_category",
-    label="WYR Category",
+    label=_label("wyr_settings/wyr_category"),
     kind="option_select",
     description="NSFW questions need an age-restricted WYR channel. Elsewhere SFW ones are posted instead.",
     options=_WYR_CATEGORY_OPTIONS,
@@ -967,7 +972,7 @@ WYR_CATEGORY_CONFIG = PanelNode(
 
 WYR_THREAD_CONFIG = PanelNode(
     key="wyr_thread",
-    label="WYR Thread Settings",
+    label=_label("wyr_settings/wyr_thread"),
     kind="menu",
     inline_pickers=True,
     description="Configure discussion threads created with each WYR post.",
@@ -976,7 +981,7 @@ WYR_THREAD_CONFIG = PanelNode(
     children={
         "wyr_thread_format": PanelNode(
             key="wyr_thread_format",
-            label="Thread Name & Message",
+            label=_label("wyr_settings/wyr_thread/wyr_thread_format"),
             kind="dual_modal_input",
             description=(
                 "Thread name is capped at 100 characters after substitution.\n"
@@ -997,7 +1002,7 @@ WYR_THREAD_CONFIG = PanelNode(
         ),
         "wyr_thread_archive": PanelNode(
             key="wyr_thread_archive",
-            label="Auto-Archive Duration",
+            label=_label("wyr_settings/wyr_thread/wyr_thread_archive"),
             kind="option_select",
             description="Counted from the last message in the thread.",
             options=_WYR_ARCHIVE_OPTIONS,
@@ -1012,7 +1017,7 @@ WYR_THREAD_CONFIG = PanelNode(
 
 WYR_CLEANUP_CONFIG = PanelNode(
     key="wyr_cleanup",
-    label="WYR Cleanup",
+    label=_label("wyr_settings/wyr_cleanup"),
     kind="option_select",
     description="How long the bot remembers which post held which question.",
     options=_WYR_CLEANUP_OPTIONS,
@@ -1028,7 +1033,7 @@ WYR_CLEANUP_CONFIG = PanelNode(
 
 DROPS_SCHEDULE_CONFIG = PanelNode(
     key="drops_schedule",
-    label="Drops Schedule",
+    label=_label("updates_drops/drops_schedule"),
     kind="menu",
     inline_pickers=True,
     description="Configure when daily Prime Gaming drops post. Each field autosaves independently.",
@@ -1037,7 +1042,7 @@ DROPS_SCHEDULE_CONFIG = PanelNode(
     children={
         "drops_hour": PanelNode(
             key="drops_hour",
-            label="Post Hour",
+            label=_label("updates_drops/drops_schedule/drops_hour"),
             kind="option_select",
             description="In the time zone set under Timezone on this page.",
             options=[(str(h), f"{h:02d}:00") for h in range(24)],
@@ -1049,7 +1054,7 @@ DROPS_SCHEDULE_CONFIG = PanelNode(
         ),
         "drops_minute": PanelNode(
             key="drops_minute",
-            label="Post Minute",
+            label=_label("updates_drops/drops_schedule/drops_minute"),
             kind="option_select",
             description="",
             options=[("0", ":00"), ("15", ":15"), ("30", ":30"), ("45", ":45")],
@@ -1061,6 +1066,7 @@ DROPS_SCHEDULE_CONFIG = PanelNode(
         ),
         "drops_timezone": _timezone_node(
             "drops_timezone",
+            _label("updates_drops/drops_schedule/drops_timezone"),
             "Timezone used when interpreting the post hour/minute - choose a region, then a city.",
             DropsActions.get_schedule_timezone,
             DropsActions.set_schedule_timezone,
@@ -1097,7 +1103,7 @@ _NM_TOGGLE_OPTIONS = [("true", "Enabled"), ("false", "Disabled")]
 # human is there to be told.
 NM_GREETING_CHANNEL_CONFIG = PanelNode(
     key="nm_greeting_channel",
-    label="Greeting Channel",
+    label=_label("new_members/nm_greeting_channel"),
     kind="channel_select",
     # Features/NewMembers/joining.py greets while New Members Processing is on and this
     # channel is set (``greeting_is_on``; owner ruling 2026-12-22, there is no Greeting
@@ -1118,7 +1124,7 @@ NM_GREETING_CHANNEL_CONFIG = PanelNode(
 
 NM_GREETING_TEXT_CONFIG = PanelNode(
     key="nm_greeting_builder",
-    label="Greeting Message Builder",
+    label=_label("new_members/nm_greeting_builder"),
     kind="file_upload",
     description=(
         "Upload a JSON file to define a fully custom greeting message layout.\n\n"
@@ -1158,7 +1164,7 @@ NM_GREETING_TEXT_CONFIG = PanelNode(
 
 NM_SETTINGS_CONFIG = PanelNode(
     key="nm_settings",
-    label="General Settings",
+    label=_label("new_members/nm_settings"),
     kind="menu",
     inline_pickers=True,
     description="Account age requirement and auto-kick.",
@@ -1176,7 +1182,7 @@ NM_SETTINGS_CONFIG = PanelNode(
     children={
         "nm_account_age": PanelNode(
             key="nm_account_age",
-            label="Account Age Requirement",
+            label=_label("new_members/nm_settings/nm_account_age"),
             kind="option_select",
             description="Kicks need Auto-Kick on. Also when the Whitelist Role is taken away again.",
             options=_NM_ACCOUNT_AGE_OPTIONS,
@@ -1188,7 +1194,7 @@ NM_SETTINGS_CONFIG = PanelNode(
         ),
         "nm_auto_kick": PanelNode(
             key="nm_auto_kick",
-            label="Auto-Kick New Accounts",
+            label=_label("new_members/nm_settings/nm_auto_kick"),
             kind="option_select",
             description="Kicks accounts younger than the Account Age Requirement.",
             options=_NM_TOGGLE_OPTIONS,
@@ -1217,7 +1223,7 @@ NM_SETTINGS_CONFIG = PanelNode(
 
 NM_WHITELIST_ROLE_CONFIG = PanelNode(
     key="nm_whitelist_role",
-    label="Whitelist Role",
+    label=_label("new_members/nm_whitelist_role"),
     kind="role_select",
     # Setting it lets whitelisted accounts past Auto-Kick and gives them this role;
     # Features/NewMembers/tasks/whitelist_role_cleanup.py takes it away again once the
@@ -1268,7 +1274,7 @@ _ANN_ARCHIVE_OPTIONS = [
 # setting is optional, with the Grant permissions link.
 ANN_CHANNEL_CONFIG = PanelNode(
     key="ann_channel",
-    label="Announcement Channel",
+    label=_label("announcements/ann_channel"),
     kind="channel_select",
     description="New messages here get a discussion thread while Thread Auto-Create is on.",
     get_values=AnnouncementActions.get_announcement_channel_as_list,
@@ -1285,7 +1291,7 @@ ANN_CHANNEL_CONFIG = PanelNode(
 
 ANN_SETTINGS_CONFIG = PanelNode(
     key="ann_settings",
-    label="Thread Settings",
+    label=_label("announcements/ann_settings"),
     kind="menu",
     inline_pickers=True,
     description="Configure how discussion threads are created on announcements.",
@@ -1293,7 +1299,7 @@ ANN_SETTINGS_CONFIG = PanelNode(
     children={
         "ann_thread_auto_create": PanelNode(
             key="ann_thread_auto_create",
-            label="Thread Auto-Create",
+            label=_label("announcements/ann_settings/ann_thread_auto_create"),
             kind="option_select",
             description="",
             options=_ANN_TOGGLE_OPTIONS,
@@ -1308,7 +1314,7 @@ ANN_SETTINGS_CONFIG = PanelNode(
         ),
         "ann_thread_name_format": PanelNode(
             key="ann_thread_name_format",
-            label="Thread Name Format",
+            label=_label("announcements/ann_settings/ann_thread_name_format"),
             kind="modal_input",
             description=(
                 "Format string for auto-created thread names.\n"
@@ -1329,7 +1335,7 @@ ANN_SETTINGS_CONFIG = PanelNode(
         ),
         "ann_thread_archive": PanelNode(
             key="ann_thread_archive",
-            label="Auto-Archive Duration",
+            label=_label("announcements/ann_settings/ann_thread_archive"),
             kind="option_select",
             description="Counted from the last message in the thread.",
             options=_ANN_ARCHIVE_OPTIONS,
@@ -1341,7 +1347,7 @@ ANN_SETTINGS_CONFIG = PanelNode(
         ),
         "ann_thread_welcome": PanelNode(
             key="ann_thread_welcome",
-            label="Thread Welcome Message",
+            label=_label("announcements/ann_settings/ann_thread_welcome"),
             kind="modal_input",
             description="Message posted as the first message in each auto-created thread.",
             modal_title="Thread Welcome Message",
@@ -1359,7 +1365,7 @@ ANN_SETTINGS_CONFIG = PanelNode(
         ),
         "ann_auto_delete": PanelNode(
             key="ann_auto_delete",
-            label="Auto-Delete Threads",
+            label=_label("announcements/ann_settings/ann_auto_delete"),
             kind="option_select",
             # Features/announcements/announcements.py on_raw_message_delete; deleting
             # a thread needs the bot's Manage Threads (not demanded on the channel).
@@ -1388,7 +1394,7 @@ ANN_SETTINGS_CONFIG = PanelNode(
 # can still be told.
 SUG_CHANNEL_CONFIG = PanelNode(
     key="sug_channel",
-    label="Suggestion Channel",
+    label=_label("suggestions/sug_channel"),
     kind="channel_select",
     description="Suggestions come in through `/suggest`, and each one gets its own thread.",
     get_values=SuggestionActions.get_suggestion_channel_as_list,
@@ -1418,7 +1424,7 @@ SUG_CHANNEL_CONFIG = PanelNode(
 # works.
 GUIDE_CHANNEL_CONFIG = PanelNode(
     key="guide_channel",
-    label="Guide Channel",
+    label=_label("guide_settings/guide_channel"),
     kind="channel_select",
     description="Leave empty to let the guide answer in any channel.",
     get_values=GuideActions.get_guide_channel_as_list,
@@ -1434,7 +1440,7 @@ GUIDE_CHANNEL_CONFIG = PanelNode(
 
 GUIDE_UPLOAD_CONFIG = PanelNode(
     key="guide_upload",
-    label="Guide JSON Builder",
+    label=_label("guide_settings/guide_upload"),
     kind="file_upload",
     description=(
         "Upload a JSON file to define a custom guide with pages, navigation, and rich content.\n\n"
@@ -1471,11 +1477,11 @@ GUIDE_UPLOAD_CONFIG = PanelNode(
 _PANEL_ROLE_NODES = panel_roles_pair(str_ids=False)
 ADMIN_ROLES_CONFIG = dataclasses.replace(
     _PANEL_ROLE_NODES["admin_roles"],
+    label=_label("admin_roles"),
     permission_feature="panel_access",
     permission_setting="roles.admin_role_ids",
     value_validator=None,
 )
-ADMIN_ROLES_CONFIG.category_group = "main"
 
 
 # ── Holiday artwork switch ───────────────────────────────────────────────────
@@ -1486,7 +1492,7 @@ ADMIN_ROLES_CONFIG.category_group = "main"
 # pictures all year. Stored at server.holiday_art_enabled, on when never set.
 HOLIDAY_ART_CONFIG = PanelNode(
     key="holiday_art",
-    label="Holiday Artwork",
+    label=_label("holiday_art"),
     kind="option_select",
     blurb="Show Halloween, Christmas and New Year pictures on their dates.",
     description=(
@@ -1500,7 +1506,6 @@ HOLIDAY_ART_CONFIG = PanelNode(
     is_customized=_value_diverges(ArtworkActions.get_holiday_art_as_list, "true"),
     min_values=1,
     max_values=1,
-    category_group="main",
 )
 
 
@@ -1520,7 +1525,7 @@ HOLIDAY_ART_CONFIG = PanelNode(
 DROPS_MANAGER_ROLE_CONFIG = role_leaf(
     "drops_manager_role",
     "drops.manager_role_id",
-    label="Manager Role",
+    label=_label("updates_drops/drops_manager_role"),
     description="Can manage drops in `/drop`. Panel Access roles and Manage Server always can.",
 )
 
@@ -1567,31 +1572,31 @@ async def _render_boosters(cog, guild, ctx) -> str:
 
 NM_STATUS_NODE = info_action(
     key="nm_status",
-    label="View Status",
+    label=_label("new_members/nm_status"),
     description="View new members system status.",
     render=_render_new_member_status,
 )
 DROPS_STATUS_NODE = info_action(
     key="drops_status",
-    label="View Status",
+    label=_label("updates_drops/drops_status"),
     description="View drops configuration and stats.",
     render=_render_drops_status,
 )
 WYR_STATUS_NODE = info_action(
     key="wyr_status",
-    label="View Status",
+    label=_label("wyr_settings/wyr_status"),
     description="View Would You Rather configuration.",
     render=_render_wyr_status,
 )
 ANN_STATUS_NODE = info_action(
     key="ann_status",
-    label="View Status",
+    label=_label("announcements/ann_status"),
     description="View announcement thread configuration.",
     render=_render_announcement_status,
 )
 TRACKER_STATUS_NODE = info_action(
     key="tracker_status",
-    label="View Status",
+    label=_label("trackers/tracker_status"),
     description="View tracker configuration and boost stats.",
     render=_render_tracker_status,
 )
@@ -1599,7 +1604,7 @@ TRACKER_STATUS_NODE = info_action(
 # admin-panel only now, rather than something any member could pull up in chat.
 BOOSTERS_NODE = info_action(
     key="boosters",
-    label="View Boosters",
+    label=_label("trackers/boosters"),
     description="See who is boosting and the recent boost activity.",
     render=_render_boosters,
 )
@@ -1615,15 +1620,15 @@ BOOSTERS_NODE = info_action(
 # entry groups several settings, so each stays a menu whose children are the
 # subcategory entries (handler dispatch via admin_cog), per §7.
 #
-# `category_group="main"` renders above the "── Feature Configurations ──"
-# divider in the dashboard Select; "feature" renders below.
+# The order of every menu, the front screen's dividers ("── Feature Configurations ──",
+# "── Danger Zone ──") and each top-level entry's `category_group` come from the settings
+# layout (`storage/settings/layout.py`), applied once at the end of this module.
 
 _EMBED_SETTINGS_GROUP = PanelNode(
     key="embed_settings",
-    label="Embed Settings",
+    label=_label("embed_settings"),
     kind="menu",
     description="Configure embed colors, tiers, limits, and features. The switch covers `/embed create` only.",
-    category_group="feature",
     # Enable/Disable: the one runtime reader is ``/embed create``
     # (``Features/ce_utilities/create_embed.py``), which refuses everyone, admins
     # included, while it is off. ``/embed edit``, ``/embed colors``,
@@ -1656,11 +1661,10 @@ _EMBED_SETTINGS_GROUP = PanelNode(
 
 _WYR_SETTINGS_GROUP = PanelNode(
     key="wyr_settings",
-    label="WYR Settings",
+    label=_label("wyr_settings"),
     kind="menu",
     inline_pickers=True,
     description="Configure Would You Rather scheduling and behavior.",
-    category_group="feature",
     # Enable/Disable: off stops the daily posts and deletes nothing. Since round E1
     # (2026-12-22, owner rulings) switching it on needs nothing picked (with no channel
     # nothing is posted, Features/daily/WYR.py :1145, and the page says so through the
@@ -1691,11 +1695,10 @@ _WYR_SETTINGS_GROUP = PanelNode(
 
 _NEW_MEMBERS_GROUP = PanelNode(
     key="new_members",
-    label="New Members",
+    label=_label("new_members"),
     kind="menu",
     inline_pickers=True,
     description="Configure greeting messages, account age, and whitelist.",
-    category_group="feature",
     # New Members Processing is this menu's Enable / Disable button (round E3, 2026-12-22,
     # owner ruling: a feature's master switch is a real button, as on the Guide and WYR
     # menus; it was the General Settings option ``nm_enabled``). It starts several
@@ -1735,10 +1738,9 @@ _NEW_MEMBERS_GROUP = PanelNode(
 
 _TRACKERS_GROUP = PanelNode(
     key="trackers",
-    label="Trackers",
+    label=_label("trackers"),
     kind="menu",
     description="Configure boost tracker and tag tracker.",
-    category_group="feature",
     # The Tag Tracker's runtime failures show here (2026-12-21); the Boost Tracker is a
     # plain send and records nothing.
     permission_incident_features=("tag_tracker",),
@@ -1752,11 +1754,10 @@ _TRACKERS_GROUP = PanelNode(
 
 _UPDATES_DROPS_GROUP = PanelNode(
     key="updates_drops",
-    label="Updates & Drops",
+    label=_label("updates_drops"),
     kind="menu",
     inline_pickers=True,
     description="Configure drops channel and tracked channels.",
-    category_group="feature",
     # Round E1 (2026-12-22): every setting here is locked while Updates & Drops is off;
     # the Drops Channel screen holds the switch (its node names ``drops.enabled`` in
     # ``permission_switch``), so it stays reachable and locks its own picker.
@@ -1773,11 +1774,10 @@ _UPDATES_DROPS_GROUP = PanelNode(
 
 _ANNOUNCEMENTS_GROUP = PanelNode(
     key="announcements",
-    label="Announcements",
+    label=_label("announcements"),
     kind="menu",
     inline_pickers=True,
     description="Configure announcement thread auto-creation.",
-    category_group="feature",
     # No switch of its own: a picked channel is the feature being on, so the page
     # shows a note whenever the bot is missing a permission there (2026-12-17), from
     # manifest feature "announcements". Auto-Delete Threads' runtime failures show
@@ -1793,11 +1793,10 @@ _ANNOUNCEMENTS_GROUP = PanelNode(
 
 _SUGGESTIONS_GROUP = PanelNode(
     key="suggestions",
-    label="Suggestions",
+    label=_label("suggestions"),
     kind="menu",
     inline_pickers=True,
     description="Configure suggestion channel and view stats.",
-    category_group="feature",
     # As for Announcements: a picked channel is the feature being on.
     permission_feature="suggestions",
     children={
@@ -1810,11 +1809,10 @@ _SUGGESTIONS_GROUP = PanelNode(
 
 _GUIDE_SETTINGS_GROUP = PanelNode(
     key="guide_settings",
-    label="Guide",
+    label=_label("guide_settings"),
     kind="menu",
     inline_pickers=True,
     description="Configure the server guide system.",
-    category_group="feature",
     # Enable/Disable (round E1, 2026-12-22, owner ruling: a real button, as WYR has, in
     # place of the "Guide Enabled" dropdown). The stored key is unchanged
     # (``guide.enabled``); new servers start with it off (owner ruling 2026-12-22).
@@ -1834,7 +1832,7 @@ _GUIDE_SETTINGS_GROUP = PanelNode(
 
 BOARD_UPLOAD_CONFIG = PanelNode(
     key="board_builder",
-    label="Board Builder",
+    label=_label("board_settings/board_builder"),
     kind="file_upload",
     description=(
         "Upload a JSON file to define the info board - a static message that sits in "
@@ -1857,10 +1855,9 @@ BOARD_UPLOAD_CONFIG = PanelNode(
 
 _BOARD_GROUP = PanelNode(
     key="board_settings",
-    label="Info Board",
+    label=_label("board_settings"),
     kind="menu",
     description="A static info message with buttons that reply privately.",
-    category_group="feature",
     # The board's role buttons' runtime failures show here (2026-12-21).
     permission_incident_features=("board",),
     children={
@@ -1876,23 +1873,31 @@ MAIN_PANEL = PanelNode(
     label=PANEL_TITLE,
     kind="menu",
     description=PANEL_DESCRIPTION,
+    # Written in the layout's order (owner ruling 2026-12-23); `apply_layout` below is
+    # what makes it so, at every level.
     children={
         # Main Configurations (per §7 hierarchy) - a single-setting top-level
         # leaf, opened straight from the front-screen select (§1.1).
         "admin_roles": ADMIN_ROLES_CONFIG,
         "holiday_art": HOLIDAY_ART_CONFIG,
-        # Deletes this server's stored data and puts every setting back to its
-        # default (Manage Server only; admin/actions/server_data_nodes.py).
-        "delete_server_data": build_delete_server_data_node(),
         # Feature Configurations
-        "embed_settings": _EMBED_SETTINGS_GROUP,
-        "wyr_settings": _WYR_SETTINGS_GROUP,
         "new_members": _NEW_MEMBERS_GROUP,
-        "trackers": _TRACKERS_GROUP,
-        "updates_drops": _UPDATES_DROPS_GROUP,
-        "announcements": _ANNOUNCEMENTS_GROUP,
-        "suggestions": _SUGGESTIONS_GROUP,
         "guide_settings": _GUIDE_SETTINGS_GROUP,
         "board_settings": _BOARD_GROUP,
+        "announcements": _ANNOUNCEMENTS_GROUP,
+        "updates_drops": _UPDATES_DROPS_GROUP,
+        "suggestions": _SUGGESTIONS_GROUP,
+        "trackers": _TRACKERS_GROUP,
+        "wyr_settings": _WYR_SETTINGS_GROUP,
+        "embed_settings": _EMBED_SETTINGS_GROUP,
+        # Danger Zone: deletes this server's stored data and puts every setting back
+        # to its default (Manage Server only; admin/actions/server_data_nodes.py).
+        "delete_server_data": build_delete_server_data_node(),
     },
 )
+
+# Order every menu (the Embed Settings sections' leaves included), set the front
+# screen's dividers and each entry's group from the settings layout. A mismatch is
+# logged and listed here, never raised, so the panel always loads;
+# test_settings_layout.py fails while the list is not empty.
+LAYOUT_PROBLEMS = apply_layout(MAIN_PANEL, LAYOUT)

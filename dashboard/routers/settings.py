@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from dashboard import db
 from dashboard._engine.auth.panel_access import has_manage_guild
 from dashboard._engine.discord_cache import discord_cache
+from dashboard._engine.layout import layout_payload
 from dashboard._engine.permission_save import (
     ROLE_NOT_HERE,
     ChannelPick,
@@ -49,6 +50,7 @@ if _PROJECT_ROOT not in sys.path:
 
 from storage.permissions import Verdict  # noqa: E402
 from storage.settings.config_manager import DEFAULT_CONFIG  # noqa: E402
+from storage.settings.layout import LAYOUT  # noqa: E402
 from storage.settings.permissions import MANIFEST  # noqa: E402
 from Features.announcements.thread_name import thread_name_format_error  # noqa: E402
 
@@ -424,6 +426,14 @@ async def _tag_tracker_available(gid: str) -> bool | None:
     return _GUILD_TAGS_FEATURE in features
 
 
+def settings_layout() -> dict:
+    """The settings layout as this page draws it (round G1b, 2026-12-23, owner rulings: the
+    panel and the dashboard list the same settings in the same order with the panel's
+    names, declared once in ``storage/settings/layout.py``): the dashboard's entries, the
+    dividers, and the manifest lock each value sits under."""
+    return layout_payload(LAYOUT, MANIFEST)
+
+
 @router.get("/guilds/{guild_id}/settings")
 async def get_settings(guild_id: str, session: dict = Depends(get_current_user)):
     role = await require_panel_access(session, guild_id)
@@ -434,6 +444,7 @@ async def get_settings(guild_id: str, session: dict = Depends(get_current_user))
         "defaults": _serialize_defaults(),
         "panel_role": role,
         "tag_tracker_available": await _tag_tracker_available(gid),
+        "layout": settings_layout(),
     }
 
 

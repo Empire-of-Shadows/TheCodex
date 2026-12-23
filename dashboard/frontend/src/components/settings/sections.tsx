@@ -1,22 +1,13 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { useAdminHref } from "../AdminNav";
 import type {
-  AnnouncementSection,
-  BoostSection,
   Channel,
-  DropsSection,
-  GuideSection,
-  NewMembersSection,
+  GuildSettings,
   Role,
-  RolesSection,
-  ServerSection,
-  SuggestionsSection,
-  TagTrackerSection,
-  WyrSection,
+  SettingsSection,
 } from "../../api/types";
 import {
   ChannelField,
-  Fieldset,
   FRow,
   MultiOptionField,
   MultiRoleField,
@@ -32,10 +23,16 @@ import {
   MINUTE_OPTIONS,
 } from "../../_engine/components/settings/options";
 import { TimezoneField } from "../../_engine/components/settings/timezone";
-import { LockedSettings, ReadySwitch } from "../../_engine/components/permissions/SwitchReadiness";
+import { ReadySwitch } from "../../_engine/components/permissions/SwitchReadiness";
 import type { LockedReduction } from "../../_engine/components/permissions/SwitchReadiness";
 import type { ChannelNames } from "../../_engine/components/permissions/PermissionProblem";
 import type { SwitchReadinessResponse } from "../../_engine/api/permissions";
+import type {
+  LayoutPiece,
+  LayoutRenderers,
+  LayoutTarget,
+  LayoutUnit,
+} from "../../_engine/components/settings/LayoutForm";
 import {
   ACCOUNT_AGE_OPTIONS,
   DROPS_TRACKER_BUCKETS,
@@ -49,33 +46,40 @@ import {
 import { NO_SERVER_TAGS, hasValue, type FieldErrors } from "./requirements";
 
 /*
- * The settings form, one component per rail section.
+ * The settings form's fields, one renderer per entry of the settings layout.
  *
- * Each component ships with a SEARCH_* array holding the labels and help text
- * of the fields it renders. That is what the rail search box matches against.
- * Keep the array next to the component and update both in the same edit - the
- * arrays are only used for search, so a stale one costs findability, not data.
+ * Round G1b (2026-12-23, owner rulings: the panel and the dashboard list the same
+ * settings in the same order with the panel's names, declared once in
+ * storage/settings/layout.py). The order, the groups (each a titled block) and every name
+ * come from the layout the settings answer carries; the engine's `LayoutForm` draws them
+ * and calls the renderer below for each entry, by its key: an item's key, or the stored
+ * path of a switch and of a value a group stores itself. A renderer draws the field with
+ * the layout's label (`t.label`, a part's `label`), never a name of its own; what is
+ * written here is how each field works: its channel types, length limits, options, help
+ * text, notes and the switch readiness. Master switches read "Enabled" (owner ruling
+ * 2026-12-23). `test_settings_layout.py` fails on an entry with no renderer and on a
+ * renderer with no entry.
  *
  * Round E1 (2026-12-22, owner rulings): every switch the permission manifest knows is a
  * `SettingSwitch`, greyed out BEFORE anyone presses it when the bot could not honour it
  * (the engine's `ReadySwitch`, with the missing permissions and Grant permissions beside
- * it; a switch that is on never is), and a feature's settings sit in the engine's
- * `LockedSettings`, unchangeable while the feature is off (the save refuses the same
- * change, the manifest's `SettingsLock`). `notes` are what a switched-on feature still
- * waits for (`sectionNotes`), never holding Save off.
+ * it; a switch that is on never is). A feature's settings are unchangeable while the
+ * feature is off (the save refuses the same change, the manifest's `SettingsLock`):
+ * `LayoutForm` wraps them in the engine's `LockedSettings`, from the lock the layout names
+ * for each value. `notes` are what a switched-on feature still waits for (`sectionNotes`),
+ * never holding Save off.
  *
- * Round E3 (2026-12-22, "no dead ends"): a lock never refuses a reduction, so each locked
- * section offers a way out for what is on or set inside it (`waysOut`: switch a sub-switch
- * off, clear a channel or role), and a switch that is on in the SAVED settings (`stored`)
- * is never greyed out, so one unticked by mistake can be ticked back.
+ * Round E3 (2026-12-22, "no dead ends"): a lock never refuses a reduction, so each field
+ * that is on or set offers its way out (`waysOut`: switch a sub-switch off, clear a
+ * channel or role), handed to the lock it sits under; a switch that is on in the SAVED
+ * settings (`stored`) is never greyed out, so one unticked by mistake can be ticked back.
  *
  * Round F2 (2026-12-23, owner rulings "until settings are enabled, hide their settings" and
- * "a saved setting should never prevent enabling of a feature"): every locked section
- * passes `hides`, so while its feature is off it draws nothing and the section shows only
- * the feature's switch; a fieldset holding nothing but a locked section sits inside it, so
- * its title goes too. Switching the feature on draws everything as before. Nothing saved
- * can keep a switch from going on, so the way-out buttons (`waysOut`) are never drawn
- * while hidden; what a saved setting lacks comes back with the save as its warnings.
+ * "a saved setting should never prevent enabling of a feature"): the page passes `hides`,
+ * so while a feature is off its locked settings draw nothing and a block holding nothing
+ * but locked settings goes with them, title and all. Nothing saved can keep a switch from
+ * going on, so the way-out buttons are never drawn while hidden; what a saved setting
+ * lacks comes back with the save as its warnings.
  */
 
 /** What a form needs to judge its switches before a press (`useSwitchReadiness`). */
@@ -87,6 +91,27 @@ export interface SwitchReadinessProps {
   channelNames?: ChannelNames;
   /** A switch's value as SAVED, by its manifest path (undefined when unknown). */
   stored?: (path: string) => boolean | undefined;
+}
+
+/** What the renderers read from the page. */
+export interface RenderContext {
+  guildId: string;
+  draft: GuildSettings;
+  /** Replaces one section of the draft (nothing is saved until the entry is). */
+  update: <K extends SettingsSection>(key: K, value: GuildSettings[K]) => void;
+  channels: Channel[];
+  roles: Role[];
+  ready?: SwitchReadinessProps;
+  /** What a switched-on feature still waits for (`sectionNotes`), per section. */
+  notes: (section: SettingsSection) => FieldErrors;
+  /** What a switched-on feature cannot run without (`sectionErrors`), per section. */
+  errors: (section: SettingsSection) => FieldErrors;
+  /** GUILD_TAGS from Discord; null/undefined when unknown. */
+  tagAvailable?: boolean | null;
+  /** Whether the saved Tag Tracker setting is on. */
+  tagWasOn?: boolean;
+  /** The admin pages' address builder (`useAdminHref`). */
+  adminHref: (path: string) => string;
 }
 
 /** A way out of a locked section, one per setting that is on or set (round E3): a
@@ -163,965 +188,797 @@ function PendingNote({ text }: { text?: string }) {
  *  where members type, which stays text only. Matches the panel's pickers. */
 const POSTING_CHANNEL_TYPES = [0, 5];
 
-// ---------------------------------------------------------------------------
-// Would You Rather
-// ---------------------------------------------------------------------------
+/** The label of a two-part item's `i`th part (the layout's own name for that value). */
+function partLabel(t: LayoutTarget, i: number): string {
+  return t.parts[i]?.label || t.label;
+}
 
-export const SEARCH_WYR = [
-  "WYR Channel",
-  "Ping Role",
-  "Pinged on each post, and self-assignable by members. Leave blank for no ping.",
-  "Enabled",
-  "Notification Offer",
-  "Offer the ping role to members who vote or check results without it.",
-  "Where questions come from",
-  "Shared questions are the pool every server draws from. Questions you add yourself stay private to this server.",
-  "Question types this server posts",
-  "A question of a type you have not ticked stays in the bank and is never posted. At least one type has to stay ticked.",
-  "Let members suggest questions",
-  "Suggestions go to a review channel first. Nothing reaches the daily post until someone approves it.",
-  "Suggestion review channel",
-  "Where member suggestions land to be approved or rejected.",
-  "Who reviews suggestions",
-  "Members with this role can approve or reject suggestions.",
-  "Suggestions a member can have waiting",
-  "Once a member has this many suggestions awaiting review, they wait for one to be handled before sending another.",
-  "Post Hour",
-  "Post Minute",
-  "Timezone",
-  "Default Category",
-  "NSFW questions are only posted in age-restricted channels. If the WYR channel is not age-restricted, SFW questions are posted instead.",
-  "Thread Name Format",
-  "Starter Message",
-  "Thread Name Format (question with answers)",
-  "Starter Message (question with answers)",
-  "Thread Name Format (open-ended)",
-  "Starter Message (open-ended)",
-  "Auto-Archive",
-  "Mapping Cleanup",
-  "Days before old message-question mappings are pruned.",
-];
+const field = (node: ReactNode): LayoutPiece => ({ field: node });
+const full = (node: ReactNode): LayoutPiece => ({ full: node });
+const block = (node: ReactNode): LayoutPiece => ({ block: node });
+const unit = (pieces: LayoutPiece[], reductions?: LockedReduction[]): LayoutUnit => ({ pieces, reductions });
 
-export function WyrSectionForm({
-  value,
-  channels,
-  roles,
-  onChange,
-  notes,
-  ready,
-}: {
-  value: WyrSection;
-  channels: Channel[];
-  roles: Role[];
-  onChange: (v: WyrSection) => void;
-  notes?: FieldErrors;
-  ready?: SwitchReadinessProps;
-}) {
-  const wyrLocked = !value.enabled;
-  const suggestionsLocked = !value.submissions_enabled;
-  return (
-    <>
-      <Fieldset title="Posting">
-        <FRow>
-          <SettingSwitch
-            ready={ready}
-            path="wyr.enabled"
-            label="Enabled"
-            value={value.enabled}
-            onChange={(v) => onChange({ ...value, enabled: v })}
-          />
-        </FRow>
-        <PendingNote text={notes?.channel_id} />
-        <LockedSettings
-          locked={wyrLocked}
-          label="Would You Rather"
-          hides
-          reductions={waysOut(
-            ["Notification Offer", "switch_off", value.subscribe_prompt_enabled,
-              () => onChange({ ...value, subscribe_prompt_enabled: false })],
-            ["WYR Channel", "clear", value.channel_id, () => onChange({ ...value, channel_id: null })],
-            ["Ping Role", "clear", value.ping_role_id, () => onChange({ ...value, ping_role_id: null })],
-          )}
-        >
-          <FRow>
-            <ToggleField
-              label="Notification Offer"
-              value={value.subscribe_prompt_enabled}
-              onChange={(v) => onChange({ ...value, subscribe_prompt_enabled: v })}
-              description="Offer the ping role to members who vote or check results without it."
-            />
-          </FRow>
-          <FRow>
-            <ChannelField
-              label="WYR Channel"
-              value={value.channel_id}
-              channels={channels}
-              channelTypes={POSTING_CHANNEL_TYPES}
-              onChange={(v) => onChange({ ...value, channel_id: v })}
-            />
-            <RoleField
-              label="Ping Role"
-              value={value.ping_role_id}
-              roles={roles}
-              onChange={(v) => onChange({ ...value, ping_role_id: v })}
-              description="Pinged on each post, and self-assignable by members. Leave blank for no ping."
-            />
-          </FRow>
-        </LockedSettings>
-      </Fieldset>
+/** The master switch's label on every feature and group (owner ruling 2026-12-23). */
+const ENABLED = "Enabled";
 
-      <LockedSettings locked={wyrLocked} label="Would You Rather" hides>
-      <Fieldset title="Schedule">
-        <FRow>
-          <OptionSelect<number>
-            label="Post Hour"
-            value={value.post_hour}
-            options={HOUR_OPTIONS}
-            onChange={(v) => onChange({ ...value, post_hour: v })}
-          />
-          <OptionSelect<number>
-            label="Post Minute"
-            value={value.post_minute}
-            options={MINUTE_OPTIONS}
-            onChange={(v) => onChange({ ...value, post_minute: v })}
-          />
-        </FRow>
-        <FRow>
-          <TimezoneField
-            label="Timezone"
-            value={value.timezone}
-            onChange={(v) => onChange({ ...value, timezone: v })}
-          />
-          <OptionSelect<string>
-            label="Default Category"
-            value={value.default_category}
-            options={WYR_CATEGORY_OPTIONS}
-            onChange={(v) => onChange({ ...value, default_category: v })}
-            description="NSFW questions are only posted in age-restricted channels. If the WYR channel is not age-restricted, SFW questions are posted instead."
-          />
-        </FRow>
-      </Fieldset>
-      </LockedSettings>
+/**
+ * Help texts per settings entry, for the rail search beside the layout's own labels (the
+ * descriptions below; a stale one costs findability, not data).
+ */
+export const SEARCH_TEXT: Record<string, readonly string[]> = {
+  admin_roles: ["Full admin access (acts like Manage Server).", "Who can manage"],
+  new_members: [
+    "Master toggle for new-member processing.",
+    "Kicks accounts younger than the Account Age Requirement.",
+    "Setting a channel turns greetings on. Clear it to stop them.",
+    "Setting a role turns the whitelist on: whitelisted accounts get past Auto-Kick and get this role until they meet the age requirement. Clear it to stop the whitelist.",
+    "Only used when no Whitelist Role is picked above: the bot gives an existing role with exactly this name. It never creates one.",
+    "Greeting",
+  ],
+  guide_settings: ["Optional - restrict /guide invocation to this channel.", "Builder"],
+  board_settings: ["Info board", "Builder"],
+  announcements: [
+    "Delete the discussion thread when the announcement is deleted.",
+    "Placeholders",
+  ],
+  updates_drops: ["Role allowed to manage drops via /drop.", "Updates", "Free", "Prime"],
+  suggestions: ["Channel used for admin notifications and alerts."],
+  trackers: [
+    "Filled in by TheCodex from members wearing your tag. Members are matched by your server, so another server's tag with the same letters never counts.",
+    "Role granted to members wearing the tag.",
+  ],
+  wyr_settings: [
+    "Would You Rather",
+    "Pinged on each post, and self-assignable by members. Leave blank for no ping.",
+    "Offer the ping role to members who vote or check results without it.",
+    "Shared questions are the pool every server draws from. Questions you add yourself stay private to this server.",
+    "A question of a type you have not ticked stays in the bank and is never posted. At least one type has to stay ticked.",
+    "Suggestions go to a review channel first. Nothing reaches the daily post until someone approves it.",
+    "Where member suggestions land to be approved or rejected.",
+    "Members with this role can approve or reject suggestions.",
+    "Once a member has this many suggestions awaiting review, they wait for one to be handled before sending another.",
+    "NSFW questions are only posted in age-restricted channels. If the WYR channel is not age-restricted, SFW questions are posted instead.",
+    "Days before old message-question mappings are pruned.",
+  ],
+  delete_server_data: ["Reset", "Delete", "Wipe"],
+};
 
-      <LockedSettings locked={wyrLocked} label="Would You Rather" hides>
-      <Fieldset title="Questions">
-        <FRow>
-          <OptionSelect<string>
-            label="Where questions come from"
-            value={value.question_source}
-            options={WYR_SOURCE_OPTIONS}
-            onChange={(v) => onChange({ ...value, question_source: v })}
-            description="Shared questions are the pool every server draws from. Questions you add yourself stay private to this server."
-          />
-          <MultiOptionField<string>
-            label="Question types this server posts"
-            value={value.question_formats ?? []}
-            options={WYR_FORMAT_OPTIONS}
-            onChange={(v) => onChange({ ...value, question_formats: v })}
-            requireOne
-            description="A question of a type you have not ticked stays in the bank and is never posted. At least one type has to stay ticked."
-          />
-        </FRow>
-      </Fieldset>
-      </LockedSettings>
+/**
+ * Every renderer the settings layout asks for, keyed as `LayoutForm` asks: an item's key,
+ * or the stored path of a switch or of a value a group stores itself.
+ */
+export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
+  const { guildId, draft, update, channels, roles, ready, adminHref } = ctx;
+  const wyr = draft.wyr;
+  const nm = draft.new_members;
+  const ann = draft.announcement;
+  const drops = draft.drops;
+  const tracker = drops.tracker_channels ?? {};
+  const tag = draft.tag_tracker;
+  const boost = draft.boost;
+  const guide = draft.guide;
+  const setWyr = (v: Partial<typeof wyr>) => update("wyr", { ...wyr, ...v });
+  const setNm = (v: Partial<typeof nm>) => update("new_members", { ...nm, ...v });
+  const setAnn = (v: Partial<typeof ann>) => update("announcement", { ...ann, ...v });
+  const setDrops = (v: Partial<typeof drops>) => update("drops", { ...drops, ...v });
+  const setTag = (v: Partial<typeof tag>) => update("tag_tracker", { ...tag, ...v });
+  const setBoost = (v: Partial<typeof boost>) => update("boost", { ...boost, ...v });
+  const setGuide = (v: Partial<typeof guide>) => update("guide", { ...guide, ...v });
+  const wyrNotes = ctx.notes("wyr");
+  const dropsNotes = ctx.notes("drops");
+  const tagNotes = ctx.notes("tag_tracker");
+  const boostNotes = ctx.notes("boost");
+  const tagErrors = ctx.errors("tag_tracker");
+  const annErrors = ctx.errors("announcement");
+  const tagAvailable = ctx.tagAvailable;
+  const tagWasOn = ctx.tagWasOn;
 
-      <Fieldset title="Member suggestions">
-        <FRow>
-          <SettingSwitch
-            ready={ready}
-            path="wyr.submissions_enabled"
-            label="Let members suggest questions"
-            value={value.submissions_enabled}
-            onChange={(v) => onChange({ ...value, submissions_enabled: v })}
-            description="Suggestions go to a review channel first. Nothing reaches the daily post until someone approves it."
-          />
-        </FRow>
-        <PendingNote text={notes?.submission_review_channel_id} />
-        <LockedSettings
-          locked={suggestionsLocked}
-          label="Member Suggestions"
-          hides
-          reductions={waysOut(
-            ["Suggestion review channel", "clear", value.submission_review_channel_id,
-              () => onChange({ ...value, submission_review_channel_id: null })],
-            ["Who reviews suggestions", "clear", value.submission_moderator_role_id,
-              () => onChange({ ...value, submission_moderator_role_id: null })],
-          )}
-        >
-        <FRow>
-          <OptionSelect<number>
-            label="Suggestions a member can have waiting"
-            value={value.submission_max_pending}
-            options={WYR_MAX_PENDING_OPTIONS}
-            onChange={(v) => onChange({ ...value, submission_max_pending: v })}
-            description="Once a member has this many suggestions awaiting review, they wait for one to be handled before sending another."
-          />
-        </FRow>
-        <FRow>
+  return {
+    // -- Panel Access Roles ----------------------------------------------------------------
+    "roles.admin_role_ids": (t) =>
+      full(
+        <MultiRoleField
+          label={t.label}
+          description="Full admin access (acts like Manage Server)."
+          value={draft.roles.admin_role_ids ?? []}
+          roles={roles}
+          max={PANEL_ACCESS_ROLE_MAX}
+          onChange={(v) => update("roles", { ...draft.roles, admin_role_ids: v })}
+        />,
+      ),
+
+    // -- New Members -----------------------------------------------------------------------
+    // Every setting below the switch is locked while it is off (round E1): a sub-switch
+    // locked there shows no permission problem until New Members is on.
+    "new_members.enabled": () =>
+      field(
+        <SettingSwitch
+          ready={ready}
+          path="new_members.enabled"
+          label={ENABLED}
+          value={nm.enabled}
+          onChange={(v) => setNm({ enabled: v })}
+          description="Master toggle for new-member processing."
+        />,
+      ),
+    // Round E2 (2026-12-22, owner ruling): Greeting Messages and the Whitelist have no
+    // switch. Setting the channel or role is what turns each on, clearing it stops it
+    // (the bot's greeting_is_on / whitelist_is_on, requirements.ts greetingOn /
+    // whitelistOn). Both stay locked while New Members is off.
+    nm_greeting_channel: (t) =>
+      unit(
+        [field(
           <ChannelField
-            label="Suggestion review channel"
-            value={value.submission_review_channel_id}
+            label={t.label}
+            value={nm.greeting_channel_id}
             channels={channels}
             channelTypes={POSTING_CHANNEL_TYPES}
-            onChange={(v) => onChange({ ...value, submission_review_channel_id: v })}
-            description="Where member suggestions land to be approved or rejected."
-          />
+            onChange={(v) => setNm({ greeting_channel_id: v })}
+            description="Setting a channel turns greetings on. Clear it to stop them."
+          />,
+        )],
+        waysOut([t.label, "clear", nm.greeting_channel_id, () => setNm({ greeting_channel_id: null })]),
+      ),
+    nm_greeting_builder: (t) =>
+      block(
+        <p className="muted" style={{ margin: 0 }}>
+          What the greeting actually says is put together in the{" "}
+          <Link to={adminHref(`/settings/guilds/${guildId}/builder?mode=greeting`)}>{t.label}</Link>.
+        </p>,
+      ),
+    nm_account_age: (t) =>
+      field(
+        <OptionSelect<number>
+          label={t.label}
+          value={nm.account_age_requirement_days}
+          options={ACCOUNT_AGE_OPTIONS}
+          onChange={(v) => setNm({ account_age_requirement_days: v })}
+        />,
+      ),
+    nm_auto_kick: (t) =>
+      unit(
+        [field(
+          <SettingSwitch
+            ready={ready}
+            path="new_members.auto_kick"
+            label={t.label}
+            value={nm.auto_kick}
+            onChange={(v) => setNm({ auto_kick: v })}
+            description="Kicks accounts younger than the Account Age Requirement."
+            disabled={!nm.enabled}
+          />,
+        )],
+        waysOut([t.label, "switch_off", nm.auto_kick, () => setNm({ auto_kick: false })]),
+      ),
+    nm_whitelist_role: (t) =>
+      unit(
+        [field(
           <RoleField
-            label="Who reviews suggestions"
-            value={value.submission_moderator_role_id}
+            label={t.label}
+            value={nm.whitelist_role_id}
             roles={roles}
-            onChange={(v) => onChange({ ...value, submission_moderator_role_id: v })}
-            description="Members with this role can approve or reject suggestions."
-          />
-        </FRow>
-        </LockedSettings>
-      </Fieldset>
+            onChange={(v) => setNm({ whitelist_role_id: v })}
+            description="Setting a role turns the whitelist on: whitelisted accounts get past Auto-Kick and get this role until they meet the age requirement. Clear it to stop the whitelist."
+          />,
+        )],
+        waysOut([t.label, "clear", nm.whitelist_role_id, () => setNm({ whitelist_role_id: null })]),
+      ),
+    nm_whitelist_role_name: (t) =>
+      unit(
+        [field(
+          <TextField
+            label={t.label}
+            value={nm.whitelist_role_name}
+            maxLength={100}
+            onChange={(v) => setNm({ whitelist_role_name: v })}
+            description="Only used when no Whitelist Role is picked above: the bot gives an existing role with exactly this name. It never creates one. A name also turns the whitelist on. Clearing the Whitelist Role also clears this name, so a blank name finds no role."
+          />,
+        )],
+        waysOut([t.label, "clear", nm.whitelist_role_name, () => setNm({ whitelist_role_name: "" })]),
+      ),
 
-      <LockedSettings locked={wyrLocked} label="Would You Rather" hides>
-      <Fieldset title="Discussion threads">
+    // -- Guide -----------------------------------------------------------------------------
+    "guide.enabled": () =>
+      field(
+        <SettingSwitch
+          ready={ready}
+          path="guide.enabled"
+          label={ENABLED}
+          value={guide.enabled}
+          onChange={(v) => setGuide({ enabled: v })}
+        />,
+      ),
+    guide_channel: (t) =>
+      unit(
+        [field(
+          <ChannelField
+            label={t.label}
+            value={guide.channel_id}
+            channels={channels}
+            filterType={0}
+            onChange={(v) => setGuide({ channel_id: v })}
+            description="Optional - restrict /guide invocation to this channel."
+          />,
+        )],
+        waysOut([t.label, "clear", guide.channel_id, () => setGuide({ channel_id: null })]),
+      ),
+    guide_upload: (t) =>
+      block(
+        <p className="muted" style={{ margin: 0 }}>
+          Guide content (pages, components) is managed in the{" "}
+          <Link to={adminHref(`/settings/guilds/${guildId}/builder`)}>{t.label}</Link>.
+        </p>,
+      ),
+
+    // -- Info Board ------------------------------------------------------------------------
+    board_builder: (t) =>
+      block(
+        <p className="muted" style={{ margin: 0 }}>
+          The info board, the posted message with buttons that open private answers, is
+          built in the{" "}
+          <Link to={adminHref(`/settings/guilds/${guildId}/builder?mode=board`)}>{t.label}</Link>.
+        </p>,
+      ),
+
+    // -- Announcements ---------------------------------------------------------------------
+    ann_channel: (t) =>
+      field(
+        <ChannelField
+          label={t.label}
+          value={ann.channel_id}
+          channels={channels}
+          // Text or Announcement channels, the same two the Discord panel offers.
+          channelTypes={POSTING_CHANNEL_TYPES}
+          onChange={(v) => setAnn({ channel_id: v })}
+          error={annErrors.channel_id}
+        />,
+      ),
+    ann_thread_auto_create: (t) =>
+      field(
+        <SettingSwitch
+          ready={ready}
+          path="announcement.thread_auto_create"
+          label={t.label}
+          value={ann.thread_auto_create}
+          onChange={(v) => setAnn({ thread_auto_create: v })}
+        />,
+      ),
+    ann_thread_name_format: (t) =>
+      full(
+        <TextField
+          label={t.label}
+          value={ann.thread_name_format}
+          maxLength={100}
+          onChange={(v) => setAnn({ thread_name_format: v })}
+          description="Placeholders: {message_content} {author_name} {channel_name}"
+        />,
+      ),
+    ann_thread_archive: (t) =>
+      field(
+        <OptionSelect<number>
+          label={t.label}
+          value={ann.thread_auto_archive_duration}
+          options={ARCHIVE_OPTIONS}
+          onChange={(v) => setAnn({ thread_auto_archive_duration: v })}
+        />,
+      ),
+    ann_thread_welcome: (t) =>
+      full(
+        <TextareaField
+          label={t.label}
+          value={ann.thread_welcome_message}
+          maxLength={500}
+          onChange={(v) => setAnn({ thread_welcome_message: v })}
+        />,
+      ),
+    ann_auto_delete: (t) =>
+      field(
+        <SettingSwitch
+          ready={ready}
+          path="announcement.auto_delete_threads"
+          label={t.label}
+          value={ann.auto_delete_threads}
+          onChange={(v) => setAnn({ auto_delete_threads: v })}
+          description="Delete the discussion thread when the announcement is deleted."
+        />,
+      ),
+
+    // -- Updates & Drops -------------------------------------------------------------------
+    "drops.enabled": () => [
+      field(
+        <SettingSwitch
+          ready={ready}
+          path="drops.enabled"
+          label={ENABLED}
+          value={drops.enabled}
+          onChange={(v) => setDrops({ enabled: v })}
+        />,
+      ),
+      block(<PendingNote text={dropsNotes.channel_id} />),
+    ],
+    drops_channel: (t) =>
+      unit(
+        [field(
+          <ChannelField
+            label={t.label}
+            value={drops.channel_id}
+            channels={channels}
+            channelTypes={POSTING_CHANNEL_TYPES}
+            onChange={(v) => setDrops({ channel_id: v })}
+          />,
+        )],
+        waysOut([t.label, "clear", drops.channel_id, () => setDrops({ channel_id: null })]),
+      ),
+    drops_hour: (t) =>
+      field(
+        <OptionSelect<number>
+          label={t.label}
+          value={drops.post_hour}
+          options={HOUR_OPTIONS}
+          onChange={(v) => setDrops({ post_hour: v })}
+        />,
+      ),
+    drops_minute: (t) =>
+      field(
+        <OptionSelect<number>
+          label={t.label}
+          value={drops.post_minute}
+          options={MINUTE_OPTIONS}
+          onChange={(v) => setDrops({ post_minute: v })}
+        />,
+      ),
+    drops_timezone: (t) =>
+      field(
+        <TimezoneField
+          label={t.label}
+          value={drops.timezone}
+          onChange={(v) => setDrops({ timezone: v })}
+        />,
+      ),
+    // One block: the setting's name over its explanation and one picker per kind of drop.
+    drops_tracker: (t) =>
+      unit(
+        [block(
+          <div className="eos-field">
+            <label>{t.label}</label>
+            <p className="muted" style={{ margin: "0 0 10px" }}>
+              Each of these keeps its own running list in the channel you pick, so
+              members can scroll back through one kind of drop without the others in
+              the way. Leave one blank to skip it.
+            </p>
+            <FRow>
+              {DROPS_TRACKER_BUCKETS.map((bucket) => (
+                <ChannelField
+                  key={bucket}
+                  label={bucket}
+                  value={tracker[bucket] ?? null}
+                  channels={channels}
+                  channelTypes={POSTING_CHANNEL_TYPES}
+                  onChange={(v) =>
+                    setDrops({ tracker_channels: { ...tracker, [bucket]: v } })
+                  }
+                />
+              ))}
+            </FRow>
+          </div>,
+        )],
+        waysOut(
+          ...DROPS_TRACKER_BUCKETS.map((bucket): [string, "clear", unknown, () => void] => [
+            bucket, "clear", tracker[bucket] ?? null,
+            () => setDrops({ tracker_channels: { ...tracker, [bucket]: null } }),
+          ]),
+        ),
+      ),
+    drops_manager_role: (t) =>
+      unit(
+        [field(
+          <RoleField
+            label={t.label}
+            value={drops.manager_role_id}
+            roles={roles}
+            onChange={(v) => setDrops({ manager_role_id: v })}
+            description="Role allowed to manage drops via /drop."
+          />,
+        )],
+        waysOut([t.label, "clear", drops.manager_role_id, () => setDrops({ manager_role_id: null })]),
+      ),
+
+    // -- Suggestions (plus the server-wide admin channel, the staff copy) -----------------
+    sug_channel: (t) =>
+      field(
+        <ChannelField
+          label={t.label}
+          value={draft.suggestions.channel_id}
+          channels={channels}
+          channelTypes={POSTING_CHANNEL_TYPES}
+          onChange={(v) => update("suggestions", { ...draft.suggestions, channel_id: v })}
+        />,
+      ),
+    sug_admin_channel: (t) =>
+      field(
+        <ChannelField
+          label={t.label}
+          value={draft.server.admin_channel_id}
+          channels={channels}
+          channelTypes={POSTING_CHANNEL_TYPES}
+          onChange={(v) => update("server", { ...draft.server, admin_channel_id: v })}
+          description="Channel used for admin notifications and alerts."
+        />,
+      ),
+
+    // -- Trackers --------------------------------------------------------------------------
+    tag_tracker: () => [
+      block(
+        <p className="muted" style={{ margin: 0 }}>
+          Gives a role to every member who is wearing your server tag, and takes
+          it back when they stop.
+        </p>,
+      ),
+      block(
+        tagAvailable === false ? (
+          <p className="eos-field__error" style={{ margin: 0 }}>
+            {NO_SERVER_TAGS}
+          </p>
+        ) : null,
+      ),
+    ],
+    "tag_tracker.enabled": () => [
+      field(
+        <SettingSwitch
+          ready={ready}
+          path="tag_tracker.enabled"
+          label={ENABLED}
+          value={tag.enabled}
+          // Switching ON needs server tags; switching OFF always works, and so
+          // does keeping a tracker that was already on.
+          disabled={tagAvailable === false && !tagWasOn && !tag.enabled}
+          onChange={(v) => setTag({ enabled: v })}
+        />,
+      ),
+      block(
+        tagErrors.enabled && tagAvailable !== false ? (
+          <p className="eos-field__error" style={{ margin: 0 }}>{tagErrors.enabled}</p>
+        ) : null,
+      ),
+      block(<PendingNote text={tagNotes.role_id} />),
+    ],
+    "tag_tracker.role_id": (t) =>
+      unit(
+        [field(
+          <RoleField
+            label={t.label}
+            value={tag.role_id}
+            roles={roles}
+            onChange={(v) => setTag({ role_id: v })}
+            description="Role granted to members wearing the tag."
+          />,
+        )],
+        waysOut([t.label, "clear", tag.role_id, () => setTag({ role_id: null })]),
+      ),
+    "tag_tracker.server_tag": (t) =>
+      field(
+        <div className="eos-field">
+          <label>{t.label}</label>
+          <p className="eos-muted" style={{ marginTop: 0, marginBottom: 6 }}>
+            Filled in by TheCodex from members wearing your tag. Members are matched
+            by your server, so another server's tag with the same letters never counts.
+          </p>
+          <p style={{ margin: 0 }}>
+            {tagAvailable === false
+              ? "Not available"
+              : tag.server_tag
+                ? <code>{tag.server_tag}</code>
+                : "Nobody is wearing your tag yet"}
+          </p>
+        </div>,
+      ),
+    boost_tracker: () =>
+      block(
+        <p className="muted" style={{ margin: 0 }}>
+          Posts a note in the channel you pick whenever someone boosts the server.
+        </p>,
+      ),
+    "boost.enabled": () => [
+      field(
+        <SettingSwitch
+          ready={ready}
+          path="boost.enabled"
+          label={ENABLED}
+          value={boost.enabled}
+          onChange={(v) => setBoost({ enabled: v })}
+        />,
+      ),
+      block(<PendingNote text={boostNotes.channel_id} />),
+    ],
+    "boost.channel_id": (t) =>
+      unit(
+        [field(
+          <ChannelField
+            label={t.label}
+            value={boost.channel_id}
+            channels={channels}
+            channelTypes={POSTING_CHANNEL_TYPES}
+            onChange={(v) => setBoost({ channel_id: v })}
+          />,
+        )],
+        waysOut([t.label, "clear", boost.channel_id, () => setBoost({ channel_id: null })]),
+      ),
+
+    // -- WYR Settings ----------------------------------------------------------------------
+    "wyr.enabled": () => [
+      field(
+        <SettingSwitch
+          ready={ready}
+          path="wyr.enabled"
+          label={ENABLED}
+          value={wyr.enabled}
+          onChange={(v) => setWyr({ enabled: v })}
+        />,
+      ),
+      block(<PendingNote text={wyrNotes.channel_id} />),
+    ],
+    wyr_channel: (t) =>
+      unit(
+        [field(
+          <ChannelField
+            label={t.label}
+            value={wyr.channel_id}
+            channels={channels}
+            channelTypes={POSTING_CHANNEL_TYPES}
+            onChange={(v) => setWyr({ channel_id: v })}
+          />,
+        )],
+        waysOut([t.label, "clear", wyr.channel_id, () => setWyr({ channel_id: null })]),
+      ),
+    wyr_question_formats: (t) =>
+      field(
+        <MultiOptionField<string>
+          label={t.label}
+          value={wyr.question_formats ?? []}
+          options={WYR_FORMAT_OPTIONS}
+          onChange={(v) => setWyr({ question_formats: v })}
+          requireOne
+          description="A question of a type you have not ticked stays in the bank and is never posted. At least one type has to stay ticked."
+        />,
+      ),
+    wyr_question_source: (t) =>
+      field(
+        <OptionSelect<string>
+          label={t.label}
+          value={wyr.question_source}
+          options={WYR_SOURCE_OPTIONS}
+          onChange={(v) => setWyr({ question_source: v })}
+          description="Shared questions are the pool every server draws from. Questions you add yourself stay private to this server."
+        />,
+      ),
+    // Member Suggestions sit inside the Question Bank (owner ruling 2026-12-23, as on the
+    // panel), so they are hidden while WYR is off, and their settings while they are off.
+    "wyr.submissions_enabled": () => [
+      field(
+        <SettingSwitch
+          ready={ready}
+          path="wyr.submissions_enabled"
+          label={ENABLED}
+          value={wyr.submissions_enabled}
+          onChange={(v) => setWyr({ submissions_enabled: v })}
+          description="Suggestions go to a review channel first. Nothing reaches the daily post until someone approves it."
+        />,
+      ),
+      block(<PendingNote text={wyrNotes.submission_review_channel_id} />),
+    ],
+    wyr_review_channel: (t) =>
+      unit(
+        [field(
+          <ChannelField
+            label={t.label}
+            value={wyr.submission_review_channel_id}
+            channels={channels}
+            channelTypes={POSTING_CHANNEL_TYPES}
+            onChange={(v) => setWyr({ submission_review_channel_id: v })}
+            description="Where member suggestions land to be approved or rejected."
+          />,
+        )],
+        waysOut([t.label, "clear", wyr.submission_review_channel_id,
+          () => setWyr({ submission_review_channel_id: null })]),
+      ),
+    wyr_reviewer_role: (t) =>
+      unit(
+        [field(
+          <RoleField
+            label={t.label}
+            value={wyr.submission_moderator_role_id}
+            roles={roles}
+            onChange={(v) => setWyr({ submission_moderator_role_id: v })}
+            description="Members with this role can approve or reject suggestions."
+          />,
+        )],
+        waysOut([t.label, "clear", wyr.submission_moderator_role_id,
+          () => setWyr({ submission_moderator_role_id: null })]),
+      ),
+    wyr_max_pending: (t) =>
+      field(
+        <OptionSelect<number>
+          label={t.label}
+          value={wyr.submission_max_pending}
+          options={WYR_MAX_PENDING_OPTIONS}
+          onChange={(v) => setWyr({ submission_max_pending: v })}
+          description="Once a member has this many suggestions awaiting review, they wait for one to be handled before sending another."
+        />,
+      ),
+    wyr_ping_role: (t) =>
+      unit(
+        [field(
+          <RoleField
+            label={t.label}
+            value={wyr.ping_role_id}
+            roles={roles}
+            onChange={(v) => setWyr({ ping_role_id: v })}
+            description="Pinged on each post, and self-assignable by members. Leave blank for no ping."
+          />,
+        )],
+        waysOut([t.label, "clear", wyr.ping_role_id, () => setWyr({ ping_role_id: null })]),
+      ),
+    wyr_subscribe_prompt: (t) =>
+      unit(
+        [field(
+          <ToggleField
+            label={t.label}
+            value={wyr.subscribe_prompt_enabled}
+            onChange={(v) => setWyr({ subscribe_prompt_enabled: v })}
+            description="Offer the ping role to members who vote or check results without it."
+          />,
+        )],
+        waysOut([t.label, "switch_off", wyr.subscribe_prompt_enabled,
+          () => setWyr({ subscribe_prompt_enabled: false })]),
+      ),
+    wyr_hour: (t) =>
+      field(
+        <OptionSelect<number>
+          label={t.label}
+          value={wyr.post_hour}
+          options={HOUR_OPTIONS}
+          onChange={(v) => setWyr({ post_hour: v })}
+        />,
+      ),
+    wyr_minute: (t) =>
+      field(
+        <OptionSelect<number>
+          label={t.label}
+          value={wyr.post_minute}
+          options={MINUTE_OPTIONS}
+          onChange={(v) => setWyr({ post_minute: v })}
+        />,
+      ),
+    wyr_timezone: (t) =>
+      field(
+        <TimezoneField
+          label={t.label}
+          value={wyr.timezone}
+          onChange={(v) => setWyr({ timezone: v })}
+        />,
+      ),
+    wyr_category: (t) =>
+      field(
+        <OptionSelect<string>
+          label={t.label}
+          value={wyr.default_category}
+          options={WYR_CATEGORY_OPTIONS}
+          onChange={(v) => setWyr({ default_category: v })}
+          description="NSFW questions are only posted in age-restricted channels. If the WYR channel is not age-restricted, SFW questions are posted instead."
+        />,
+      ),
+    wyr_thread: () =>
+      block(
         <p className="muted" style={{ margin: 0 }}>
           Each question type gets its own thread wording, because a Would You Rather
           template lists its options and would leave empty numbering behind on a
           question that has different options or none.
-        </p>
-        <FRow full>
-          <TextField
-            label="Thread Name Format"
-            value={value.thread_name_format}
-            maxLength={100}
-            onChange={(v) => onChange({ ...value, thread_name_format: v })}
-            description="Placeholders: {date} {question_num} {category} {option_1} {option_2} {option_3} {question}"
-          />
-        </FRow>
-        <FRow full>
-          <TextareaField
-            label="Starter Message"
-            value={value.thread_starter_message}
-            maxLength={500}
-            onChange={(v) => onChange({ ...value, thread_starter_message: v })}
-          />
-        </FRow>
-        <FRow full>
-          <TextField
-            label="Thread Name Format (question with answers)"
-            value={value.thread_name_format_poll}
-            maxLength={100}
-            onChange={(v) => onChange({ ...value, thread_name_format_poll: v })}
-            description="Placeholders: {date} {question_num} {category} {option_1} to {option_5} {question}"
-          />
-        </FRow>
-        <FRow full>
-          <TextareaField
-            label="Starter Message (question with answers)"
-            value={value.thread_starter_message_poll}
-            maxLength={500}
-            onChange={(v) => onChange({ ...value, thread_starter_message_poll: v })}
-          />
-        </FRow>
-        <FRow full>
-          <TextField
-            label="Thread Name Format (open-ended)"
-            value={value.thread_name_format_open}
-            maxLength={100}
-            onChange={(v) => onChange({ ...value, thread_name_format_open: v })}
-            description="Placeholders: {date} {question_num} {category} {question} - an open-ended question has no options."
-          />
-        </FRow>
-        <FRow full>
-          <TextareaField
-            label="Starter Message (open-ended)"
-            value={value.thread_starter_message_open}
-            maxLength={500}
-            onChange={(v) => onChange({ ...value, thread_starter_message_open: v })}
-          />
-        </FRow>
-        <FRow>
-          <OptionSelect<number>
-            label="Auto-Archive"
-            value={value.thread_auto_archive}
-            options={ARCHIVE_OPTIONS}
-            onChange={(v) => onChange({ ...value, thread_auto_archive: v })}
-          />
-          <OptionSelect<number>
-            label="Mapping Cleanup"
-            value={value.mapping_cleanup_days}
-            options={WYR_CLEANUP_OPTIONS}
-            onChange={(v) => onChange({ ...value, mapping_cleanup_days: v })}
-            description="Days before old message-question mappings are pruned."
-          />
-        </FRow>
-      </Fieldset>
-      </LockedSettings>
-    </>
-  );
-}
+        </p>,
+      ),
+    wyr_thread_format: (t) => [
+      full(
+        <TextField
+          label={partLabel(t, 0)}
+          value={wyr.thread_name_format}
+          maxLength={100}
+          onChange={(v) => setWyr({ thread_name_format: v })}
+          description="Placeholders: {date} {question_num} {category} {option_1} {option_2} {option_3} {question}"
+        />,
+      ),
+      full(
+        <TextareaField
+          label={partLabel(t, 1)}
+          value={wyr.thread_starter_message}
+          maxLength={500}
+          onChange={(v) => setWyr({ thread_starter_message: v })}
+        />,
+      ),
+    ],
+    wyr_thread_format_poll: (t) => [
+      full(
+        <TextField
+          label={partLabel(t, 0)}
+          value={wyr.thread_name_format_poll}
+          maxLength={100}
+          onChange={(v) => setWyr({ thread_name_format_poll: v })}
+          description="Placeholders: {date} {question_num} {category} {option_1} to {option_5} {question}"
+        />,
+      ),
+      full(
+        <TextareaField
+          label={partLabel(t, 1)}
+          value={wyr.thread_starter_message_poll}
+          maxLength={500}
+          onChange={(v) => setWyr({ thread_starter_message_poll: v })}
+        />,
+      ),
+    ],
+    wyr_thread_format_open: (t) => [
+      full(
+        <TextField
+          label={partLabel(t, 0)}
+          value={wyr.thread_name_format_open}
+          maxLength={100}
+          onChange={(v) => setWyr({ thread_name_format_open: v })}
+          description="Placeholders: {date} {question_num} {category} {question} - an open-ended question has no options."
+        />,
+      ),
+      full(
+        <TextareaField
+          label={partLabel(t, 1)}
+          value={wyr.thread_starter_message_open}
+          maxLength={500}
+          onChange={(v) => setWyr({ thread_starter_message_open: v })}
+        />,
+      ),
+    ],
+    wyr_thread_archive: (t) =>
+      field(
+        <OptionSelect<number>
+          label={t.label}
+          value={wyr.thread_auto_archive}
+          options={ARCHIVE_OPTIONS}
+          onChange={(v) => setWyr({ thread_auto_archive: v })}
+        />,
+      ),
+    wyr_cleanup: (t) =>
+      field(
+        <OptionSelect<number>
+          label={t.label}
+          value={wyr.mapping_cleanup_days}
+          options={WYR_CLEANUP_OPTIONS}
+          onChange={(v) => setWyr({ mapping_cleanup_days: v })}
+          description="Days before old message-question mappings are pruned."
+        />,
+      ),
 
-// ---------------------------------------------------------------------------
-// New members
-// ---------------------------------------------------------------------------
-
-export const SEARCH_NEW_MEMBERS = [
-  "Greeting Channel",
-  "Whitelist Role",
-  "Account Age Requirement",
-  "New Members Processing",
-  "Master toggle for new-member processing.",
-  "Auto-Kick New Accounts",
-  "Kicks accounts younger than the Account Age Requirement.",
-  "Greeting Channel",
-  "Setting a channel turns greetings on. Clear it to stop them.",
-  "Whitelist Role",
-  "Setting a role turns the whitelist on: whitelisted accounts get past Auto-Kick and get this role until they meet the age requirement. Clear it to stop the whitelist.",
-  "Whitelist Role Name",
-  "Only used when no Whitelist Role is picked above: the bot gives an existing role with exactly this name. It never creates one.",
-];
-
-export function NewMembersSectionForm({
-  guildId,
-  value,
-  channels,
-  roles,
-  onChange,
-  ready,
-}: {
-  guildId: string;
-  value: NewMembersSection;
-  channels: Channel[];
-  roles: Role[];
-  onChange: (v: NewMembersSection) => void;
-  ready?: SwitchReadinessProps;
-}) {
-  const adminHref = useAdminHref();
-  // Every setting below New Members Processing is locked while it is off (round E1): a
-  // sub-switch locked there shows no permission problem until Processing is on.
-  const locked = !value.enabled;
-  return (
-    <>
-      <Fieldset title="Screening">
-        <FRow>
-          <SettingSwitch
-            ready={ready}
-            path="new_members.enabled"
-            label="New Members Processing"
-            value={value.enabled}
-            onChange={(v) => onChange({ ...value, enabled: v })}
-            description="Master toggle for new-member processing."
-          />
-        </FRow>
-        <LockedSettings
-          locked={locked}
-          label="New Members Processing"
-          hides
-          reductions={waysOut(
-            ["Auto-Kick New Accounts", "switch_off", value.auto_kick,
-              () => onChange({ ...value, auto_kick: false })],
-          )}
-        >
-          <FRow>
-            <SettingSwitch
-              ready={ready}
-              path="new_members.auto_kick"
-              label="Auto-Kick New Accounts"
-              value={value.auto_kick}
-              onChange={(v) => onChange({ ...value, auto_kick: v })}
-              description="Kicks accounts younger than the Account Age Requirement."
-              disabled={locked}
-            />
-            <OptionSelect<number>
-              label="Account Age Requirement"
-              value={value.account_age_requirement_days}
-              options={ACCOUNT_AGE_OPTIONS}
-              onChange={(v) => onChange({ ...value, account_age_requirement_days: v })}
-            />
-          </FRow>
-        </LockedSettings>
-      </Fieldset>
-
-      {/* Round E2 (2026-12-22, owner ruling): Greeting Messages and the Whitelist have no
-          switch. Setting the channel or role is what turns each on, clearing it stops it
-          (the bot's greeting_is_on / whitelist_is_on, requirements.ts greetingOn /
-          whitelistOn). Both stay locked while New Members Processing is off. */}
-      <LockedSettings
-        locked={locked}
-        label="New Members Processing"
-        hides
-        reductions={waysOut(
-          ["Greeting Channel", "clear", value.greeting_channel_id,
-            () => onChange({ ...value, greeting_channel_id: null })],
-        )}
-      >
-      <Fieldset title="Greeting">
-          <FRow>
-            <ChannelField
-              label="Greeting Channel"
-              value={value.greeting_channel_id}
-              channels={channels}
-              channelTypes={POSTING_CHANNEL_TYPES}
-              onChange={(v) => onChange({ ...value, greeting_channel_id: v })}
-              description="Setting a channel turns greetings on. Clear it to stop them."
-            />
-          </FRow>
+    // -- Delete Server Data (Danger Zone) --------------------------------------------------
+    // A pointer to the panel (owner ruling 2026-12-23): the delete also clears what the
+    // bot holds in memory, which only the bot can do, so nothing here deletes anything.
+    delete_server_data: (t) => [
+      block(
+        <p style={{ margin: 0 }}>
+          This deletes everything TheCodex stores for this server: every setting, Would
+          You Rather questions, votes and leaderboards, suggestions and their votes, the
+          guide, the info board, color sets, booster and drop records, saved embed drafts,
+          and the server's stored member, channel and usage records.
+        </p>,
+      ),
+      block(
         <p className="muted" style={{ margin: 0 }}>
-          What the greeting actually says is put together in the{" "}
-          <Link to={adminHref(`/settings/guilds/${guildId}/builder?mode=greeting`)}>builder</Link>.
-        </p>
-      </Fieldset>
-      </LockedSettings>
-
-      <LockedSettings
-        locked={locked}
-        label="New Members Processing"
-        hides
-        reductions={waysOut(
-          ["Whitelist Role", "clear", value.whitelist_role_id,
-            () => onChange({ ...value, whitelist_role_id: null })],
-          ["Whitelist Role Name", "clear", value.whitelist_role_name,
-            () => onChange({ ...value, whitelist_role_name: "" })],
-        )}
-      >
-      <Fieldset title="Starter role">
-        <FRow>
-          <RoleField
-            label="Whitelist Role"
-            value={value.whitelist_role_id}
-            roles={roles}
-            onChange={(v) => onChange({ ...value, whitelist_role_id: v })}
-            description="Setting a role turns the whitelist on: whitelisted accounts get past Auto-Kick and get this role until they meet the age requirement. Clear it to stop the whitelist."
-          />
-        </FRow>
-        <FRow>
-          <TextField
-            label="Whitelist Role Name"
-            value={value.whitelist_role_name}
-            maxLength={100}
-            onChange={(v) => onChange({ ...value, whitelist_role_name: v })}
-            description="Only used when no Whitelist Role is picked above: the bot gives an existing role with exactly this name. It never creates one. A name also turns the whitelist on. Clearing the Whitelist Role also clears this name, so a blank name finds no role."
-          />
-        </FRow>
-      </Fieldset>
-      </LockedSettings>
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Suggestions (plus the server-wide admin channel, which is the staff copy)
-// ---------------------------------------------------------------------------
-
-export const SEARCH_SUGGESTIONS = [
-  "Suggestion Channel",
-  "Admin Channel",
-  "Channel used for admin notifications and alerts.",
-];
-
-export function SuggestionsSectionForm({
-  value,
-  server,
-  channels,
-  onChange,
-  onServerChange,
-}: {
-  value: SuggestionsSection;
-  server: ServerSection;
-  channels: Channel[];
-  onChange: (v: SuggestionsSection) => void;
-  onServerChange: (v: ServerSection) => void;
-}) {
-  return (
-    <Fieldset title="Where suggestions go">
-      <FRow>
-        <ChannelField
-          label="Suggestion Channel"
-          value={value.channel_id}
-          channels={channels}
-          channelTypes={POSTING_CHANNEL_TYPES}
-          onChange={(v) => onChange({ ...value, channel_id: v })}
-        />
-        <ChannelField
-          label="Admin Channel"
-          value={server.admin_channel_id}
-          channels={channels}
-          channelTypes={POSTING_CHANNEL_TYPES}
-          onChange={(v) => onServerChange({ ...server, admin_channel_id: v })}
-          description="Channel used for admin notifications and alerts."
-        />
-      </FRow>
-    </Fieldset>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Updates and drops
-// ---------------------------------------------------------------------------
-
-export const SEARCH_DROPS = [
-  "Drops Channel",
-  "Manager Role",
-  "Role allowed to manage drops via /drop.",
-  "Enabled",
-  "Updates",
-  "Free",
-  "Prime",
-  "Post Hour",
-  "Post Minute",
-  "Timezone",
-  "Tracker Channels",
-];
-
-export function DropsSectionForm({
-  value,
-  channels,
-  roles,
-  onChange,
-  notes,
-  ready,
-}: {
-  value: DropsSection;
-  channels: Channel[];
-  roles: Role[];
-  onChange: (v: DropsSection) => void;
-  notes?: FieldErrors;
-  ready?: SwitchReadinessProps;
-}) {
-  const tracker = value.tracker_channels ?? {};
-  const locked = !value.enabled;
-  return (
-    <>
-      <Fieldset title="Posting">
-        <FRow>
-          <SettingSwitch
-            ready={ready}
-            path="drops.enabled"
-            label="Enabled"
-            value={value.enabled}
-            onChange={(v) => onChange({ ...value, enabled: v })}
-          />
-        </FRow>
-        <PendingNote text={notes?.channel_id} />
-        <LockedSettings
-          locked={locked}
-          label="Updates & Drops"
-          hides
-          reductions={waysOut(
-            ["Drops Channel", "clear", value.channel_id, () => onChange({ ...value, channel_id: null })],
-            ["Manager Role", "clear", value.manager_role_id,
-              () => onChange({ ...value, manager_role_id: null })],
-          )}
-        >
-          <FRow>
-            <ChannelField
-              label="Drops Channel"
-              value={value.channel_id}
-              channels={channels}
-              channelTypes={POSTING_CHANNEL_TYPES}
-              onChange={(v) => onChange({ ...value, channel_id: v })}
-            />
-            <RoleField
-              label="Manager Role"
-              value={value.manager_role_id}
-              roles={roles}
-              onChange={(v) => onChange({ ...value, manager_role_id: v })}
-              description="Role allowed to manage drops via /drop."
-            />
-          </FRow>
-        </LockedSettings>
-      </Fieldset>
-
-      <LockedSettings
-        locked={locked}
-        label="Updates & Drops"
-        hides
-        reductions={waysOut(
-          ...DROPS_TRACKER_BUCKETS.map((bucket): [string, "clear", unknown, () => void] => [
-            bucket, "clear", tracker[bucket] ?? null,
-            () => onChange({ ...value, tracker_channels: { ...tracker, [bucket]: null } }),
-          ]),
-        )}
-      >
-      <Fieldset title="Tracker Channels">
-        <p className="muted" style={{ margin: 0 }}>
-          Each of these keeps its own running list in the channel you pick, so
-          members can scroll back through one kind of drop without the others in
-          the way. Leave one blank to skip it.
-        </p>
-        <FRow>
-          {DROPS_TRACKER_BUCKETS.map((bucket) => (
-            <ChannelField
-              key={bucket}
-              label={bucket}
-              value={tracker[bucket] ?? null}
-              channels={channels}
-              channelTypes={POSTING_CHANNEL_TYPES}
-              onChange={(v) =>
-                onChange({
-                  ...value,
-                  tracker_channels: { ...tracker, [bucket]: v },
-                })
-              }
-            />
-          ))}
-        </FRow>
-      </Fieldset>
-      </LockedSettings>
-
-      <LockedSettings locked={locked} label="Updates & Drops" hides>
-      <Fieldset title="Schedule">
-        <FRow>
-          <OptionSelect<number>
-            label="Post Hour"
-            value={value.post_hour}
-            options={HOUR_OPTIONS}
-            onChange={(v) => onChange({ ...value, post_hour: v })}
-          />
-          <OptionSelect<number>
-            label="Post Minute"
-            value={value.post_minute}
-            options={MINUTE_OPTIONS}
-            onChange={(v) => onChange({ ...value, post_minute: v })}
-          />
-        </FRow>
-        <FRow>
-          <TimezoneField
-            label="Timezone"
-            value={value.timezone}
-            onChange={(v) => onChange({ ...value, timezone: v })}
-          />
-        </FRow>
-      </Fieldset>
-      </LockedSettings>
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Announcements
-// ---------------------------------------------------------------------------
-
-export const SEARCH_ANNOUNCEMENT = [
-  "Announcement Channel",
-  "Auto-Archive",
-  "Auto-Create Threads",
-  "Auto-Delete Threads",
-  "Delete the discussion thread when the announcement is deleted.",
-  "Thread Name Format",
-  "Thread Welcome Message",
-];
-
-export function AnnouncementSectionForm({
-  value,
-  channels,
-  onChange,
-  errors,
-  ready,
-}: {
-  value: AnnouncementSection;
-  channels: Channel[];
-  onChange: (v: AnnouncementSection) => void;
-  errors?: FieldErrors;
-  ready?: SwitchReadinessProps;
-}) {
-  return (
-    <>
-      <Fieldset title="Threads on announcements">
-        <FRow>
-          <SettingSwitch
-            ready={ready}
-            path="announcement.thread_auto_create"
-            label="Auto-Create Threads"
-            value={value.thread_auto_create}
-            onChange={(v) => onChange({ ...value, thread_auto_create: v })}
-          />
-          <SettingSwitch
-            ready={ready}
-            path="announcement.auto_delete_threads"
-            label="Auto-Delete Threads"
-            value={value.auto_delete_threads}
-            onChange={(v) => onChange({ ...value, auto_delete_threads: v })}
-            description="Delete the discussion thread when the announcement is deleted."
-          />
-        </FRow>
-        <FRow>
-          <ChannelField
-            label="Announcement Channel"
-            value={value.channel_id}
-            channels={channels}
-            // Text or Announcement channels, the same two the Discord panel offers.
-            channelTypes={POSTING_CHANNEL_TYPES}
-            onChange={(v) => onChange({ ...value, channel_id: v })}
-            error={errors?.channel_id}
-          />
-          <OptionSelect<number>
-            label="Auto-Archive"
-            value={value.thread_auto_archive_duration}
-            options={ARCHIVE_OPTIONS}
-            onChange={(v) => onChange({ ...value, thread_auto_archive_duration: v })}
-          />
-        </FRow>
-      </Fieldset>
-
-      <Fieldset title="Thread wording">
-        <FRow full>
-          <TextField
-            label="Thread Name Format"
-            value={value.thread_name_format}
-            maxLength={100}
-            onChange={(v) => onChange({ ...value, thread_name_format: v })}
-            description="Placeholders: {message_content} {author_name} {channel_name}"
-          />
-        </FRow>
-        <FRow full>
-          <TextareaField
-            label="Thread Welcome Message"
-            value={value.thread_welcome_message}
-            maxLength={500}
-            onChange={(v) => onChange({ ...value, thread_welcome_message: v })}
-          />
-        </FRow>
-      </Fieldset>
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Guide and board
-// ---------------------------------------------------------------------------
-
-export const SEARCH_GUIDE = [
-  "Guide Channel",
-  "Optional - restrict /guide invocation to this channel.",
-  "Enabled",
-  "Info board",
-];
-
-export function GuideSectionForm({
-  guildId,
-  value,
-  channels,
-  onChange,
-  ready,
-}: {
-  guildId: string;
-  value: GuideSection;
-  channels: Channel[];
-  onChange: (v: GuideSection) => void;
-  ready?: SwitchReadinessProps;
-}) {
-  const adminHref = useAdminHref();
-  return (
-    <Fieldset title="Guide">
-      <FRow>
-        <SettingSwitch
-          ready={ready}
-          path="guide.enabled"
-          label="Enabled"
-          value={value.enabled}
-          onChange={(v) => onChange({ ...value, enabled: v })}
-        />
-      </FRow>
-      <LockedSettings
-        locked={!value.enabled}
-        label="Guide"
-        hides
-        reductions={waysOut(
-          ["Guide Channel", "clear", value.channel_id, () => onChange({ ...value, channel_id: null })],
-        )}
-      >
-        <FRow>
-          <ChannelField
-            label="Guide Channel"
-            value={value.channel_id}
-            channels={channels}
-            filterType={0}
-            onChange={(v) => onChange({ ...value, channel_id: v })}
-            description="Optional - restrict /guide invocation to this channel."
-          />
-        </FRow>
-      </LockedSettings>
-      <p className="muted" style={{ margin: 0 }}>
-        Guide content (pages, components) is managed in the{" "}
-        <Link to={adminHref(`/settings/guilds/${guildId}/builder`)}>builder</Link>. The info
-        board, the posted message with buttons that open private answers, is built{" "}
-        <Link to={adminHref(`/settings/guilds/${guildId}/builder?mode=board`)}>there too</Link>.
-      </p>
-    </Fieldset>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Trackers
-// ---------------------------------------------------------------------------
-
-export const SEARCH_TRACKERS = [
-  "Server Tag",
-  "Filled in by TheCodex from members wearing your tag. Members are matched by your server, so another server's tag with the same letters never counts.",
-  "Tag Role",
-  "Role granted to members wearing the tag.",
-  "Enabled",
-  "Boost Log Channel",
-  "Tag Tracker",
-  "Boost Tracker",
-];
-
-export function TrackersSectionForm({
-  tag,
-  boost,
-  channels,
-  roles,
-  onTagChange,
-  onBoostChange,
-  tagErrors,
-  tagNotes,
-  boostNotes,
-  tagAvailable,
-  tagWasOn,
-  ready,
-}: {
-  tag: TagTrackerSection;
-  boost: BoostSection;
-  channels: Channel[];
-  roles: Role[];
-  onTagChange: (v: TagTrackerSection) => void;
-  onBoostChange: (v: BoostSection) => void;
-  tagErrors?: FieldErrors;
-  tagNotes?: FieldErrors;
-  boostNotes?: FieldErrors;
-  /** GUILD_TAGS from Discord; null/undefined when unknown. */
-  tagAvailable?: boolean | null;
-  /** Whether the saved setting is on. */
-  tagWasOn?: boolean;
-  ready?: SwitchReadinessProps;
-}) {
-  return (
-    <>
-      <Fieldset title="Tag Tracker">
-        <p className="muted" style={{ margin: 0 }}>
-          Gives a role to every member who is wearing your server tag, and takes
-          it back when they stop.
-        </p>
-        {tagAvailable === false && (
-          <p className="eos-field__error" style={{ margin: 0 }}>
-            {NO_SERVER_TAGS}
-          </p>
-        )}
-        <FRow>
-          <SettingSwitch
-            ready={ready}
-            path="tag_tracker.enabled"
-            label="Enabled"
-            value={tag.enabled}
-            // Switching ON needs server tags; switching OFF always works, and so
-            // does keeping a tracker that was already on.
-            disabled={tagAvailable === false && !tagWasOn && !tag.enabled}
-            onChange={(v) => onTagChange({ ...tag, enabled: v })}
-          />
-          <div className="eos-field">
-            <label>Server Tag</label>
-            <p className="eos-muted" style={{ marginTop: 0, marginBottom: 6 }}>
-              Filled in by TheCodex from members wearing your tag. Members are matched
-              by your server, so another server's tag with the same letters never counts.
-            </p>
-            <p style={{ margin: 0 }}>
-              {tagAvailable === false
-                ? "Not available"
-                : tag.server_tag
-                  ? <code>{tag.server_tag}</code>
-                  : "Nobody is wearing your tag yet"}
-            </p>
-          </div>
-        </FRow>
-        {tagErrors?.enabled && tagAvailable !== false && (
-          <p className="eos-field__error" style={{ margin: 0 }}>{tagErrors.enabled}</p>
-        )}
-        <PendingNote text={tagNotes?.role_id} />
-        <LockedSettings
-          locked={!tag.enabled}
-          label="Tag Tracker"
-          hides
-          reductions={waysOut(
-            ["Tag Role", "clear", tag.role_id, () => onTagChange({ ...tag, role_id: null })],
-          )}
-        >
-          <FRow>
-            <RoleField
-              label="Tag Role"
-              value={tag.role_id}
-              roles={roles}
-              onChange={(v) => onTagChange({ ...tag, role_id: v })}
-              description="Role granted to members wearing the tag."
-            />
-          </FRow>
-        </LockedSettings>
-      </Fieldset>
-
-      <Fieldset title="Boost Tracker">
-        <p className="muted" style={{ margin: 0 }}>
-          Posts a note in the channel you pick whenever someone boosts the server.
-        </p>
-        <FRow>
-          <SettingSwitch
-            ready={ready}
-            path="boost.enabled"
-            label="Enabled"
-            value={boost.enabled}
-            onChange={(v) => onBoostChange({ ...boost, enabled: v })}
-          />
-        </FRow>
-        <PendingNote text={boostNotes?.channel_id} />
-        <LockedSettings
-          locked={!boost.enabled}
-          label="Boost Tracker"
-          hides
-          reductions={waysOut(
-            ["Boost Log Channel", "clear", boost.channel_id,
-              () => onBoostChange({ ...boost, channel_id: null })],
-          )}
-        >
-          <FRow>
-            <ChannelField
-              label="Boost Log Channel"
-              value={boost.channel_id}
-              channels={channels}
-              channelTypes={POSTING_CHANNEL_TYPES}
-              onChange={(v) => onBoostChange({ ...boost, channel_id: v })}
-            />
-          </FRow>
-        </LockedSettings>
-      </Fieldset>
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Who can manage
-// ---------------------------------------------------------------------------
-
-export const SEARCH_PANEL_ACCESS = [
-  "Panel Access Roles",
-  "Full admin access (acts like Manage Server).",
-  "Who can manage",
-];
-
-export function PanelAccessSectionForm({
-  value,
-  roles,
-  onChange,
-}: {
-  value: RolesSection;
-  roles: Role[];
-  onChange: (v: RolesSection) => void;
-}) {
-  return (
-    <Fieldset title="Panel access roles">
-      <FRow full>
-        <MultiRoleField
-          label="Panel Access Roles"
-          description="Full admin access (acts like Manage Server)."
-          value={value.admin_role_ids ?? []}
-          roles={roles}
-          max={PANEL_ACCESS_ROLE_MAX}
-          onChange={(v) => onChange({ ...value, admin_role_ids: v })}
-        />
-      </FRow>
-    </Fieldset>
-  );
+          Every setting goes back to its default, so features switch off until they are set
+          up again, and Panel Access Roles are cleared. Kept: the change history, each
+          member's own privacy choices, and messages already posted in Discord. It cannot
+          be undone.
+        </p>,
+      ),
+      block(
+        <p style={{ margin: 0 }}>
+          It is run from the admin panel in Discord, not from this dashboard: use{" "}
+          <code>/admin panel</code> and pick <strong>{t.label}</strong>. It needs Manage
+          Server, and asks you to confirm and then type this server's ID.
+        </p>,
+      ),
+    ],
+  };
 }

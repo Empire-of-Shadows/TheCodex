@@ -124,7 +124,8 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
     return hit ? hit.name : "Already set";
   };
 
-  if (slug === "wyr") {
+  // `slug` is the settings layout's feature key (round G1b, 2026-12-23).
+  if (slug === "wyr_settings") {
     const w = draft.wyr;
     const formats = (w.question_formats ?? [])
       .map((f) => optionLabel(WYR_FORMAT_OPTIONS, f))
@@ -237,7 +238,7 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
     );
   }
 
-  if (slug === "drops") {
+  if (slug === "updates_drops") {
     const d = draft.drops;
     const tracker = d.tracker_channels ?? {};
     const rows: [string, string][] = [
@@ -266,7 +267,7 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
     );
   }
 
-  if (slug === "announcement") {
+  if (slug === "announcements") {
     const a = draft.announcement;
     const rows: [string, string][] = [
       ["Threads open automatically", onOff(a.thread_auto_create)],
@@ -277,7 +278,9 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
     return <KvCard title="Set up" rows={rows} />;
   }
 
-  if (slug === "guide") {
+  // The Guide and the Info Board are two entries since round G1b (owner ruling 2026-12-23):
+  // each shows its own rows of what the combined entry showed.
+  if (slug === "guide_settings") {
     const g = draft.guide;
     const rows: [string, string][] = [
       ["Guide available", onOff(g.enabled)],
@@ -291,11 +294,6 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
         ov.guide.exists ? String(ov.guide.count) : "Nothing written yet",
       ]);
       liveRows.push(["Guide last edited", whenText(ov.guide.updated_at)]);
-      liveRows.push([
-        "Board answers",
-        ov.board.exists ? String(ov.board.count) : "Nothing written yet",
-      ]);
-      liveRows.push(["Board posted in", channelName(ov.board.posted_channel_id)]);
     }
     return (
       <>
@@ -303,6 +301,19 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
         <KvCard title="Right now" rows={liveRows} />
       </>
     );
+  }
+
+  if (slug === "board_settings") {
+    const ov = overview?.content ?? null;
+    const liveRows: [string, string][] = [];
+    if (ov) {
+      liveRows.push([
+        "Board answers",
+        ov.board.exists ? String(ov.board.count) : "Nothing written yet",
+      ]);
+      liveRows.push(["Board posted in", channelName(ov.board.posted_channel_id)]);
+    }
+    return <KvCard title="Right now" rows={liveRows} />;
   }
 
   if (slug === "trackers") {
@@ -330,7 +341,7 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
     );
   }
 
-  if (slug === "panel_access") {
+  if (slug === "admin_roles") {
     const ids = draft.roles.admin_role_ids ?? [];
     const rows: [string, string][] = [
       ["Roles with access", `${ids.length} of ${PANEL_ACCESS_ROLE_MAX}`],

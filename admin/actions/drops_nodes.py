@@ -44,6 +44,7 @@ from __future__ import annotations
 import discord
 
 from storage.log import get_logger
+from storage.settings.layout import label as layout_label
 from ..flow import PanelFlow
 from ..permission_checks import LOCKED_TITLE, feature_save_refusal
 from ..views.drops_views import (
@@ -206,7 +207,7 @@ def build_drops_channel_node() -> PanelNode:
 
     node = PanelNode(
         key="drops_channel",
-        label="Drops Channel",
+        label=layout_label("updates_drops/drops_channel"),
         kind="action",
         description="Channel for daily Prime Gaming drops posts.",
         on_run=_on_run,
@@ -347,7 +348,7 @@ def build_drops_tracker_node() -> PanelNode:
 
     node = PanelNode(
         key="drops_tracker",
-        label="Tracked Channels",
+        label=layout_label("updates_drops/drops_tracker"),
         kind="action",
         description="Channels watched for drops statistics.",
         on_run=_on_run,
