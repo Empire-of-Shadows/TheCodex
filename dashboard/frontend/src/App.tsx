@@ -14,6 +14,7 @@ import { PerGuild } from "./components/PerGuild";
 import { AppFooter } from "./_engine/components/AppFooter";
 import { GuildProvider } from "./_engine/components/overview/GuildContext";
 import { RefreshGuildsOnReturn } from "./_engine/components/overview/RefreshGuildsOnReturn";
+import { ScrollToTopOnNavigate } from "./_engine/components/ScrollToTopOnNavigate";
 import { api } from "./api/client";
 import { WIKI_URL } from "./links";
 
@@ -39,6 +40,7 @@ export default function App() {
       enabled={!isPublic}
     >
       <RefreshGuildsOnReturn />
+      <ScrollToTopOnNavigate resetOnParams={["s"]} />
       <Suspense fallback={<PageSkeleton />}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type {
   Channel,
+  EmbedSection,
   GuildSettings,
   Role,
   SettingsSection,
@@ -112,6 +113,9 @@ export interface RenderContext {
   tagWasOn?: boolean;
   /** The admin pages' address builder (`useAdminHref`). */
   adminHref: (path: string) => string;
+  /** Embed Settings' tiers in order, `[key, label]`, read from the layout's Role Tier
+   *  Mapping entries (so the tiers and their names are declared once). */
+  embedTiers: [string, string][];
 }
 
 /** A way out of a locked section, one per setting that is on or set (round E3): a
@@ -246,8 +250,34 @@ export const SEARCH_TEXT: Record<string, readonly string[]> = {
     "NSFW questions are only posted in age-restricted channels. If the WYR channel is not age-restricted, SFW questions are posted instead.",
     "Days before old message-question mappings are pruned.",
   ],
+  embed_settings: [
+    "/embed create",
+    "Embed builder",
+    "Components messages",
+    "Tiers do not include each other, so add a role to every tier it should unlock.",
+    "Character limit",
+    "Used only when no tier limit applies to the member.",
+    "Open to everyone who can use /embed until one of the chosen tiers has roles.",
+  ],
   delete_server_data: ["Reset", "Delete", "Wipe"],
 };
+
+/** The panel's note on every tier's role picker (`_TIER_ROLES_NOTE`). */
+const TIER_ROLES_NOTE = "Tiers do not include each other, so add a role to every tier it should unlock.";
+
+/** The most roles one tier holds: the panel's tier picker (`embed_rules.TIER_ROLE_MAX`). */
+const TIER_ROLE_MAX = 25;
+
+/** The digits a description limit box holds: the panel's limit forms (`modal_max_length`,
+ *  1 to 4000). */
+const LIMIT_DIGITS = 4;
+
+/** A typed limit: a number once it is one, else the text as typed (the save refuses it
+ *  in the panel's words, "Please enter a valid number (1-4000)."). */
+function typedLimit(text: string): number | string {
+  const trimmed = text.trim();
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : text;
+}
 
 /**
  * Every renderer the settings layout asks for, keyed as `LayoutForm` asks: an item's key,
@@ -278,6 +308,90 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
   const annErrors = ctx.errors("announcement");
   const tagAvailable = ctx.tagAvailable;
   const tagWasOn = ctx.tagWasOn;
+
+  // -- Embed Settings (round G3a, 2026-12-23) -------------------------------------------
+  // The role-to-tier map is one stored map keyed by role id (a role can be in several
+  // tiers); each tier's picker edits that role list for its tier, as the panel's tier
+  // picker does (`set_roles_for_tier`). The save writes only the leaves that changed.
+  const embed = draft.embed;
+  const setEmbed = (v: Partial<EmbedSection>) => update("embed", { ...embed, ...v });
+  const roleTier = embed.role_tier ?? {};
+  const limits = embed.description_limits ?? {};
+  const tierLimits = limits.tier_limits ?? {};
+  const access = embed.feature_access ?? {};
+  const tierName = (tier: string) => ctx.embedTiers.find(([key]) => key === tier)?.[1] ?? tier;
+  const rolesOfTier = (tier: string) =>
+    Object.entries(roleTier).filter(([, tiers]) => (tiers ?? []).includes(tier)).map(([rid]) => rid);
+  const setTierRoles = (tier: string, ids: string[]) => {
+    const next: Record<string, string[]> = {};
+    for (const [rid, tiers] of Object.entries(roleTier)) {
+      // A role that keeps the tier keeps it where it was, so re-picking changes nothing.
+      const kept = (tiers ?? []).filter((x) => x !== tier || ids.includes(rid));
+      if (ids.includes(rid) && !kept.includes(tier)) kept.push(tier);
+      if (kept.length) next[rid] = kept;
+    }
+    for (const rid of ids) if (!(rid in next)) next[rid] = [tier];
+    setEmbed({ role_tier: next });
+  };
+  /** A tier entry: Role Tier Mapping's picker (no stored value of its own: the map is the
+   *  group's), or Description Limits' limit (its own stored leaf). Both groups name their
+   *  tiers by the tier key, and the renderers are keyed by item key. */
+  const tierEntry = (t: LayoutTarget): LayoutPiece => {
+    const tier = t.key;
+    if (t.parts.length === 0) {
+      return field(
+        <MultiRoleField
+          label={t.label}
+          value={rolesOfTier(tier)}
+          roles={roles}
+          max={TIER_ROLE_MAX}
+          allowCreate={false}
+          onChange={(ids) => setTierRoles(tier, ids)}
+        />,
+      );
+    }
+    const stored = tierLimits[tier];
+    const hasRoles = rolesOfTier(tier).length > 0;
+    const setLimit = (text: string) => {
+      const next = { ...tierLimits };
+      if (text.trim() === "") delete next[tier];
+      else next[tier] = typedLimit(text);
+      setEmbed({ description_limits: { ...limits, tier_limits: next } });
+    };
+    return field(
+      <TextField
+        label={t.label}
+        value={stored === undefined || stored === null ? "" : String(stored)}
+        maxLength={LIMIT_DIGITS}
+        placeholder="e.g., 1000  (1-4000)"
+        onChange={setLimit}
+        // The panel's "Tier Not Configured" gate: a limit for a tier no role is in would
+        // be dead configuration. A limit already saved there can still be cleared.
+        disabled={!hasRoles && (stored === undefined || stored === null || stored === "")}
+        description={
+          hasRoles
+            ? `Set the character limit for ${tierName(tier)} embed descriptions (1-4000). Leave it empty to use the default.`
+            : `${tierName(tier)} has no roles assigned yet, so a limit here would have no effect. Give it a role first. A limit already saved here can be cleared.`
+        }
+      />,
+    );
+  };
+  /** A builder part in Feature Access: the tiers that may use it, none ticked = everyone. */
+  const featureEntry = (t: LayoutTarget): LayoutPiece =>
+    field(
+      <MultiOptionField<string>
+        label={t.label}
+        value={access[t.key] ?? []}
+        options={ctx.embedTiers}
+        onChange={(tiers) => {
+          const next = { ...access };
+          if (tiers.length) next[t.key] = tiers;
+          else delete next[t.key];
+          setEmbed({ feature_access: next });
+        }}
+        description="Open to everyone who can use /embed until one of the chosen tiers has roles. Tick no tier to leave it open to everyone."
+      />,
+    );
 
   return {
     // -- Panel Access Roles ----------------------------------------------------------------
@@ -972,6 +1086,62 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           description="Days before old message-question mappings are pruned."
         />,
       ),
+
+    // -- Embed Settings (round G3a, 2026-12-23) --------------------------------------------
+    // No lock, as on the panel: every section shows and saves while Embed creation is off
+    // (the switch covers /embed create only). Color Sets stay on the panel until round G3b.
+    "embed.enabled": () => [
+      field(
+        <SettingSwitch
+          ready={ready}
+          path="embed.enabled"
+          label={ENABLED}
+          value={embed.enabled}
+          onChange={(v) => setEmbed({ enabled: v })}
+          description="Covers /embed create only: /embed edit, /embed colors, /embed features and Clone Embed keep working while it is off, and no setting is deleted."
+        />,
+      ),
+      block(
+        <p className="muted" style={{ margin: 0 }}>
+          Color sets are still changed in the admin panel in Discord for now: use{" "}
+          <code>/admin panel</code> and open Embed Settings there.
+        </p>,
+      ),
+    ],
+    "embed.role_tier": () =>
+      block(
+        <p className="muted" style={{ margin: 0 }}>
+          {TIER_ROLES_NOTE} A member's tiers are all the tiers their roles are in. Only
+          admins and members holding a role from a tier can use the embed commands.
+        </p>,
+      ),
+    tier_1: tierEntry,
+    tier_2: tierEntry,
+    tier_3: tierEntry,
+    tier_4: tierEntry,
+    tier_5: tierEntry,
+    default_limit: (t) =>
+      field(
+        <TextField
+          label={t.label}
+          value={limits.default_limit === undefined ? "" : String(limits.default_limit)}
+          maxLength={LIMIT_DIGITS}
+          placeholder="e.g., 500  (1-4000)"
+          onChange={(v) => setEmbed({ description_limits: { ...limits, default_limit: typedLimit(v) } })}
+          description="Used only when no tier limit applies to the member."
+        />,
+      ),
+    basic_embed: featureEntry,
+    title_link: featureEntry,
+    author_line: featureEntry,
+    image_field: featureEntry,
+    footer_field: featureEntry,
+    embed_fields: featureEntry,
+    timestamp: featureEntry,
+    component_message: featureEntry,
+    component_containers: featureEntry,
+    component_dividers: featureEntry,
+    component_images: featureEntry,
 
     // -- Delete Server Data (Danger Zone) --------------------------------------------------
     // A pointer to the panel (owner ruling 2026-12-23): the delete also clears what the

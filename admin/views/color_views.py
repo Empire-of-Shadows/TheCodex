@@ -32,19 +32,14 @@ from ..auth import ensure_panel_access
 from .base import SupportAwareModal, cid
 from Features.ce_utilities.color_normalizer import color_int_to_hex
 from Features.ce_utilities.helpers.embed_builder import MAX_SELECT_OPTIONS as MEMBER_COLOR_PICKER_LIMIT
+from storage.settings.embed_rules import TIERS, tier_label
 
 
 # -- Constants -----------------------------------------------------------------
 
-# Tier targets matching embed_views.TIER_NAMES
-TIER_NAMES = ["tier_1", "tier_2", "tier_3", "tier_4", "tier_5"]
-TIER_LABELS = {
-    "tier_1": "Tier 1",
-    "tier_2": "Tier 2",
-    "tier_3": "Tier 3",
-    "tier_4": "Tier 4",
-    "tier_5": "Tier 5",
-}
+# Tier targets, declared once (storage/settings/embed_rules.py, the layout's labels)
+TIER_NAMES = list(TIERS)
+TIER_LABELS = {t: tier_label(t) for t in TIER_NAMES}
 
 # Discord's ceiling on a dropdown's options and on a select's picks.
 SELECT_OPTION_LIMIT = 25

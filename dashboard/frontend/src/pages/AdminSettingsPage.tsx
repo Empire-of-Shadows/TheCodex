@@ -9,6 +9,7 @@ import type {
   GuildOverview,
   GuildSettings,
   Role,
+  SaveNotice,
   SettingsPatch,
   SettingsResponse,
   SettingsSection,
@@ -92,6 +93,8 @@ const ENTRY_BLURBS: Record<Slug, string> = {
     "Two small watchers. One gives a role to members who wear your server tag and takes it back when they stop. The other posts a note whenever someone boosts the server.",
   wyr_settings:
     "Posts a question in your chosen channel on a schedule and opens a thread underneath it. Members vote with buttons, argue about it in the thread, and can opt in to a ping whenever a new one goes up.",
+  embed_settings:
+    "Decides who can build messages with /embed create: which roles unlock each tier, how long a description each tier may write, and which parts of the builder each tier may use.",
   delete_server_data:
     "Delete all of this server's stored data and put every setting back to its default.",
 };
@@ -99,7 +102,6 @@ const ENTRY_BLURBS: Record<Slug, string> = {
 /**
  * The permission manifest's features each entry edits (storage/settings/permissions.py):
  * the entry shows their open runtime incidents and the warnings of those switched on.
- * Embed Settings has no entry here; the overview shows its incidents.
  */
 const SECTION_FEATURES: Record<Slug, readonly string[]> = {
   admin_roles: ["panel_access"],
@@ -116,6 +118,7 @@ const SECTION_FEATURES: Record<Slug, readonly string[]> = {
   suggestions: ["suggestions"],
   trackers: ["tag_tracker", "boost_tracker"],
   wyr_settings: ["wyr", "wyr_submissions"],
+  embed_settings: ["embed"],
   delete_server_data: [],
 };
 
@@ -237,6 +240,9 @@ function railBadge(slug: Slug, d: GuildSettings): RailBadge | null {
       return d.server.holiday_art_enabled !== false
         ? { text: "On", tone: "ok" }
         : { text: "Off", tone: "" };
+    case "embed_settings":
+      // No "Set up": with no tier holding a role, /embed create still works for admins.
+      return d.embed.enabled ? { text: "On", tone: "ok" } : { text: "Off", tone: "" };
     default:
       // The Info Board and Delete Server Data hold no settings of their own.
       return null;
@@ -270,7 +276,7 @@ export default function AdminSettingsPage() {
   const [query, setQuery] = useState("");
   const [pendingSlug, setPendingSlug] = useState<Slug | null>(null);
   const [message, setMessage] = useState<
-    { kind: "success" | "warning" | "danger"; text: string } | null
+    { kind: "success" | "warning" | "danger"; text: string; notices?: SaveNotice[] } | null
   >(null);
 
   // The settings layout the answer carries (null until it is read, or when it is not one).
@@ -483,7 +489,9 @@ export default function AdminSettingsPage() {
     const name = feature
       ? entrySaves(feature, result.config).find((s) => s.section === section)?.name ?? feature.label
       : section;
-    setMessage({ kind: "success", text: `Saved ${name}.` });
+    // What the save has to add, as the panel's followups (Embed Settings: Embed creation
+    // switched on by a first tier save, tiers chosen that hold no role yet).
+    setMessage({ kind: "success", text: `Saved ${name}.`, notices: result.notices });
     // A save can go through and still have something to say (a ping role Discord will
     // not ping yet): shown under the entry with the confirmation, never instead of
     // it; and it can close runtime incidents. The engine's afterSave takes both (only
@@ -581,6 +589,11 @@ export default function AdminSettingsPage() {
     },
   };
 
+  // Embed Settings' tiers and their names, from the layout's Role Tier Mapping entries.
+  const embedTiers: [string, string][] = (
+    features.find((f) => f.key === "embed_settings")?.items.find((i) => i.key === "role_tiers")?.items ?? []
+  ).map((i): [string, string] => [i.key, i.label]);
+
   const renderers = settingsRenderers({
     guildId,
     draft,
@@ -593,6 +606,7 @@ export default function AdminSettingsPage() {
     tagAvailable: resp.tag_tracker_available ?? null,
     tagWasOn: resp.config.tag_tracker.enabled,
     adminHref,
+    embedTiers,
   });
 
   const goTo = (next: Slug) => {
@@ -638,6 +652,11 @@ export default function AdminSettingsPage() {
             {message.text}
           </div>
         )}
+        {message?.notices?.map((notice, i) => (
+          <div key={i} className={`alert ${notice.tone}`} role="status" style={{ marginTop: 8 }}>
+            {notice.text}
+          </div>
+        ))}
 
         <div className="set-layout">
           <div>

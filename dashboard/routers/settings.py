@@ -50,6 +50,11 @@ if _PROJECT_ROOT not in sys.path:
 
 from storage.permissions import Verdict  # noqa: E402
 from storage.settings.config_manager import DEFAULT_CONFIG  # noqa: E402
+from storage.settings.embed_rules import (  # noqa: E402
+    EmbedSaveRefused,
+    plan_dashboard_save,
+    resolve_embed,
+)
 from storage.settings.layout import LAYOUT  # noqa: E402
 from storage.settings.permissions import MANIFEST  # noqa: E402
 from storage.settings.text_limits import TEXT_LIMITS  # noqa: E402
@@ -60,8 +65,10 @@ logger = get_logger("dashboard.routers.settings")
 router = APIRouter(tags=["settings"])
 
 # Sections the dashboard may mutate. greeting_components is intentionally
-# excluded - the builder route owns that field. embed is also excluded
-# from the simple settings form (managed via Discord panel for now).
+# excluded - the builder route owns that field. embed is editable since round G3a
+# (owner ruling 2026-12-23, "the dashboard gets all of the panel's Embed Settings"),
+# saved leaf by leaf through storage/settings/embed_rules.py (``_embed_save`` below);
+# its Color Sets keys stay out until round G3b.
 _MUTABLE_SECTIONS: frozenset[str] = frozenset({
     "roles",
     "server",
@@ -73,6 +80,7 @@ _MUTABLE_SECTIONS: frozenset[str] = frozenset({
     "suggestions",
     "boost",
     "guide",
+    "embed",
 })
 
 # Subkeys that exist inside a section's stored doc but are NOT managed by
@@ -94,8 +102,7 @@ _SECTION_EXCLUDED_KEYS: dict[str, frozenset[str]] = {
     # exclusion list only so a stored doc that still carries it (until migration m12
     # `$unset`s it) cannot be echoed back and re-saved by the dashboard. The comment that
     # used to be here claimed the Discord panel managed it - it never did. The live
-    # role-to-tier mapping is `embed.role_tier` (Embed Settings -> Role Tier Mapping),
-    # and `embed` is excluded from this form wholesale.
+    # role-to-tier mapping is `embed.role_tier` (Embed Settings -> Role Tier Mapping).
     #
     # mod_role_ids is the retired moderator tier (removed 2026-08-06; admin surfaces
     # are admin-only fleet-wide). Listed here for the same reason as tiers: a stored
@@ -103,6 +110,10 @@ _SECTION_EXCLUDED_KEYS: dict[str, frozenset[str]] = {
     # the client draft, because PUT would then reject the whole roles section as an
     # unknown field and Panel Access Roles could not be saved.
     "roles": frozenset({"tiers", "mod_role_ids"}),
+    # The server default color and the free colors switch belong to Color Sets, which
+    # the panel alone edits until round G3b (with the Color Set collections); kept out
+    # of the answer and refused on a save until then.
+    "embed": frozenset({"default_color", "free_color_access"}),
 }
 
 # ── ID coercion ─────────────────────────────────────────────────────────────
@@ -420,7 +431,11 @@ def _section_from_doc(section: str, doc: dict | None) -> dict:
     """Merge stored section over the default so the response is always complete."""
     default = dict(DEFAULT_CONFIG.get(section, {}))
     stored = (doc or {}).get(section) if doc else None
-    if isinstance(stored, dict):
+    if section == "embed":
+        # As the bot reads it (GuildConfig.from_dict): Embed creation never switched
+        # on or off by hand is on exactly while a tier holds a role.
+        merged = resolve_embed(stored)
+    elif isinstance(stored, dict):
         merged = {**default, **stored}
     else:
         merged = default
@@ -442,6 +457,8 @@ def _serialize_defaults() -> dict:
     out: dict[str, Any] = {}
     for section in _MUTABLE_SECTIONS:
         out[section] = _serialize_section(section, dict(DEFAULT_CONFIG.get(section, {})))
+    for k in _SECTION_EXCLUDED_KEYS["embed"]:
+        out["embed"].pop(k, None)
     return out
 
 
@@ -459,6 +476,34 @@ class SettingsPatch(BaseModel):
     suggestions: dict[str, Any] | None = None
     boost: dict[str, Any] | None = None
     guide: dict[str, Any] | None = None
+    embed: dict[str, Any] | None = None
+
+
+# ── Embed Settings (round G3a, 2026-12-23) ─────────────────────────────────
+#
+# The role-to-tier map, the description limits and the feature access are maps, so the
+# section is not saved key by key like the others: ``storage/settings/embed_rules.py``
+# ``plan_dashboard_save`` turns what the page sends into one write per stored leaf that
+# changes (a role's tier list, a tier's limit, a feature's tiers; ``$unset`` when one is
+# cleared, as the panel's Clear removes it), refusing in the panel's words what the panel
+# refuses, and switches Embed creation on when the save gives a tier its first role, as
+# the panel's first tier save does. A role the save adds to the map must be one of this
+# server's (failing closed, as every other role field). The bot reads the result through
+# the guild config's change watcher (no cache of its own: EmbedConfigLoader reads the
+# config on each use).
+
+
+async def _embed_save(gid: str, value: dict, stored: Any):
+    """The writes, audit entries and notices of one save of ``embed``; raises the 400s."""
+    try:
+        plan = plan_dashboard_save(value, stored)
+    except EmbedSaveRefused as refused:
+        raise HTTPException(status_code=400, detail=str(refused))
+    await refuse_foreign_roles(gid, [(plan.added_roles, ROLE_NOT_HERE)], status_code=400)
+    if plan.auto_enabled:
+        # So the permission check below judges the switch as it will be stored.
+        value["enabled"] = True
+    return plan
 
 
 # ── Routes ──────────────────────────────────────────────────────────────────
@@ -569,7 +614,13 @@ async def update_settings(
     )
 
     update_set: dict[str, Any] = {}
+    # Stored leaves a save removes (Embed Settings: a role left with no tier, a cleared
+    # tier limit or feature access, as the panel's Clear removes them).
+    update_unset: list[str] = []
     audit_entries: list[dict] = []
+    # Lines for the page after a save that went through (the panel's followups):
+    # Embed creation switched on by a first tier save, a tier chosen with no roles.
+    notices: list[dict] = []
 
     for section, value in payload.items():
         if section not in _MUTABLE_SECTIONS:
@@ -592,6 +643,18 @@ async def update_settings(
                            DEFAULT_CONFIG.get(section, {}))
 
         _coerce_section_ids(section, value)
+
+        if section == "embed":
+            plan = await _embed_save(gid, value, (doc or {}).get("embed", {}))
+            update_set.update(plan.sets)
+            update_unset.extend(plan.unsets)
+            audit_entries.extend(
+                {"section": "embed", "key": key, "old_value": old, "new_value": new,
+                 "action": "set"}
+                for key, old, new in plan.audit
+            )
+            notices.extend({"tone": tone, "text": text} for tone, text in plan.notices)
+            continue
 
         # Changing who has panel access needs Manage Server itself, as the panel's
         # Roles with access node does (engine manage_guild_pre_check): otherwise a
@@ -666,7 +729,7 @@ async def update_settings(
     # every problem of every section in one answer (the permission manifest).
     verdict = await _refuse_unusable(gid, payload, doc)
 
-    if not update_set:
+    if not update_set and not update_unset:
         # Nothing actually changed - return the current config unchanged.
         return {"config": _serialize_config(doc)}
 
@@ -679,6 +742,8 @@ async def update_settings(
     now = datetime.now(timezone.utc)
     update_set["updated_at"] = now
     update_ops: dict[str, Any] = {"$set": update_set}
+    if update_unset:
+        update_ops["$unset"] = {path: "" for path in update_unset}
     if doc is None:
         update_ops["$setOnInsert"] = {"guild_id": gid, "created_at": now}
 
@@ -717,7 +782,10 @@ async def update_settings(
                                      incidents_collection=db.permission_incidents)
 
     new_doc = await db.guild_config().find_one({"guild_id": gid})
-    return {
+    answer = {
         "config": _serialize_config(new_doc),
         "permission_warnings": await warnings_detail(gid, verdict),
     }
+    if notices:
+        answer["notices"] = notices
+    return answer

@@ -1,5 +1,26 @@
 # Changelog
 
+## [Unreleased] - 2026-12-23 (dashboard pages open at the top)
+
+### Fixed
+
+- **A dashboard page now opens at the top.** Moving to another page, or to another entry of the settings page, used to keep the spot you had scrolled to on the last one, so the new page could open part way down. Going back or forward in your browser still returns you to where you were.
+
+## [Unreleased] - 2026-12-23 (Embed Settings on the dashboard)
+
+### Added
+- **Embed Settings can now be changed from the web dashboard too,** under WYR Settings in
+  the settings list, the same order as in `/admin panel`. Switch `/embed create` on or off,
+  choose which roles unlock each tier, set the description limits, and choose which tiers
+  may use each part of the builder. The dashboard follows the same rules as the panel and
+  refuses the same things in the same words: a limit has to be a whole number from 1 to
+  4000, a tier holds at most 25 roles, and a tier with no roles cannot have its own limit.
+  Giving a tier its first role switches embed creation on, as it does in the panel, unless
+  you switch it off in the same save. A limit left on a tier that has since lost all its
+  roles can still be cleared there. Color sets are still set up in `/admin panel` for now.
+- The dashboard's home page shows Embed Settings in its feature list, with how many tiers
+  have roles.
+
 ## [Unreleased] - 2026-12-23 (every setting in both places)
 
 ### Added

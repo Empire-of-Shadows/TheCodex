@@ -13,9 +13,9 @@ Keys are the panel's children-dict keys. ``sides`` says truthfully which surface
 entry today: since round G2 (owner ruling 2026-12-23, "every setting on both sides") every
 setting is on both, Holiday Artwork, the two extra WYR thread texts, the Whitelist Role Name
 and the Suggestions Admin Channel included. Panel only are the actions and status screens
-(the panel runs them; coordinator ruling Q6) and Embed Settings until round G3 puts it on
-the dashboard. Master switches drawn as the panel's Enable / Disable button are a
-feature's or a group's ``switch``, not an item.
+(the panel runs them; coordinator ruling Q6) and Embed Settings' Color Sets until round G3b
+(the rest of Embed Settings is on both since round G3a). Master switches drawn as the
+panel's Enable / Disable button are a feature's or a group's ``switch``, not an item.
 
 Nothing here imports discord or the database, so the dashboard can import it: the
 dashboard's settings answer carries it (``dashboard/routers/settings.py``, the dashboard
@@ -26,11 +26,13 @@ from __future__ import annotations
 
 from storage.layout import BOTH, PANEL, Divider, Feature, Item, Layout, Part
 
-#: The embed tiers, in order (``admin/views/embed_views.py`` ``TIER_NAMES``).
+#: The embed tiers, in order: the one declaration of their keys, read through
+#: ``storage/settings/embed_rules.py`` ``TIERS`` by the panel, the bot and the dashboard.
 _TIERS = ("tier_1", "tier_2", "tier_3", "tier_4", "tier_5")
 
-#: The embed builder parts an admin can limit to tiers, in the panel's order
-#: (``admin/views/embed_views.py`` ``FEATURE_OPTIONS`` reads these labels).
+#: The embed builder parts an admin can limit to tiers, in the panel's order: the one
+#: declaration of their keys and labels (``embed_rules.EMBED_FEATURES`` reads the keys,
+#: ``admin/views/embed_views.py`` ``FEATURE_OPTIONS`` the labels).
 _EMBED_FEATURES = (
     ("basic_embed", "Basic Embed"),
     ("title_link", "Title Link"),
@@ -194,20 +196,27 @@ LAYOUT = Layout(entries=(
         Item("wyr_status", "View Status", kind="status", sides=_PANEL_ONLY),
     )),
 
-    Feature("embed_settings", "Embed Settings", switch="embed.enabled", sides=_PANEL_ONLY,
-            items=(
+    # On both sides since round G3a (owner ruling 2026-12-23, "the dashboard gets all of the
+    # panel's Embed Settings"); Color Sets joins the dashboard in round G3b. Each entry
+    # claims what it really writes: the role-to-tier map is ONE stored map keyed by role id
+    # (a tier picker rewrites the lists of every role it touches), so Role Tier Mapping
+    # claims it and its tiers claim nothing of their own; a limit and a feature are one
+    # stored leaf each.
+    Feature("embed_settings", "Embed Settings", switch="embed.enabled", items=(
         Item("role_tiers", "Role Tier Mapping", kind="group",
              parts=(Part("embed.role_tier"),),
              children=tuple(Item(t, _tier_label(t)) for t in _TIERS)),
         Item("description_limits", "Description Limits", kind="group",
-             parts=(Part("embed.description_limits"),),
-             children=(Item("default_limit", "Default Limit"),) + tuple(
-                 Item(t, f"{_tier_label(t)} Limit") for t in _TIERS)),
-        Item("color_tiers", "Color Sets", kind="group",
+             children=(Item("default_limit", "Default Limit",
+                            parts=(Part("embed.description_limits.default_limit"),)),) + tuple(
+                 Item(t, f"{_tier_label(t)} Limit",
+                      parts=(Part(f"embed.description_limits.tier_limits.{t}"),))
+                 for t in _TIERS)),
+        Item("color_tiers", "Color Sets", kind="group", sides=_PANEL_ONLY,
              parts=(Part("embed.default_color"), Part("embed.free_color_access"))),
         Item("feature_access", "Feature Access", kind="group",
-             parts=(Part("embed.feature_access"),),
-             children=tuple(Item(key, label) for key, label in _EMBED_FEATURES)),
+             children=tuple(Item(key, label, parts=(Part(f"embed.feature_access.{key}"),))
+                            for key, label in _EMBED_FEATURES)),
     )),
 
     Divider("danger", "Danger Zone"),

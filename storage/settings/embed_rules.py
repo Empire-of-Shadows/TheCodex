@@ -1,0 +1,458 @@
+"""Embed Settings rules, declared once (bot-owned seam, round G3a, 2026-12-23).
+
+Owner ruling 2026-12-23: the web dashboard gets all of the admin panel's Embed Settings.
+Both surfaces, the embed builder and the dashboard's "what can I use" page read the rules
+here, so the tiers, the builder parts an admin can limit, the limits and the refusals are
+written once:
+
+- ``TIERS`` / ``EMBED_FEATURES``: the keys, in order, as the settings layout declares them
+  (``storage/settings/layout.py``, Role Tier Mapping's and Feature Access's entries), so a
+  key and its label live in one place. ``RETIRED_EMBED_FEATURES`` are flags that were never
+  implemented: stored configs may still carry them, every reader ignores them.
+- The numbers the panel enforces: a description limit is a whole number from 1 to 4000
+  (``validate_char_limit``, the panel's form validator), 500 when never set, a tier holds
+  at most 25 roles (the panel's role picker), a feature takes at most every tier.
+- The panel's words that the dashboard repeats: the message when the first tier save
+  switches Embed creation on (``AUTO_ENABLED_MESSAGE``), the "Tier Not Configured" notice
+  (``tier_gate_notice``) and the warning about chosen tiers with no roles
+  (``tiers_without_roles_warning``); ``plain`` strips their Discord marks for the web page.
+- ``resolve_embed``: the ``embed`` section as the bot reads it (``GuildConfig.from_dict``),
+  and ``plan_dashboard_save``: what a dashboard save of the section writes, leaf by leaf,
+  refusing in the panel's words what the panel refuses.
+
+No discord and no database here, so the dashboard process imports it.
+"""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+from typing import Any
+
+from storage.settings.layout import LAYOUT, embed_feature_label, tier_label
+
+#: The embed tiers, in order (Role Tier Mapping's entries in the layout).
+TIERS: tuple[str, ...] = tuple(
+    item.key for item in LAYOUT.find("embed_settings/role_tiers").children)
+
+#: The builder parts an admin can limit to tiers, in the panel's order (Feature Access's
+#: entries in the layout). Exactly the flags the builder honours: anything else is inert.
+EMBED_FEATURES: tuple[str, ...] = tuple(
+    item.key for item in LAYOUT.find("embed_settings/feature_access").children)
+
+#: Flags that used to exist and were never implemented. (The builder's author line is
+#: ``author_line``, a different key on purpose: a leftover stored ``author_field`` must not
+#: start deciding anything again.) Dropped wherever feature access is resolved, never offered.
+RETIRED_EMBED_FEATURES: tuple[str, ...] = ("author_field",)
+
+#: A description limit when none is set (the stored default).
+DEFAULT_DESCRIPTION_LIMIT = 500
+#: The range the panel's limit forms accept.
+DESCRIPTION_LIMIT_MIN = 1
+DESCRIPTION_LIMIT_MAX = 4000
+#: The most roles one tier holds (the panel's tier picker, ``max_values``).
+TIER_ROLE_MAX = 25
+
+#: The feature's name, for refusals that name a setting.
+_FEATURE_NAME = "Embed Settings"
+
+
+def feature_label(key: str) -> str:
+    """The label of a builder part in Feature Access ("Title Link")."""
+    return embed_feature_label(key)
+
+
+# -- The panel's validator and words -------------------------------------------------------
+
+
+def validate_char_limit(raw: str):
+    """The panel's description limit validator: ``(ok, value, error)`` for typed text, a
+    whole number from 1 to 4000."""
+    try:
+        val = int(raw.strip())
+    except ValueError:
+        return False, None, "Please enter a valid number (1-4000)."
+    if not (DESCRIPTION_LIMIT_MIN <= val <= DESCRIPTION_LIMIT_MAX):
+        return False, None, "Limit must be between 1 and 4000."
+    return True, val, ""
+
+
+#: Sent when a tier save takes the server from no tier holding a role to at least one and
+#: so switches Embed creation on (the panel's first tier save; the dashboard's too).
+AUTO_ENABLED_MESSAGE = (
+    "\u2705 **Embed creation is now enabled.** At least one tier has roles assigned, "
+    "so members with those roles can use `/embed create`. "
+    "Configure **Color Sets** and **Feature Access** to control what they can do."
+)
+
+
+def tier_gate_notice(tier: str) -> tuple[str, str]:
+    """The panel's "Tier Not Configured" notice for a tier setting picked while the tier
+    holds no role: ``(title, body)``."""
+    name = tier_label(tier) if tier in TIERS else tier.replace("_", " ").title()
+    body = (
+        f"**{name}** has no roles assigned yet.\n\n"
+        "Settings for this tier have no effect until at least one role is "
+        "mapped to it - so saving here would create dead configuration.\n\n"
+        "**How to fix:**\n"
+        "Pick **Role Tier Mapping** on the Embed Settings page, then assign at least one "
+        f"role to {name}.\n\n"
+        f"_Once {name} has roles assigned, this setting will unlock._"
+    )
+    return "Tier Not Configured", body
+
+
+def tiers_without_roles_warning(
+    tier_names: list[str],
+    *,
+    subject: str,
+    every_chosen_tier_empty: bool,
+    all_empty_note: str | None = None,
+) -> str:
+    """The panel's warning after tiers were chosen for ``subject`` and some of them hold
+    no role (``tier_names``, their labels, never empty). ``all_empty_note`` is added when
+    every chosen tier is empty."""
+    count = len(tier_names)
+    names = ", ".join(f"**{t}**" for t in tier_names)
+    message = (
+        f"\u26a0\ufe0f {names} {'has' if count == 1 else 'have'} no roles assigned yet - "
+        f"{'that tier' if count == 1 else 'those tiers'} will not grant access to {subject} "
+        "until roles are configured in **Role Tier Mapping**."
+    )
+    if all_empty_note and every_chosen_tier_empty:
+        message += f" {all_empty_note}"
+    return message
+
+
+#: What the Feature Access warning adds when every chosen tier is empty.
+FEATURE_OPEN_NOTE = (
+    "Until one of the chosen tiers has roles, this feature stays open to "
+    "everyone who can use `/embed`."
+)
+
+
+def plain(text: str) -> str:
+    """A panel text without its Discord marks (bold, code, the leading emoji, an italic
+    line), its lines joined, for the web page."""
+    for mark in ("\u2705 ", "\u26a0\ufe0f "):
+        text = text.replace(mark, "")
+    text = text.replace("**", "").replace("`", "")
+    lines = []
+    for line in text.splitlines():
+        line = line.strip()
+        if len(line) > 1 and line.startswith("_") and line.endswith("_"):
+            line = line[1:-1]
+        if line:
+            lines.append(line)
+    return " ".join(lines)
+
+
+# -- The section as the bot reads it -------------------------------------------------------
+
+
+def resolve_embed(stored: Any) -> dict:
+    """The ``embed`` section as ``GuildConfig.from_dict`` gives it to the bot: the stored
+    keys over the defaults, and ``enabled`` (when never stored) on exactly while a tier
+    holds a role."""
+    stored = stored if isinstance(stored, dict) else {}
+    out = copy.deepcopy(stored)
+    out.setdefault("default_color", None)
+    out.setdefault("role_tier", {})
+    out.setdefault("description_limits", {"default_limit": DEFAULT_DESCRIPTION_LIMIT, "limits": {}})
+    out.setdefault("feature_access", {})
+    out.setdefault("free_color_access", False)
+    if "enabled" not in stored:
+        out["enabled"] = bool(out["role_tier"])
+    return out
+
+
+def tiers_with_roles(role_tier: Any) -> set[str]:
+    """The tiers at least one role maps to."""
+    if not isinstance(role_tier, dict):
+        return set()
+    return {t for tiers in role_tier.values() if isinstance(tiers, list) for t in tiers}
+
+
+# -- A dashboard save of the section -------------------------------------------------------
+
+
+class EmbedSaveRefused(ValueError):
+    """A dashboard save the panel would refuse; ``str()`` is the words shown."""
+
+
+@dataclass
+class EmbedSavePlan:
+    """What one dashboard save of ``embed`` writes.
+
+    ``sets`` / ``unsets``: dotted paths, one per stored leaf that changes (a role's tier
+    list, a tier's limit, a feature's tiers), never a whole map over another admin's edit.
+    ``audit``: one ``(key, old, new)`` per changed top-level key, as every other section's
+    save records it. ``added_roles``: role ids this save adds to the mapping (each must be
+    one of the server's). ``auto_enabled``: the save switched Embed creation on, as the
+    panel's first tier save does. ``notices``: ``(tone, text)`` lines for the page.
+    """
+
+    sets: dict[str, Any] = field(default_factory=dict)
+    unsets: list[str] = field(default_factory=list)
+    audit: list[tuple[str, Any, Any]] = field(default_factory=list)
+    added_roles: list[str] = field(default_factory=list)
+    auto_enabled: bool = False
+    notices: list[tuple[str, str]] = field(default_factory=list)
+
+
+def _name(*labels: str) -> str:
+    return " > ".join((_FEATURE_NAME,) + labels)
+
+
+def _unknown(path: str) -> EmbedSaveRefused:
+    return EmbedSaveRefused(f"Unknown field '{path}'")
+
+
+def _role_tier(sent: Any) -> dict[str, list[str]]:
+    """A sent role-to-tier map, checked: role ids to lists of known tiers, empty lists
+    left out (a role with no tier is not in the map)."""
+    group = _name(LAYOUT.label("embed_settings/role_tiers"))
+    shape = EmbedSaveRefused(f"{group} must map role ids to tiers.")
+    if not isinstance(sent, dict):
+        raise shape
+    out: dict[str, list[str]] = {}
+    for rid, tiers in sent.items():
+        rid = str(rid)
+        if not rid.isascii() or not rid.isdigit() or not isinstance(tiers, list):
+            raise shape
+        clean: list[str] = []
+        for tier in tiers:
+            if tier not in TIERS:
+                raise EmbedSaveRefused(f"{group} has no tier {tier!r}.")
+            if tier not in clean:
+                clean.append(tier)
+        if clean:
+            out[rid] = clean
+    return out
+
+
+def _roles_of(role_tier: dict, tier: str) -> set[str]:
+    return {rid for rid, tiers in role_tier.items() if isinstance(tiers, list) and tier in tiers}
+
+
+def _limit(value: Any, name: str) -> int:
+    """A sent limit, judged by the panel's validator (a whole number from 1 to 4000)."""
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        ok, number, error = False, None, "Please enter a valid number (1-4000)."
+    else:
+        ok, number, error = validate_char_limit(str(value))
+    if not ok:
+        raise EmbedSaveRefused(f"{name}: {error}")
+    return number
+
+
+def _feature_tiers(value: Any, name: str) -> list[str]:
+    labels = ", ".join(tier_label(t) for t in TIERS)
+    if value is None:
+        return []
+    if not isinstance(value, list) or any(t not in TIERS for t in value) \
+            or len(set(value)) != len(value):
+        raise EmbedSaveRefused(f"{name} can only hold the tiers {labels}, each once.")
+    return list(value)
+
+
+def plan_dashboard_save(sent: dict, stored: Any) -> EmbedSavePlan:
+    """What a dashboard save of the ``embed`` section writes (``sent``: the keys the page
+    sends, ``enabled`` / ``role_tier`` / ``description_limits`` / ``feature_access``;
+    ``stored``: the section as stored, ``{}`` when the document has none; a stored value
+    that is not an object is replaced whole). Raises ``EmbedSaveRefused`` in the panel's
+    words for what the panel refuses.
+
+    The rules the panel applies: a limit is a whole number from 1 to 4000 and the default
+    always holds one; a tier limit can be set only while that tier holds a role (the
+    panel's "Tier Not Configured" gate; clearing one always works); a tier holds at most 25
+    roles (a list already longer may stay or shrink); a feature takes tiers only; and the
+    save that takes the server from no tier holding a role to at least one switches Embed
+    creation on, unless the same save sets the switch itself."""
+    raw = stored if isinstance(stored, dict) else {}
+    old = resolve_embed(raw)
+    plan = EmbedSavePlan()
+
+    # -- Role Tier Mapping -----------------------------------------------------------------
+    old_map = old["role_tier"] if isinstance(old["role_tier"], dict) else {}
+    new_map = old_map
+    if "role_tier" in sent:
+        new_map = _role_tier(sent["role_tier"])
+        for tier in TIERS:
+            wanted, had = _roles_of(new_map, tier), _roles_of(old_map, tier)
+            if len(wanted) > TIER_ROLE_MAX and len(wanted) > len(had):
+                raise EmbedSaveRefused(
+                    f"{_name(tier_label(tier))} can hold at most {TIER_ROLE_MAX} roles, the "
+                    f"same as in the Discord admin panel. Remove some, then save again.")
+        if new_map != old_map:
+            if not isinstance(raw.get("role_tier", {}), dict):
+                plan.sets["embed.role_tier"] = new_map
+            else:
+                for rid in dict.fromkeys([*old_map, *new_map]):
+                    if rid not in new_map:
+                        plan.unsets.append(f"embed.role_tier.{rid}")
+                    elif old_map.get(rid) != new_map[rid]:
+                        plan.sets[f"embed.role_tier.{rid}"] = new_map[rid]
+            plan.added_roles = [rid for rid in new_map if rid not in old_map]
+            plan.audit.append(("embed.role_tier", old_map, new_map))
+    held_after = tiers_with_roles(new_map)
+    new_limits = old["description_limits"]
+    new_access = old["feature_access"]
+
+    # -- Description Limits ----------------------------------------------------------------
+    if "description_limits" in sent:
+        limits = sent["description_limits"]
+        group = LAYOUT.label("embed_settings/description_limits")
+        if not isinstance(limits, dict):
+            raise EmbedSaveRefused(f"{_name(group)} must hold the limits.")
+        old_limits = old["description_limits"] if isinstance(old["description_limits"], dict) else {}
+        raw_limits = raw.get("description_limits")
+        for key, value in limits.items():
+            if key not in ("default_limit", "tier_limits") and value != old_limits.get(key):
+                raise _unknown(f"embed.description_limits.{key}")
+        new_limits = copy.deepcopy(old_limits)
+        writes: dict[str, Any] = {}
+        clears: list[str] = []
+        if "default_limit" in limits:
+            before = old_limits.get("default_limit", DEFAULT_DESCRIPTION_LIMIT)
+            if limits["default_limit"] != before:
+                number = _limit(limits["default_limit"], _name(
+                    LAYOUT.label("embed_settings/description_limits/default_limit")))
+                if number != before:
+                    new_limits["default_limit"] = number
+                    writes["default_limit"] = number
+        if "tier_limits" in limits:
+            sent_tiers = limits["tier_limits"]
+            if sent_tiers is None:
+                sent_tiers = {}
+            if not isinstance(sent_tiers, dict):
+                raise EmbedSaveRefused(f"{_name(group)} must hold the limits.")
+            old_tiers = old_limits.get("tier_limits") or {}
+            old_tiers = old_tiers if isinstance(old_tiers, dict) else {}
+            for key, value in sent_tiers.items():
+                if key not in TIERS and value != old_tiers.get(key):
+                    raise _unknown(f"embed.description_limits.tier_limits.{key}")
+            new_tiers = dict(old_tiers)
+            for tier in TIERS:
+                value = sent_tiers.get(tier)
+                had = old_tiers.get(tier)
+                if value is None or value == "":
+                    if tier in old_tiers:
+                        new_tiers.pop(tier)
+                        clears.append(f"tier_limits.{tier}")
+                    continue
+                if value == had:
+                    continue
+                number = _limit(value, _name(
+                    LAYOUT.label(f"embed_settings/description_limits/{tier}")))
+                if number == had:
+                    continue
+                if tier not in held_after:
+                    title, body = tier_gate_notice(tier)
+                    raise EmbedSaveRefused(f"{title}: {plain(body)}")
+                new_tiers[tier] = number
+                writes[f"tier_limits.{tier}"] = number
+            new_limits["tier_limits"] = new_tiers
+            if not new_tiers and "tier_limits" not in old_limits:
+                new_limits.pop("tier_limits")
+        if writes or clears:
+            broken = ("description_limits" in raw and not isinstance(raw_limits, dict)) or (
+                isinstance(raw_limits, dict) and "tier_limits" in raw_limits
+                and not isinstance(raw_limits["tier_limits"], dict))
+            if broken:
+                plan.sets["embed.description_limits"] = new_limits
+            else:
+                for leaf, value in writes.items():
+                    plan.sets[f"embed.description_limits.{leaf}"] = value
+                plan.unsets += [f"embed.description_limits.{leaf}" for leaf in clears]
+            plan.audit.append(("embed.description_limits", old_limits, new_limits))
+
+    # -- Feature Access --------------------------------------------------------------------
+    if "feature_access" in sent:
+        access = sent["feature_access"]
+        group = LAYOUT.label("embed_settings/feature_access")
+        if not isinstance(access, dict):
+            raise EmbedSaveRefused(f"{_name(group)} must map features to tiers.")
+        old_access = old["feature_access"] if isinstance(old["feature_access"], dict) else {}
+        for key, value in access.items():
+            if key not in EMBED_FEATURES and value != old_access.get(key):
+                raise _unknown(f"embed.feature_access.{key}")
+        new_access = dict(old_access)
+        changed: list[str] = []
+        for key in EMBED_FEATURES:
+            tiers = _feature_tiers(access.get(key), _name(group, feature_label(key)))
+            had = old_access.get(key)
+            if not tiers:
+                if key in old_access:
+                    new_access.pop(key)
+                    plan.unsets.append(f"embed.feature_access.{key}")
+                continue
+            if tiers == had:
+                continue
+            new_access[key] = tiers
+            if isinstance(raw.get("feature_access", {}), dict):
+                plan.sets[f"embed.feature_access.{key}"] = tiers
+            changed.append(key)
+        if new_access != old_access:
+            if not isinstance(raw.get("feature_access", {}), dict):
+                plan.unsets = [u for u in plan.unsets if not u.startswith("embed.feature_access.")]
+                plan.sets["embed.feature_access"] = new_access
+            plan.audit.append(("embed.feature_access", old_access, new_access))
+        # The panel warns after each feature save about chosen tiers with no roles.
+        for key in changed:
+            empty = [t for t in new_access[key] if t not in held_after]
+            if empty:
+                warning = tiers_without_roles_warning(
+                    [tier_label(t) for t in empty], subject="this feature",
+                    every_chosen_tier_empty=len(empty) == len(new_access[key]),
+                    all_empty_note=FEATURE_OPEN_NOTE)
+                plan.notices.append(("warning", f"{feature_label(key)}: {plain(warning)}"))
+
+    # -- The switch ------------------------------------------------------------------------
+    was_on = bool(old["enabled"])
+    on = was_on
+    if "enabled" in sent:
+        on = sent["enabled"]
+    sets_switch = "enabled" in sent and sent["enabled"] != was_on
+    if not sets_switch and not old_map and new_map and not on:
+        # The panel's first tier save (no tier held a role, now one does) switches Embed
+        # creation on, unless the admin set the switch in this same save.
+        on = True
+        plan.auto_enabled = True
+        plan.notices.insert(0, ("success", plain(AUTO_ENABLED_MESSAGE)))
+    if on != was_on:
+        plan.sets["embed.enabled"] = on
+        plan.audit.insert(0, ("embed.enabled", was_on, on))
+
+    # A stored section that is not an object holds nothing to keep: it is written whole.
+    if not isinstance(stored, dict) and (plan.sets or plan.unsets):
+        whole = dict(old)
+        whole.update(enabled=on, role_tier=new_map, description_limits=new_limits,
+                     feature_access=new_access)
+        plan.sets = {"embed": whole}
+        plan.unsets = []
+    return plan
+
+
+__all__ = [
+    "AUTO_ENABLED_MESSAGE",
+    "DEFAULT_DESCRIPTION_LIMIT",
+    "DESCRIPTION_LIMIT_MAX",
+    "DESCRIPTION_LIMIT_MIN",
+    "EMBED_FEATURES",
+    "EmbedSavePlan",
+    "EmbedSaveRefused",
+    "FEATURE_OPEN_NOTE",
+    "RETIRED_EMBED_FEATURES",
+    "TIERS",
+    "TIER_ROLE_MAX",
+    "feature_label",
+    "plain",
+    "plan_dashboard_save",
+    "resolve_embed",
+    "tier_gate_notice",
+    "tier_label",
+    "tiers_with_roles",
+    "tiers_without_roles_warning",
+    "validate_char_limit",
+]

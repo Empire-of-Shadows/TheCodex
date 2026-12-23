@@ -15,6 +15,7 @@ import type {
   SettingsResponse,
   SettingsPatch,
   GuildSettings,
+  SaveNotice,
   StaffMe,
   StaffServerList,
   StaffSummary,
@@ -171,9 +172,10 @@ export const api = {
   // will not ping), the engine's detail, or null. A refusal over the bot's permissions is
   // the engine's detail too, read from the error with `permissionDetail`. The warnings of
   // a section are read by the engine's usePermissionSave (`fetchPermissionWarnings`, the
-  // settings router's GET /guilds/{id}/permission-warnings).
+  // settings router's GET /guilds/{id}/permission-warnings). `notices`: lines the save
+  // answers for the page, as the panel's followups (Embed Settings, round G3a).
   saveSettings: (guildId: string, patch: SettingsPatch) =>
-    apiFetch<{ config: GuildSettings; permission_warnings?: unknown }>(
+    apiFetch<{ config: GuildSettings; permission_warnings?: unknown; notices?: SaveNotice[] }>(
       `/api/guilds/${guildId}/settings`,
       {
         method: "PUT",

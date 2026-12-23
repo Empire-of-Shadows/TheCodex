@@ -16,10 +16,9 @@ from storage.log import get_logger
 # Each feature predicate delegates to the engine SetupGate (cached + fail-open); the bot
 # no longer hand-rolls the caching/predicate machinery.
 from storage.services import SetupGate
+from storage.settings.embed_rules import TIERS as _TIERS, tier_gate_notice
 
 logger = get_logger("setup_gatekeeper")
-
-_TIERS = ("tier_1", "tier_2", "tier_3", "tier_4", "tier_5")
 
 
 # =============================================================================
@@ -303,17 +302,10 @@ class SetupGatekeeper:
         """
         from ..views.base import build_notice_layout
 
-        tier_label = tier_name.replace("_", " ").title()  # "tier_3" → "Tier 3"
-        body = (
-            f"**{tier_label}** has no roles assigned yet.\n\n"
-            "Settings for this tier have no effect until at least one role is "
-            "mapped to it - so saving here would create dead configuration.\n\n"
-            "**How to fix:**\n"
-            "Pick **Role Tier Mapping** on the Embed Settings page, then assign at least one "
-            f"role to {tier_label}.\n\n"
-            f"_Once {tier_label} has roles assigned, this setting will unlock._"
-        )
-        return build_notice_layout("Tier Not Configured", body)
+        # The words are declared once (storage/settings/embed_rules.py); the dashboard's
+        # save refuses a limit for an empty tier in the same words.
+        title, body = tier_gate_notice(tier_name)
+        return build_notice_layout(title, body)
 
     async def get_tier_gate_layout(
         self, guild_id: int, tier_name: str
@@ -363,7 +355,7 @@ class SetupGatekeeper:
 
     def invalidate_all_tiers(self, guild_id: int) -> None:
         """Invalidate all five tier-ready cache entries for a guild."""
-        for tier in ("tier_1", "tier_2", "tier_3", "tier_4", "tier_5"):
+        for tier in _TIERS:
             self.invalidate_tier(guild_id, tier)
 
     # ------------------------------------------------------------------

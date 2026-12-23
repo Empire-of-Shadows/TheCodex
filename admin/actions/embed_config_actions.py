@@ -23,6 +23,8 @@ the getter/setter below.
 
 from typing import Any, Dict, List, Optional
 
+from storage.settings.embed_rules import DEFAULT_DESCRIPTION_LIMIT, TIERS
+
 
 async def _get_gcm():
     """Get the global GuildConfigManager instance."""
@@ -36,8 +38,8 @@ class EmbedConfigActions:
     # ── Role Tier Mapping ────────────────────────────────────────────
     # Stored at embed.role_tier inside GuildConfig.
 
-    # Predefined tier names (up to 5)
-    TIER_NAMES = ["tier_1", "tier_2", "tier_3", "tier_4", "tier_5"]
+    # Predefined tier names (up to 5), declared once in storage/settings/embed_rules.py
+    TIER_NAMES = list(TIERS)
 
     @staticmethod
     async def get_role_tier_mapping(guild_id: int) -> Dict[str, list]:
@@ -147,7 +149,7 @@ class EmbedConfigActions:
 
     # ── Description Limits ───────────────────────────────────────────
 
-    _DL_DEFAULT = {"default_limit": 500, "limits": {}}
+    _DL_DEFAULT = {"default_limit": DEFAULT_DESCRIPTION_LIMIT, "limits": {}}
 
     @staticmethod
     async def get_description_limits(guild_id: int) -> Dict[str, Any]:
@@ -287,7 +289,8 @@ class EmbedConfigActions:
                     tier_roles[t].append(int(role_id_str))
 
         # Description limits
-        limits = config.embed.get("description_limits", {"default_limit": 500, "limits": {}})
+        limits = config.embed.get(
+            "description_limits", {"default_limit": DEFAULT_DESCRIPTION_LIMIT, "limits": {}})
 
         # Feature access
         features: Dict[str, list] = config.embed.get("feature_access", {})
@@ -311,7 +314,7 @@ class EmbedConfigActions:
         return {
             "setup_complete": config.setup_complete,
             "tier_roles": tier_roles,
-            "default_limit": limits.get("default_limit", 500),
+            "default_limit": limits.get("default_limit", DEFAULT_DESCRIPTION_LIMIT),
             "tier_limits": limits.get("tier_limits", {}),
             "color_sets": color_set_summaries,
             "feature_access": features,

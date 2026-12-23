@@ -15,7 +15,7 @@ from Features.ce_utilities.helpers.embed_builder_flow import (
     open_edit,
 )
 from Features.ce_utilities.helpers.embed_config_loader import EmbedConfigLoader
-from Features.ce_utilities.helpers.embed_config_loader import EMBED_FEATURES
+from storage.settings.embed_rules import EMBED_FEATURES
 from Features.ce_utilities.helpers.embed_modal import (
     get_allowed_colors,
     get_allowed_features,

@@ -41,6 +41,7 @@ import pytz
 
 from dashboard import db
 from storage.log import get_logger
+from storage.settings.embed_rules import TIERS, resolve_embed, tiers_with_roles
 from storage.settings.layout import LAYOUT
 
 logger = get_logger("dashboard.services.overview")
@@ -1042,6 +1043,20 @@ def build_features(
     else:
         state, detail = "on", "Opening a thread on each announcement"
     status["announcements"] = (state, detail)
+
+    # -- Embed Settings (round G3a, 2026-12-23) ------------------------------
+    # As the bot reads the switch (never set: on while a tier holds a role). No "needs
+    # setup": with no tier holding a role, admins can still use /embed create.
+    embed_cfg = resolve_embed(config_doc.get("embed"))
+    held = tiers_with_roles(embed_cfg.get("role_tier"))
+    if not embed_cfg.get("enabled"):
+        state, detail = "off", "Turned off"
+    elif not held:
+        state, detail = "on", "Only admins until a tier has roles"
+    else:
+        state = "on"
+        detail = f"{len([t for t in TIERS if t in held])} of {len(TIERS)} tiers have roles"
+    status["embed_settings"] = (state, detail)
 
     # The layout's order and names; a status no dashboard entry of the layout has is never
     # shown (a test pins every key above to one).

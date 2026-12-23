@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from storage.config.guild_config_store import GuildConfigStore
 from storage.log import get_logger
 from storage.permissions import has_value
+from storage.settings.embed_rules import DEFAULT_DESCRIPTION_LIMIT
 
 logger = get_logger("GuildConfig")
 
@@ -266,7 +267,7 @@ def _default_embed() -> Dict[str, Any]:
         "enabled": False,
         "default_color": None,
         "role_tier": {},
-        "description_limits": {"default_limit": 500, "limits": {}},
+        "description_limits": {"default_limit": DEFAULT_DESCRIPTION_LIMIT, "limits": {}},
         "feature_access": {},
         # Owner opt-in (ruled 2026-08-12): every member may use any embed
         # colour, bypassing the palette assignments. Readers default a missing
@@ -550,7 +551,8 @@ class GuildConfig:
         embed = {
             "default_color": stored.get("default_color"),
             "role_tier": stored.get("role_tier", {}),
-            "description_limits": stored.get("description_limits", {"default_limit": 500, "limits": {}}),
+            "description_limits": stored.get(
+                "description_limits", {"default_limit": DEFAULT_DESCRIPTION_LIMIT, "limits": {}}),
             "feature_access": stored.get("feature_access", {}),
         }
         embed = _merge_unknown_keys(embed, stored)

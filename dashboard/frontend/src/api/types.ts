@@ -714,6 +714,36 @@ export interface GuideSection {
   channel_id: string | null;
 }
 
+/** Embed Settings' description limits: the default for everyone, and a limit per tier
+ *  (`tier_1` ... `tier_5`; a tier with none uses the default). Saved as numbers; while
+ *  being typed the draft holds the text when it is not a number yet, which the save
+ *  refuses in the panel's words. `limits` (per role) is read by the bot and written by
+ *  nothing today; the page sends it back untouched. */
+export interface EmbedDescriptionLimits {
+  default_limit?: number | string;
+  tier_limits?: Record<string, number | string>;
+  limits?: Record<string, number>;
+}
+
+/** Embed Settings (round G3a, 2026-12-23). Color Sets (`default_color`,
+ *  `free_color_access`) stay on the panel until round G3b and are not sent. */
+export interface EmbedSection {
+  enabled: boolean;
+  /** Role id -> the tiers that role is in (one role can be in several). */
+  role_tier: Record<string, string[]>;
+  description_limits: EmbedDescriptionLimits;
+  /** Feature key -> the tiers that may use it; a feature not listed is open to
+   *  everyone who can use /embed create. */
+  feature_access: Record<string, string[]>;
+}
+
+/** A line the save answers for the page (the panel's followups): Embed creation switched
+ *  on by a first tier save, or tiers chosen that hold no role yet. */
+export interface SaveNotice {
+  tone: "success" | "warning";
+  text: string;
+}
+
 export interface GuildSettings {
   roles: RolesSection;
   server: ServerSection;
@@ -725,6 +755,7 @@ export interface GuildSettings {
   suggestions: SuggestionsSection;
   boost: BoostSection;
   guide: GuideSection;
+  embed: EmbedSection;
   setup_complete: boolean;
 }
 

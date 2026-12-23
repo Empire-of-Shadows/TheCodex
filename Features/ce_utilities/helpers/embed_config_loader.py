@@ -6,29 +6,23 @@ description limits, feature access) via GuildConfigManager and ColorSetActions.
 """
 from typing import Dict, Set, Any, Optional
 from storage.log import get_logger
+# The embed feature flags that are actually honoured by the builder (anything outside
+# EMBED_FEATURES is inert, so it must not be offered in the panel or listed by /embed
+# features), and the retired flags (never implemented; stored guild configs can still
+# carry them, so they are dropped during resolution - otherwise a retired flag keeps
+# deciding who counts as "restricted"). Declared once, shared with the panel and the
+# dashboard (round G3a, 2026-12-23).
+from storage.settings.embed_rules import (
+    DEFAULT_DESCRIPTION_LIMIT,
+    EMBED_FEATURES,
+    RETIRED_EMBED_FEATURES,
+)
 
 logger = get_logger("EmbedConfigLoader")
 
 # Cache settings are hardcoded globals (not per-guild)
 MAX_CACHE_ENTRIES = 2000
 CACHE_DURATION = 3600
-
-# The embed feature flags that are actually honoured by the builder. Anything
-# outside this tuple is inert, so it must not be offered in the panel or listed
-# by /embed features.
-EMBED_FEATURES = (
-    "basic_embed", "title_link", "author_line", "image_field", "footer_field",
-    "embed_fields", "timestamp",
-    "component_message", "component_containers", "component_dividers",
-    "component_images",
-)
-
-# Flags that used to exist and were never implemented. (The builder's author
-# line is ``author_line``, a different key on purpose: a leftover stored
-# ``author_field`` must not start deciding anything again.) Stored guild configs can
-# still carry them until the clean-up migration runs, so they are dropped during
-# resolution - otherwise a retired flag keeps deciding who counts as "restricted".
-RETIRED_EMBED_FEATURES = ("author_field",)
 
 
 class EmbedConfigLoader:
@@ -89,8 +83,8 @@ class EmbedConfigLoader:
         """
         gcm = await self._get_gcm()
         config = await gcm.get_config(guild_id)
-        limits_data = config.embed.get("description_limits", {"default_limit": 500})
-        default_limit = limits_data.get("default_limit", 500)
+        limits_data = config.embed.get("description_limits", {"default_limit": DEFAULT_DESCRIPTION_LIMIT})
+        default_limit = limits_data.get("default_limit", DEFAULT_DESCRIPTION_LIMIT)
         tier_limits = limits_data.get("tier_limits", {}) or {}
         role_limits = limits_data.get("limits", {}) or {}
 
@@ -127,14 +121,14 @@ class EmbedConfigLoader:
         """Get the default description limit for a guild."""
         gcm = await self._get_gcm()
         config = await gcm.get_config(guild_id)
-        limits_data = config.embed.get("description_limits", {"default_limit": 500})
-        return limits_data.get("default_limit", 500)
+        limits_data = config.embed.get("description_limits", {"default_limit": DEFAULT_DESCRIPTION_LIMIT})
+        return limits_data.get("default_limit", DEFAULT_DESCRIPTION_LIMIT)
 
     async def get_description_limits(self, guild_id: int) -> Dict[str, Any]:
         """Get all description limits data for a guild."""
         gcm = await self._get_gcm()
         config = await gcm.get_config(guild_id)
-        return config.embed.get("description_limits", {"default_limit": 500})
+        return config.embed.get("description_limits", {"default_limit": DEFAULT_DESCRIPTION_LIMIT})
 
     # ── Colors (from Color Set DB) ────────────────────────────────────
 

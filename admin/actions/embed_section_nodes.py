@@ -34,6 +34,7 @@ from typing import Awaitable, Callable, List, Optional
 import discord
 
 from storage.log import get_logger
+from storage.settings.embed_rules import tiers_without_roles_warning
 
 from ..views.panel_engine import PICKER_KINDS, ActionContext, PanelNode, validate_panel
 from ..views.base import (
@@ -99,15 +100,14 @@ async def warn_tiers_without_roles(
     if not unconfigured:
         return
 
-    count = len(unconfigured)
-    names = ", ".join(f"**{t}**" for t in unconfigured)
-    message = (
-        f"\u26a0\ufe0f {names} {'has' if count == 1 else 'have'} no roles assigned yet - "
-        f"{'that tier' if count == 1 else 'those tiers'} will not grant access to {subject} "
-        "until roles are configured in **Role Tier Mapping**."
+    # The words are declared once (storage/settings/embed_rules.py); the dashboard's save
+    # answers the same warning after a Feature Access change.
+    message = tiers_without_roles_warning(
+        unconfigured,
+        subject=subject,
+        every_chosen_tier_empty=len(unconfigured) == len(selected_tiers),
+        all_empty_note=all_empty_note,
     )
-    if all_empty_note and count == len(selected_tiers):
-        message += f" {all_empty_note}"
     await interaction.followup.send(message, ephemeral=True)
 
 

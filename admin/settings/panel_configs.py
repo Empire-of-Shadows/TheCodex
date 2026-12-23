@@ -40,6 +40,17 @@ from storage.settings.config_manager import get_config_manager
 from storage.settings.layout import LAYOUT, label as _label
 # Every text form's limit, shared with the dashboard's save (round G2b, 2026-12-23).
 from storage.settings.text_limits import TEXT_LIMITS
+# Embed Settings' rules (the limits and their validator, the role cap per tier, the retired
+# feature flags, the first-tier-save message), shared with the dashboard's save (round
+# G3a, 2026-12-23).
+from storage.settings.embed_rules import (
+    AUTO_ENABLED_MESSAGE,
+    DEFAULT_DESCRIPTION_LIMIT,
+    FEATURE_OPEN_NOTE,
+    RETIRED_EMBED_FEATURES,
+    TIER_ROLE_MAX,
+    validate_char_limit,
+)
 from ..actions.embed_config_actions import EmbedConfigActions
 from ..actions.wyr_actions import WYRConfigActions
 from ..actions.new_member_actions import NewMemberActions
@@ -273,11 +284,8 @@ _FEATURE_AUTO_ENABLE = {
         "has_config":  EmbedConfigActions.has_any_tier_configured,
         "set_enabled": EmbedConfigActions.set_enabled,
         "invalidate":  setup_gatekeeper.invalidate_embed,
-        "message": (
-            "✅ **Embed creation is now enabled.** At least one tier has roles assigned, "
-            "so members with those roles can use `/embed create`. "
-            "Configure **Color Sets** and **Feature Access** to control what they can do."
-        ),
+        # The dashboard's first tier save says the same (storage/settings/embed_rules.py).
+        "message": AUTO_ENABLED_MESSAGE,
     },
     # WYR is deliberately NOT here since round E1 (2026-12-22, owner ruling "to edit a
     # feature's settings, that feature needs to be on first"): its channel can only be
@@ -335,24 +343,13 @@ async def _warn_unconfigured_feature_tiers(interaction, guild_id: int, selected_
     await warn_tiers_without_roles(
         interaction, guild_id, selected_tiers,
         subject="this feature",
-        all_empty_note=(
-            "Until one of the chosen tiers has roles, this feature stays open to "
-            "everyone who can use `/embed`."
-        ),
+        all_empty_note=FEATURE_OPEN_NOTE,
     )
 
 
 # ── Description Limits helpers ────────────────────────────────────────────────
-
-def _validate_char_limit(raw: str):
-    """Validator for modal_input: ensures value is an integer in 1-4000."""
-    try:
-        val = int(raw.strip())
-    except ValueError:
-        return False, None, "Please enter a valid number (1-4000)."
-    if not (1 <= val <= 4000):
-        return False, None, "Limit must be between 1 and 4000."
-    return True, val, ""
+# The limit forms' validator is ``embed_rules.validate_char_limit`` (a whole number from 1
+# to 4000), the one the dashboard's save applies too.
 
 
 def _validate_thread_name_format(raw: str):
@@ -366,7 +363,7 @@ def _validate_thread_name_format(raw: str):
 
 async def _get_default_limit(guild_id: int) -> list:
     data = await EmbedConfigActions.get_description_limits(guild_id)
-    return [str(data.get("default_limit", 500))]
+    return [str(data.get("default_limit", DEFAULT_DESCRIPTION_LIMIT))]
 
 
 async def _set_default_limit(guild_id: int, values: list) -> bool:
@@ -465,7 +462,7 @@ ROLE_TIER_CONFIG = PanelNode(
             clear_values=lambda guild_id, _t=t: EmbedConfigActions.clear_tier(guild_id, _t),
             post_save_hook=_embed_tier_saved,
             min_values=1,
-            max_values=25,
+            max_values=TIER_ROLE_MAX,
         )
         for t in TIER_NAMES
     },
@@ -474,10 +471,9 @@ ROLE_TIER_CONFIG = PanelNode(
 
 # ── Feature Access ────────────────────────────────────────────────────────────
 
-# Flags the embed builder does not honour. Offering one would let an admin
-# configure something that changes nothing. ``author_field`` was never
-# implemented and was retired 2026-08-12.
-_RETIRED_EMBED_FEATURES = {"author_field"}
+# Flags the embed builder does not honour (``embed_rules.RETIRED_EMBED_FEATURES``) are
+# never offered: one would let an admin configure something that changes nothing.
+# ``author_field`` was never implemented and was retired 2026-08-12.
 
 FEATURE_ACCESS_CONFIG = PanelNode(
     key="feature_access",
@@ -501,7 +497,7 @@ FEATURE_ACCESS_CONFIG = PanelNode(
             max_values=len(TIER_NAMES),
         )
         for key, label, _ in FEATURE_OPTIONS
-        if key not in _RETIRED_EMBED_FEATURES
+        if key not in RETIRED_EMBED_FEATURES
     },
 )
 
@@ -528,14 +524,14 @@ DESCRIPTION_LIMITS_CONFIG = PanelNode(
             description="Used only when no tier or role limit applies to the member.",
             get_values=_get_default_limit,
             set_values=_set_default_limit,
-            is_customized=_value_diverges(_get_default_limit, "500"),
+            is_customized=_value_diverges(_get_default_limit, str(DEFAULT_DESCRIPTION_LIMIT)),
             modal_title="Set Default Description Limit",
             modal_label="Character Limit",
             modal_placeholder="e.g., 500  (1-4000)",
             modal_min_length=1,
             modal_max_length=4,
             modal_required=True,
-            modal_validator=_validate_char_limit,
+            modal_validator=validate_char_limit,
         ),
         **{
             t: PanelNode(
@@ -553,7 +549,7 @@ DESCRIPTION_LIMITS_CONFIG = PanelNode(
                 modal_min_length=0,
                 modal_max_length=4,
                 modal_required=False,
-                modal_validator=_validate_char_limit,
+                modal_validator=validate_char_limit,
             )
             for t in TIER_NAMES
         },
@@ -614,7 +610,8 @@ async def _role_tiers_summary(guild_id: int) -> str:
 
 async def _customized_limits(guild_id: int) -> list:
     data = await EmbedConfigActions.get_description_limits(guild_id)
-    out = ["default_limit"] if str(data.get("default_limit", 500)) != "500" else []
+    default = DEFAULT_DESCRIPTION_LIMIT
+    out = ["default_limit"] if str(data.get("default_limit", default)) != str(default) else []
     tier_limits = data.get("tier_limits") or {}
     return out + [t for t in TIER_NAMES if tier_limits.get(t)]
 
@@ -625,7 +622,7 @@ async def _description_limits_summary(guild_id: int) -> str:
         return "Not set"
     data = await EmbedConfigActions.get_description_limits(guild_id)
     tiers = len([k for k in customized if k != "default_limit"])
-    text = f"Default {data.get('default_limit', 500)} characters"
+    text = f"Default {data.get('default_limit', DEFAULT_DESCRIPTION_LIMIT)} characters"
     if tiers:
         text += f", {tiers} tier limit{'' if tiers == 1 else 's'}"
     return text

@@ -496,6 +496,40 @@ TheHost's; unset means every house press reads as unavailable.
   values in `sections.tsx` are pinned equal to the table, and a new panel text form whose
   setting is text fails `test_round_g2b_codex.py` until it is in the table. No recorded
   dashboard parity case changed with these checks.
+- **Embed Settings' rules are declared once, and the dashboard saves the section leaf by
+  leaf** (round G3a, 2026-12-23, owner ruling "the dashboard gets all of the panel's Embed
+  Settings"; Color Sets follow in round G3b). `storage/settings/embed_rules.py` (no discord)
+  holds the tiers and the builder parts (keys read from the layout's Role Tier Mapping and
+  Feature Access entries), `RETIRED_EMBED_FEATURES`, the limits (500 default, 1 to 4000,
+  `validate_char_limit` is the panel's form validator), `TIER_ROLE_MAX` (25), and the
+  panel's words: `AUTO_ENABLED_MESSAGE`, `tier_gate_notice` ("Tier Not Configured", drawn
+  by the gatekeeper) and `tiers_without_roles_warning` (`warn_tiers_without_roles`); `plain`
+  strips their Discord marks for the web page. The panel, the loader, `create_embed.py`,
+  `embed_views` / `color_views`, `EmbedConfigActions`, the gatekeeper, `config_manager`'s
+  defaults and `entitlements.py` read it (the copies are gone, pinned by
+  `test_round_g3a_codex.py`). The layout claims what each entry really writes: Role Tier
+  Mapping the one role-keyed map `embed.role_tier` (its tiers claim nothing, a tier picker
+  rewrites the lists of every role it touches), each limit and each feature its own leaf.
+  The settings PUT takes `embed` (`_SECTION_EXCLUDED_KEYS` keeps `default_color` /
+  `free_color_access` out until G3b) and hands it to `plan_dashboard_save`: one `$set` or
+  `$unset` per stored leaf that changes (a role's tier list, a tier's limit, a feature's
+  tiers; the PUT gained `$unset` for this), a map stored as something other than an object
+  written whole, one audit entry per changed top-level key, refusals in the panel's words
+  ("Embed Settings > Default Limit: Limit must be between 1 and 4000."; the tier gate as
+  "Tier Not Configured: <the notice>", judged against the roles AFTER the save, so a limit
+  and its tier's first role can go in one save; a CLEAR is always allowed, which the
+  panel's gate does not allow, reported to the owner), a role the save adds checked as one
+  of the server's (failing closed), and the first tier save switching Embed creation on
+  unless the same save sets the switch. The answer carries `notices` (the auto-enable
+  message, the empty-tier warning) that the page shows under "Saved". The GET resolves the
+  switch as `from_dict` does (`resolve_embed`: never set means on while a tier holds a
+  role). The bot has no embed cache of its own: `EmbedConfigLoader` reads the config on
+  each use, which the guild config watcher refreshes. No lock (as on the panel): the page
+  draws everything while Embed creation is off. The tier renderers are keyed `tier_1` ...
+  `tier_5` for BOTH groups (`LayoutForm`'s flat map), so `tierEntry` draws Role Tier
+  Mapping's picker for an entry without parts and Description Limits' box for one with.
+  The page's tiers come from the layout (`embedTiers`). No recorded dashboard parity case
+  changed.
 - **Render bespoke flows through `cog._rebind_session_view(ctx.session, layout)`.** A freshly
   built `LayoutView` otherwise loses the panel's author lock and runs on its own 300s timeout
   instead of the session's shared idle timer. (The vendored `info_action` does not do this -
@@ -572,8 +606,9 @@ TheHost's; unset means every house press reads as unavailable.
   never set). The Admin Channel carries the staff copy's manifest need (View Channel, Send
   Messages, Embed Links, on the Suggestions feature), in `SETTING_FEATURES` too, so both
   sides refuse the same channels in the same words. Panel only: the actions and status
-  screens, and Embed Settings until round G3 (`test_the_one_sided_entries_are_the_known_ones`
-  lists them). Pinned by `test_round_g2_codex.py`; panel parity class (n), `round_g2`
+  screens, and Embed Settings' Color Sets until round G3b
+  (`test_the_one_sided_entries_are_the_known_ones` lists them; the rest of Embed Settings is
+  on both since round G3a, below). Pinned by `test_round_g2_codex.py`; panel parity class (n), `round_g2`
   markers unwound first by `unwind_round_g2`; dashboard kind `staff_copy_need`. Delete
   Server Data is a Danger Zone entry that explains the action and points to the panel (no
   delete route). A new dashboard field is a layout entry plus a renderer:
@@ -804,12 +839,17 @@ model and layout (no Discord calls), `helpers/embed_builder_flow.py` the presses
 - **Tiers are enforced on what goes out, not by hiding buttons.** `effective_data(data, base,
   access)` is what the preview AND Post use: a part the member's roles do not include goes out
   as `base` has it (empty for a new embed, the posted embed's own on an edit). Access is
-  resolved again on every press and form submit. A new gated part needs: a key in
-  `EMBED_FEATURES` (`embed_config_loader.py`), `FEATURE_DESCRIPTIONS` (`create_embed.py`),
-  `FEATURE_OPTIONS` (`admin/views/embed_views.py`, which is what puts it in the panel's
-  Feature Access), `EMBED_FEATURES` / `FEATURE_LABELS` (`dashboard/services/entitlements.py`),
-  and `GATED_PARTS` + `_part` / `_restore_part` in the builder. `author_field` stays retired;
-  the author line is `author_line`.
+  resolved again on every press and form submit. A new gated part needs: its key and label
+  in the settings layout's `_EMBED_FEATURES` (`storage/settings/layout.py`; that is what
+  `storage/settings/embed_rules.py` `EMBED_FEATURES` reads, and with it the loader,
+  `create_embed.py`, the panel's Feature Access and the dashboard, since round G3a),
+  `FEATURE_DESCRIPTIONS` (`create_embed.py`), `_FEATURE_DESCRIPTIONS`
+  (`admin/views/embed_views.py`, a missing key fails at import), `FEATURE_LABELS` (the
+  member's wording on the dashboard's "What can I use", `dashboard/services/entitlements.py`),
+  a `<key>: featureEntry,` line in the dashboard's `sections.tsx` (`test_settings_layout.py`
+  fails without it), and `GATED_PARTS` + `_part` / `_restore_part` in the builder.
+  `author_field` stays retired (`embed_rules.RETIRED_EMBED_FEATURES`); the author line is
+  `author_line`.
 - **A classic View, on purpose:** a Components v2 message cannot carry an embed. Five rows is
   the budget: rows 0 and 1 are fixed, Fields and Color are panels in rows 2 to 4.
 - **Part buttons are buttons, not a dropdown**, because a dropdown keeps a pick highlighted and

@@ -22,17 +22,18 @@ from dashboard._engine.auth.panel_access import member_roles_lookup
 from dashboard._engine.discord_cache import discord_cache
 from dashboard import db
 from storage.log import get_logger
+# The honest flag list and the limits, declared once and read by the bot and the panel
+# too (round G3a, 2026-12-23).
+from storage.settings.embed_rules import (
+    DEFAULT_DESCRIPTION_LIMIT,
+    DESCRIPTION_LIMIT_MAX,
+    EMBED_FEATURES,
+)
 
 logger = get_logger("dashboard.services.entitlements")
 
-#: The honest flag list - mirrors EMBED_FEATURES in the bot's embed_config_loader.
-EMBED_FEATURES = (
-    "basic_embed", "title_link", "author_line", "image_field", "footer_field",
-    "embed_fields", "timestamp",
-    "component_message", "component_containers", "component_dividers",
-    "component_images",
-)
-
+#: What a MEMBER reads on "What can I use" for each flag. Worded for the member, not the
+#: admin, so these differ from the settings layout's Feature Access labels on purpose.
 FEATURE_LABELS = {
     "basic_embed": "Build embeds",
     "title_link": "Title link",
@@ -124,8 +125,8 @@ async def _embed_section(
     ]
     default_limit = description_limits.get("default_limit")
     if not isinstance(default_limit, int):
-        default_limit = 500
-    limit = min(max(applicable) if applicable else default_limit, 4000)
+        default_limit = DEFAULT_DESCRIPTION_LIMIT
+    limit = min(max(applicable) if applicable else default_limit, DESCRIPTION_LIMIT_MAX)
 
     return {
         "access": access,
