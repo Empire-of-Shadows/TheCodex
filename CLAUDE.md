@@ -480,10 +480,15 @@ TheHost's; unset means every house press reads as unavailable.
   load -> save is lossless and a new subkey needs no whitelisting to survive. The corollary is
   the one that bites: a field you *delete from the code* still round-trips from storage until a
   migration `$unset`s it.
-- **`save_config` is only surgical when the config carries `_loaded_snapshot`.** It diffs against
-  what you loaded and writes just the changed leaves. A hand-constructed `GuildConfig` has no
-  snapshot and falls back to a **full write of every top-level section** - so always mutate a
-  config you got from `get_config` / `manager.get_config`.
+- **`save_config` diffs against `_loaded_snapshot` and writes just the changed leaves**, so
+  always mutate a config you got from `get_config` / `manager.get_config`. Without a snapshot
+  (a hand-constructed `GuildConfig`, or a document that appeared after the load) it writes
+  only the leaves that differ from the DEFAULTS and unsets nothing (2026-12-22; it used to be
+  a full write of every top-level section, which put defaults over every stored value the
+  caller never touched and dropped unmodelled keys), so a change back TO a default is not
+  written on that path. A config `get_config` built after a FAILED database read carries
+  `_load_failed` and `save_config` refuses it (returns False, writes nothing): those are
+  defaults, not the server's settings. Pinned by `test_config_save_fallback.py`.
 - **Short-lived state lives in Mongo, never in a process dict** (owner decision; no Redis). A
   restart must not hand anyone a fresh allowance or forget a promise. Stored since 2026-12-04:
   `Daily.WYR_Schedule` (each guild's settled WYR day, by the guild's LOCAL date),

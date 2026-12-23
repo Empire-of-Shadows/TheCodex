@@ -58,8 +58,8 @@ async def remember_found_whitelist_role(guild_id: Any, role: Any) -> bool:
         # caller (or an earlier call) since the cached read is seen and left alone.
         config = await manager.get_config(int(guild_id), use_cache=False)
         if getattr(config, "_loaded_snapshot", None) is None:
-            # No saved document (or the read failed): a save would be a full write of
-            # defaults, never the one-key surgical save this is.
+            # No saved document (or the read failed): there is no loaded baseline, so
+            # this would not be the one-key surgical save it is meant to be.
             return False
         if config.new_members.get("whitelist_role_id"):
             return False

@@ -661,7 +661,8 @@ class GuildConfigManager:
                 config._loaded_snapshot = copy.deepcopy(config.to_dict())
             else:
                 config = GuildConfig(guild_id=guild_id)
-                # No persisted baseline -> save_config falls back to a full write.
+                # No persisted baseline: save_config creates the document, or, when one
+                # has appeared since, writes only what differs from the defaults.
                 config._loaded_snapshot = None
                 logger.debug(f"Using default config for unconfigured guild {guild_id}")
             return config
@@ -670,6 +671,9 @@ class GuildConfigManager:
             logger.error(f"Error fetching config for guild {guild_id}: {e}", exc_info=True)
             config = GuildConfig(guild_id=guild_id)
             config._loaded_snapshot = None
+            # The stored document was never seen, so these are defaults, not the
+            # server's settings: save_config refuses to write them (2026-12-22).
+            config._load_failed = True
             return config
 
     async def save_config(self, config: GuildConfig) -> bool:
@@ -678,6 +682,15 @@ class GuildConfigManager:
             await self.initialize()
 
         gid = str(config.guild_id)
+        if getattr(config, "_load_failed", False):
+            # get_config could not read the database and handed back defaults. Saving
+            # them would write defaults over the server's real settings, so nothing is
+            # written and the caller reports the failed save (2026-12-22).
+            logger.error(
+                f"Not saving config for guild {gid}: it was built from defaults after a "
+                f"failed read, not loaded from the database"
+            )
+            return False
         try:
             existing = await self._store.get_doc(gid, use_cache=False)
             snapshot = getattr(config, "_loaded_snapshot", None)
@@ -699,15 +712,20 @@ class GuildConfigManager:
                         if not await self._store.apply(gid, sets, list(unsets)):
                             return False
                 else:
-                    # No baseline to diff against: fall back to a full write of the
-                    # top-level sections, minus the managed fields (so a
-                    # default-constructed config can never blank created_at).
-                    payload = {
-                        k: v for k, v in new_doc.items()
-                        if k not in ("created_at", "updated_at", "guild_id")
-                    }
-                    if not await self._store.update(gid, payload, upsert=False):
-                        return False
+                    # No loaded baseline (a hand-built config, or the document appeared
+                    # after this config was built from defaults). The only thing known
+                    # about this caller's intent is where it differs from the defaults,
+                    # so write exactly those leaves. Until 2026-12-22 this was a full
+                    # write of every top-level section, which put defaults over every
+                    # stored value the caller never touched and dropped stored keys the
+                    # dataclass does not model. Nothing is ever unset here.
+                    defaults = GuildConfig(guild_id=config.guild_id).to_dict()
+                    sets, _ = _config_update_ops(defaults, new_doc)
+                    for managed in ("created_at", "guild_id", "updated_at"):
+                        sets.pop(managed, None)
+                    if sets:
+                        if not await self._store.apply(gid, sets, []):
+                            return False
                 logger.info(f"Updated config for guild {gid}")
             else:
                 now = datetime.now(timezone.utc)

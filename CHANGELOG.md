@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased] - 2026-12-22 (settings stay safe during a database hiccup)
+
+### Fixed
+- If the bot briefly could not read a server's settings and something was saved at that moment, the server's other settings could be put back to their defaults. The bot now refuses that save instead, so nothing is lost.
+
 ## [Unreleased] - 2026-12-22 (switches that guide you before you press them)
 
 ### Changed
