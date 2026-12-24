@@ -66,6 +66,12 @@ HOUSES_UNCLEAR = (
     "which house you are in before trying again."
 )
 
+# A role button pressed on a message whose board no longer exists.
+BOARD_GONE_NO_ROLE = (
+    "This board is no longer set up, so it cannot give roles. "
+    "Ask a server admin to post it again."
+)
+
 # Engine codes that mean TheHost never started the join. Any other unanswered
 # outcome (a timeout, a crash on the other side, an unreadable reply) is unknown.
 _NOT_RUN = frozenset({
@@ -260,6 +266,14 @@ async def _handle_role(interaction: discord.Interaction, role_id: str) -> None:
                 f"Removed **{role.name}** from you.", ephemeral=True
             )
         else:
+            # A reset (Delete Server Data) or a deleted board removes the stored board
+            # but cannot remove the message already posted, so its buttons stay on
+            # screen. A role is given only while the server still has a board (owner
+            # ruling 2026-12-23). Taking a role back off, above, stays possible.
+            from Features.Board.board_store import board_store
+            if not await board_store.get_board(guild.id):
+                await interaction.response.send_message(BOARD_GONE_NO_ROLE, ephemeral=True)
+                return
             if is_blocked(role, where="info board"):
                 # The member keeps this sentence; the admin gets the same refusal as a
                 # permission incident (the manifest's verdict for the role, 2026-12-21).

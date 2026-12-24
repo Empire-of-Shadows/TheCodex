@@ -896,6 +896,14 @@ TheHost's; unset means every house press reads as unavailable.
   typed form's submit. Because it calls the wipe, the rule above covers it automatically: new
   stored state added to `_cleanup_guild_data` is deleted here too. Pinned by
   `test_delete_server_data.py`.
+- **A posted board outlives its stored board, so a role button asks first** (owner
+  ruling 2026-12-23, "a reset should stop them"). A board role button carries its role
+  id in the button, and neither Delete Server Data nor deleting the board can remove the
+  message already posted. `board_actions._handle_role` therefore GIVES a role only while
+  `board_store.get_board` answers a board (`BOARD_GONE_NO_ROLE` otherwise, counted as
+  nothing); taking a role off needs no board. Any board at all is enough: a role button
+  the stored board no longer has still works until the board is gone. Pinned by
+  `test_board_role_after_reset.py`.
 
 ### The embed builder
 

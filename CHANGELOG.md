@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased] - 2026-12-23 (old info board buttons after a reset)
+
+### Fixed
+- **An old info board can no longer hand out roles after the board is gone.** When a
+  server's board was deleted or its data reset, the message already posted stayed in
+  the channel, and its role buttons still gave their roles. A press now gives nothing
+  and says the board is no longer set up. A role the board gave earlier can still be
+  taken off with the same button, and posting the board again makes the buttons work
+  again.
+
 ## [Unreleased] - 2026-12-23 (a note missing since 2026-12-07)
 
 ### Added
