@@ -53,7 +53,7 @@ assuming.
 names the panel breadcrumb *and* who can actually open the panel, which on a fresh guild is only
 the owner and Manage Server holders.
 
-## Cross-service calls: `ipc/`, and only the board's house button
+## Cross-service calls: `ipc/`, and only the house buttons
 
 Added 2026-12-03. `ipc/__init__.py` and `ipc/_engine/` are vendored from the runtime engine
 (`sync_runtime_engine.py --check --bot codex`); `ipc/settings/bindings.py` is the hand-written
@@ -61,14 +61,20 @@ seam (`SERVICE_NAME="codex"`, peer `host` at `http://host:51011`, the reserved 5
 Codex is a pure CONSUMER: no `ipc/capabilities/`, no listener. `Codex.py` closes the shared
 client in `shutdown_handler` before the database.
 
-The one call is the board action `house` (`Features/Board/board_actions.py` `_handle_house`):
+The one call is the action `house` on the board, in the guide and in the greeting
+(`b:house:` / `g:house:` / `gr:house:<role id>`; the guide and greeting since 2026-12-24). All
+three go through `join_house(interaction, role_id, feature=)` in `Features/house_join.py`, the
+only home of the call, its timeout and its sentences:
 defer privately, call TheHost's `houses.join` with key `codex:houses.join:<interaction id>`,
 show TheHost's sentence. **Codex never gives or removes a house role itself**, not even when
 TheHost gives no answer: the member reads `HOUSES_UNAVAILABLE` when the call never ran and
 `HOUSES_UNCLEAR` when it may have (a timeout - TheHost finishes a join even after Codex stops
 waiting, which is why `HOUSE_TIMEOUT` is 10 s and must not be shortened). Do not copy TheHost's
 house rules here, and do not add `house` targets to the dashboard's dangerous-role guard:
-TheHost owns those checks. `IPC_SHARED_SECRET` in `docker/.env` must be byte-identical to
+TheHost owns those checks. In the guide a house press follows the session rules (closed, or
+someone else's, asks nothing) but runs AFTER the per-message lock is released, so a slow
+TheHost never blocks the guide's other buttons, and it renews a private guide only as far as
+its token lasts (`edits_guide=False`, as the search form). `IPC_SHARED_SECRET` in `docker/.env` must be byte-identical to
 TheHost's; unset means every house press reads as unavailable.
 
 ## Gotchas - things that have already tripped us up
@@ -863,20 +869,14 @@ TheHost's; unset means every house press reads as unavailable.
   for a button whose handler answers a refusal itself: the WYR Show Results button, every
   guide click (a closed guide and someone else's guide are answered in `_open_session`), a
   board reply and every greeting button or menu pick (`greeting_actions._answered`) are
-  counted where they were answered, under the metric the press had. `record_success` sets `event` only when the
+  counted where they were answered, under the metric the press had (a house press counts only
+  `house_join`, in `join_house`). `record_success` sets `event` only when the
   click itself is not already counted, so the headline stays one per click; a plain
   `record_feature` reached from a counted command or click passes `event=False` the same way
   (WYR approval, `/suggest`'s builder, `/suggest <text>`'s stored suggestion). Admin panel,
   privacy panel and `/help` presses stay raw press counts. Every new metric needs a label in
   `dashboard/frontend/src/components/staff/featureLabels.ts`, looked up by metric alone across
   features. Pinned by `test_usage_success_counts.py`.
-- **New stored state goes in the wipe AND the privacy paths in the same pass.** A TTL is no
-  reason to keep a departed server's or an erasing member's data a minute longer.
-  `_cleanup_guild_data` deletes the four collections above, `PendingGuildWipes` LAST (a failed
-  wipe keeps its record for the retry); since 2026-12-08 it also deletes the server's
-  `ServerData.UsageDaily` rows (otherwise kept 400 days by their TTL) and its
-  `ServerData.GuildDirectory` record, and since 2026-12-21 its open permission incidents
-  (`Settings.PermissionIncidents`); m19's `FULL_WIPE` mirrors the list and
 - **There is ONE usage tracker: `ServerData.UsageDaily`** (owner rulings 2026-12-24). The
   older `UsageTracker` cog (`Features/trackers/usage/`, registry key `serverdata_feature_usage`,
   `ServerData.FeatureUsage`, which counted every completed command and every press by its id,
@@ -893,6 +893,13 @@ TheHost's; unset means every house press reads as unavailable.
   `FEATURE_GROUP_LABELS` entry too (`test_overview_feature_usage_tile.py` fails otherwise).
   `test_feature_usage_tracking.py` fails if any bot-owned code names the old tracker or its
   collection again.
+- **New stored state goes in the wipe AND the privacy paths in the same pass.** A TTL is no
+  reason to keep a departed server's or an erasing member's data a minute longer.
+  `_cleanup_guild_data` deletes the four collections above, `PendingGuildWipes` LAST (a failed
+  wipe keeps its record for the retry); since 2026-12-08 it also deletes the server's
+  `ServerData.UsageDaily` rows (otherwise kept 400 days by their TTL) and its
+  `ServerData.GuildDirectory` record, and since 2026-12-21 its open permission incidents
+  (`Settings.PermissionIncidents`); m19's `FULL_WIPE` mirrors the list and
   `test_m19_full_wipe.py` pins the parity. Since 2026-12-24 the wipe no longer deletes
   `ServerData.FeatureUsage` (the old usage tracker is gone, m24 drops that collection whole);
   m19, which has already run, keeps its row so a run before m24 still clears it, and the

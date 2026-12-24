@@ -276,6 +276,30 @@ function ActionRowProps({ comp, mode, pages, channels, roles, boardResponses, up
   );
 }
 
+// ── House target ────────────────────────────────────────────────────────
+
+const HOUSE_OPTION_LABEL = "Join a House (TheHost)";
+
+/** Which house a "house" button or option asks for. Shared by the board, guide and greeting pickers. */
+function HouseRolePicker({ target, roles, onChange }: { target: string; roles: Role[]; onChange: (target: string) => void }) {
+  return (
+    <>
+      <select aria-label="House role" value={target || ""} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Select house role...</option>
+        {roles.map((r) => (
+          <option key={r.id} value={r.id} style={r.color ? { color: `#${r.color.toString(16).padStart(6, "0")}` } : undefined}>
+            @{r.name}
+          </option>
+        ))}
+      </select>
+      <div style={{ fontSize: 11, color: "var(--dc-text-muted)", marginTop: 4 }}>
+        Pick a role that is set as a house in TheHost (Admin Panel, Houses). TheHost
+        decides who may join or switch and gives the role; this button only asks it.
+      </div>
+    </>
+  );
+}
+
 // ── Board Action Picker ─────────────────────────────────────────────────
 
 /**
@@ -304,7 +328,7 @@ function BoardActionPicker({
         <option value="reply">Send a private reply</option>
         <option value="channel">Link to Channel</option>
         <option value="role">Give / Toggle Role</option>
-        <option value="house">Join a House (TheHost)</option>
+        <option value="house">{HOUSE_OPTION_LABEL}</option>
       </select>
       {current === "reply" ? (
         boardResponses.length === 0 ? (
@@ -326,27 +350,17 @@ function BoardActionPicker({
             <option key={ch.id} value={ch.id}>#{ch.name}</option>
           ))}
         </select>
+      ) : current === "house" ? (
+        <HouseRolePicker target={target} roles={roles} onChange={(t) => onChange("house", t)} />
       ) : (
-        <>
-          <select
-            aria-label={current === "house" ? "House role" : "Role"}
-            value={target || ""}
-            onChange={(e) => onChange(current === "house" ? "house" : "role", e.target.value)}
-          >
-            <option value="">{current === "house" ? "Select house role..." : "Select role..."}</option>
-            {roles.map((r) => (
-              <option key={r.id} value={r.id} style={r.color ? { color: `#${r.color.toString(16).padStart(6, "0")}` } : undefined}>
-                @{r.name}
-              </option>
-            ))}
-          </select>
-          {current === "house" && (
-            <div style={{ fontSize: 11, color: "var(--dc-text-muted)", marginTop: 4 }}>
-              Pick a role that is set as a house in TheHost (Admin Panel, Houses). TheHost
-              decides who may join or switch and gives the role; this button only asks it.
-            </div>
-          )}
-        </>
+        <select aria-label="Role" value={target || ""} onChange={(e) => onChange("role", e.target.value)}>
+          <option value="">Select role...</option>
+          {roles.map((r) => (
+            <option key={r.id} value={r.id} style={r.color ? { color: `#${r.color.toString(16).padStart(6, "0")}` } : undefined}>
+              @{r.name}
+            </option>
+          ))}
+        </select>
       )}
     </>
   );
@@ -381,6 +395,7 @@ function GuideActionPicker({
         <option value="navigate">Navigate to Page</option>
         <option value="channel">Link to Channel</option>
         <option value="role">Give / Toggle Role</option>
+        <option value="house">{HOUSE_OPTION_LABEL}</option>
       </select>
       {action === "navigate" || !action ? (
         <select aria-label="Page" value={target || ""} onChange={(e) => onChange(action || "navigate", e.target.value)}>
@@ -405,7 +420,43 @@ function GuideActionPicker({
             </option>
           ))}
         </select>
+      ) : action === "house" ? (
+        <HouseRolePicker target={target} roles={roles} onChange={(t) => onChange("house", t)} />
       ) : null}
+    </>
+  );
+}
+
+// ── Greeting Action Picker ──────────────────────────────────────────────
+
+/** What a greeting button or option does. Only "house" has a target; picking any other
+    action hands back `undefined`, which drops a target left from a house. */
+function GreetingActionPicker({
+  action,
+  target,
+  roles,
+  onChange,
+}: {
+  action: string;
+  target: string;
+  roles: Role[];
+  onChange: (action: string, target: string | undefined) => void;
+}) {
+  return (
+    <>
+      <select
+        aria-label="Action"
+        value={action}
+        onChange={(e) => onChange(e.target.value, e.target.value === "house" ? "" : undefined)}
+      >
+        <option value="">Select action...</option>
+        {Object.entries(VALID_ACTIONS).map(([key, val]) => (
+          <option key={key} value={key}>{key === "house" ? HOUSE_OPTION_LABEL : `${key} - ${val.description}`}</option>
+        ))}
+      </select>
+      {action === "house" && (
+        <HouseRolePicker target={target} roles={roles} onChange={(t) => onChange("house", t)} />
+      )}
     </>
   );
 }
@@ -488,16 +539,12 @@ function ButtonEditor({
           onChange={(action, target) => onChange({ ...button, action, target, url: undefined })}
         />
       ) : (
-        <select
-          aria-label="Action"
-          value={button.action || ""}
-          onChange={(e) => onChange({ ...button, action: e.target.value, url: undefined, target: undefined })}
-        >
-          <option value="">Select action...</option>
-          {Object.entries(VALID_ACTIONS).map(([key, val]) => (
-            <option key={key} value={key}>{key} - {val.description}</option>
-          ))}
-        </select>
+        <GreetingActionPicker
+          action={button.action || ""}
+          target={button.target || ""}
+          roles={roles}
+          onChange={(action, target) => onChange({ ...button, action, target, url: undefined })}
+        />
       )}
     </div>
   );
@@ -605,20 +652,16 @@ function SelectEditor({
               }}
             />
           ) : (
-            <select
-              aria-label="Action"
-              value={opt.action || ""}
-              onChange={(e) => {
+            <GreetingActionPicker
+              action={opt.action || ""}
+              target={opt.target || ""}
+              roles={roles}
+              onChange={(action, target) => {
                 const no = [...options];
-                no[i] = { ...no[i], action: e.target.value };
+                no[i] = { ...no[i], action, target };
                 onChange({ ...select, options: no });
               }}
-            >
-              <option value="">Select action...</option>
-              {Object.entries(VALID_ACTIONS).map(([key, val]) => (
-                <option key={key} value={key}>{key} - {val.description}</option>
-              ))}
-            </select>
+            />
           )}
         </div>
       ))}

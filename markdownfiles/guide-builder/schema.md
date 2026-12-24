@@ -101,12 +101,21 @@ A grid of images.
 |---|---|---|
 | Go to page | Opens another page of your guide | The page, from a dropdown |
 | Show channel | Points the member at a channel | The channel, from a dropdown |
-| Show role | Shows information about a role | The role, from a dropdown |
+| Give / Toggle Role | Gives the role, or takes it away if they already have it | The role, from a dropdown |
+| Join a House (TheHost) | Asks TheHost to put the member in that house. See below | The house's role, from a dropdown |
 | Link | Opens a website | The address, which must start with `https://` |
 
 Link buttons are the odd one out: they open a URL and never trigger anything in
 the bot, so they have no action. Every other button needs both an action and a
 target.
+
+**House buttons need TheHost.** A house is a role you set up in TheHost's admin
+panel under Houses. A house button does not give the role itself: it asks
+TheHost, which applies your house rules (one house per member, when switching is
+allowed) and answers the member privately. If TheHost is not in your server, or
+Houses is off there, the member is told so and no role changes. Use
+Give / Toggle Role instead for a plain role anyone can switch on and off. In a
+guide file the action is `"action": "house"` with the house's role ID as `target`.
 
 ## Dropdowns
 
@@ -122,7 +131,7 @@ Each option has:
 | Label | Required, up to 100 characters |
 | Description | Optional, up to 100 characters |
 | Emoji | Optional |
-| Action and target | Required - same three choices as buttons: go to page, show channel, show role |
+| Action and target | Required - same choices as buttons: go to page, show channel, give a role, join a house |
 
 ## Colors
 

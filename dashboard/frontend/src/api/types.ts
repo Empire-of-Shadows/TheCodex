@@ -588,6 +588,8 @@ export const VALID_ACTIONS: Record<string, { description: string }> = {
   browse_drops: { description: "Browse available free gaming drops" },
   server_rules: { description: "Shows link to server rules channel" },
   role_info: { description: "Shows server roles overview" },
+  /** The one action with a target: the house's role id. */
+  house: { description: "Asks TheHost to put the clicker in that house, by its rules" },
 };
 
 

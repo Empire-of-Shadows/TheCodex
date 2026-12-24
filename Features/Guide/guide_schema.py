@@ -3,7 +3,7 @@ Guide JSON Schema Validator
 
 Validates the page-tree structure for the guide system.
 Delegates component validation to the shared component_validators module.
-Guide-specific button actions: "navigate", "channel", "role" with "target".
+Guide-specific button actions: "navigate", "channel", "role", "house" with "target".
 
 Error messages use human-readable paths:
   Page "Getting Started" -> Action Row #1 -> Button "Click Here" - target is required for navigate buttons.
@@ -13,7 +13,13 @@ import json
 import re
 from typing import Any, Dict, List, Set, Tuple
 
-from Features.Guide.guide_actions import encode_channel, encode_nav, encode_role, encode_select_value
+from Features.Guide.guide_actions import (
+	encode_channel,
+	encode_house,
+	encode_nav,
+	encode_role,
+	encode_select_value,
+)
 from utils.component_builders import DUPLICATE_ID_ROOM
 from utils.component_validators import (
 	trunc_label,
@@ -26,14 +32,16 @@ from utils.safe_content import check_no_dangerous_content
 # id also keeps room for the number the renderer adds to a repeat ("~2").
 _MAX_BUTTON_ID = 100 - DUPLICATE_ID_ROOM
 _MAX_OPTION_VALUE = 100
-_BUTTON_ENCODERS = {"navigate": encode_nav, "channel": encode_channel, "role": encode_role}
+_BUTTON_ENCODERS = {
+	"navigate": encode_nav, "channel": encode_channel, "role": encode_role, "house": encode_house,
+}
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9\-]*$")
 _MAX_LABEL = 100
 _MAX_DESCRIPTION = 100
 _MAX_DEPTH = 5  # TODO: make configurable via guild config (config.guide["max_depth"])
 _VALID_BUTTON_STYLES = {"primary", "secondary", "success", "danger", "link"}
-_VALID_GUIDE_ACTIONS = {"navigate", "channel", "role"}
+_VALID_GUIDE_ACTIONS = {"navigate", "channel", "role", "house"}
 
 # Hard ceiling on the serialized payload. Per-field limits bound a well-formed
 # guide; this stops megabytes of junk in unrecognised keys from being stored
@@ -265,8 +273,16 @@ def _validate_page(
 # Guide-specific action validators
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _validate_house_target(action: Any, target: str, prefix: str) -> Tuple[bool, str]:
+	"""A ``house`` target is a role id, digits only, as on the info board. The other
+	actions' targets are not judged here."""
+	if action == "house" and not target.isdigit():
+		return False, f"{prefix} - target for the \"house\" action must be a Discord ID (digits only)."
+	return True, ""
+
+
 def _validate_guide_button(comp: dict, prefix: str, navigate_targets: list) -> Tuple[bool, str]:
-	"""Validate a button in guide context. Supports navigate, channel, role actions + link buttons."""
+	"""Validate a button in guide context. Supports navigate, channel, role, house actions + link buttons."""
 	if not isinstance(comp, dict):
 		return False, f"{prefix} - must be an object."
 	style = comp.get("style")
@@ -297,6 +313,9 @@ def _validate_guide_button(comp: dict, prefix: str, navigate_targets: list) -> T
 		target = comp.get("target")
 		if not isinstance(target, str) or not target:
 			return False, f"{prefix} - target is required for {action} buttons."
+		ok, msg = _validate_house_target(action, target, prefix)
+		if not ok:
+			return False, msg
 		encoded = _BUTTON_ENCODERS[action](target)
 		if len(encoded) > _MAX_BUTTON_ID:
 			return False, (
@@ -331,7 +350,7 @@ def _validate_guide_select_option(opt: Any, prefix: str, navigate_targets: list)
 		return False, f"{prefix} - label exceeds 100 characters."
 
 	action = opt.get("action")
-	if action not in _VALID_GUIDE_ACTIONS:
+	if not isinstance(action, str) or action not in _VALID_GUIDE_ACTIONS:
 		return False, (
 			f"{prefix} - action \"{action}\" is not valid. "
 			f"Guide select options support: {', '.join(sorted(_VALID_GUIDE_ACTIONS))}."
@@ -340,6 +359,9 @@ def _validate_guide_select_option(opt: Any, prefix: str, navigate_targets: list)
 	target = opt.get("target")
 	if not isinstance(target, str) or not target:
 		return False, f"{prefix} - target is required for {action} options."
+	ok, msg = _validate_house_target(action, target, prefix)
+	if not ok:
+		return False, msg
 	value = encode_select_value(action, target)
 	if len(value) > _MAX_OPTION_VALUE:
 		return False, (

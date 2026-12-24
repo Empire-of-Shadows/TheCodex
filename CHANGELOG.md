@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased] - 2026-12-24 (house buttons in the guide and the greeting)
+
+### Added
+- **The server guide and the greeting message can put you in a house too.** A server that
+  runs Houses in The Host can now add "join this house" buttons and dropdown options to its
+  guide pages and its greeting, as it already could on the info board. They work the same
+  everywhere: the server's house rules apply exactly as with `/house join`, and the answer
+  comes back privately. If Houses is switched off, or The Host cannot be reached, you are
+  told so and nothing changes.
+- **The guide and greeting builders have the new choice.** Admins pick "Join a House" and
+  then the house's role, on the dashboard or in a guide or greeting file
+  (`"action": "house"`).
+
 ## [Unreleased] - 2026-12-24 (feature usage by name)
 
 ### Changed

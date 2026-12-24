@@ -92,11 +92,21 @@ is private to them, so clicking around does not spam your greeting channel.
 | Browse available free gaming drops | Current Prime Gaming and free game offers |
 | Shows link to server rules channel | A pointer to the channel with "rules" in the name |
 | Shows server roles overview | Your roles and how many members each has |
+| Join a House (TheHost) | TheHost puts them in the house you picked. See below |
 
 Two of these depend on your setup: **Opens the server guide menu** needs a guide
 built in the Guide tab, and **Shows link to server rules channel** needs a channel
 with "rules" in its name. If either is missing, the member gets a polite "not
 available" note instead.
+
+**House buttons need TheHost.** A house is a role you set up in TheHost's admin
+panel under Houses. A house button does not give the role itself: it asks
+TheHost, which applies your house rules (one house per member, when switching is
+allowed) and answers the member privately. If TheHost is not in your server, or
+Houses is off there, the member is told so and no role changes.
+Pick the house's role under the action. In a greeting file it is
+`"action": "house"` with the house's role ID as `target`; no other greeting action
+has a target.
 
 Link buttons are the odd one out: they open a URL and never trigger anything in
 the bot, so they have no action. The address must start with `https://`.

@@ -21,6 +21,7 @@ from Features.Guide.guide_actions import (
 	encode_nav,
 	encode_channel,
 	encode_role,
+	encode_house,
 	encode_select_value,
 	CUSTOM_ID_BACK,
 	CUSTOM_ID_HOME,
@@ -54,6 +55,7 @@ _ACTION_ENCODERS = {
 	"navigate": lambda target: encode_nav(target),
 	"channel":  lambda target: encode_channel(target),
 	"role":     lambda target: encode_role(target),
+	"house":    lambda target: encode_house(target),
 }
 
 
@@ -314,7 +316,7 @@ class GuideRenderer:
 
 	@classmethod
 	def _build_guide_button(cls, btn_def: Dict[str, Any], placeholders: Dict[str, str]) -> discord.ui.Button:
-		"""Build a guide button. Supports navigate, channel, role actions and link style."""
+		"""Build a guide button. Supports navigate, channel, role, house actions and link style."""
 		style_str = btn_def.get("style", "primary")
 
 		if style_str == "link":

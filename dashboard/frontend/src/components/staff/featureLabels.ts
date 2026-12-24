@@ -40,6 +40,7 @@ const COMPONENT_LABELS: Record<string, string> = {
   "g:nav": "Guide: open page",
   "g:channel": "Guide: channel button",
   "g:role": "Guide: role button",
+  "g:house": "Guide: join house",
   "g:back": "Guide: Back button",
   "g:home": "Guide: Home button",
   "g:search": "Guide: Search button",
@@ -55,6 +56,7 @@ const COMPONENT_LABELS: Record<string, string> = {
   "gr:browse_drops": "Greeting: browse drops",
   "gr:server_rules": "Greeting: server rules",
   "gr:role_info": "Greeting: role info",
+  "gr:house": "Greeting: join house",
   "gr:_select": "Greeting: dropdown",
   // Info Board
   "b:r": "Info Board: private reply",
@@ -83,13 +85,13 @@ const COMPONENT_LABELS: Record<string, string> = {
   "codex:help:close": "Help close button",
 };
 
-const FEATURE_GROUP_LABELS: Record<string, string> = {
-  guide: "Guide",
 /*
  * A feature's name, for the staff page and for the server overview's Feature
  * usage tile (owner ruling 2026-12-24: the tile names features from here, never
  * from a table of its own).
  */
+const FEATURE_GROUP_LABELS: Record<string, string> = {
+  guide: "Guide",
   greeting: "Greetings",
   board: "Info Board",
   wyr: "Would You Rather",

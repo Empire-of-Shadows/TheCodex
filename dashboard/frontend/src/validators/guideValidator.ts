@@ -20,7 +20,7 @@ const MAX_LABEL = 100;
 const MAX_DESCRIPTION = 100;
 const MAX_DEPTH = 5;
 const VALID_BUTTON_STYLES = new Set(["primary", "secondary", "success", "danger", "link"]);
-const VALID_GUIDE_ACTIONS = new Set(["navigate", "channel", "role"]);
+const VALID_GUIDE_ACTIONS = new Set(["navigate", "channel", "role", "house"]);
 
 // Discord caps a custom_id and a select option value at 100 characters. A button
 // id also keeps room for the number the bot adds to a repeat ("~2"); mirrors
@@ -28,7 +28,12 @@ const VALID_GUIDE_ACTIONS = new Set(["navigate", "channel", "role"]);
 const DUPLICATE_ID_ROOM = 3;
 const MAX_BUTTON_ID = 100 - DUPLICATE_ID_ROOM;
 const MAX_OPTION_VALUE = 100;
-const BUTTON_PREFIXES: Record<string, string> = { navigate: "g:nav:", channel: "g:channel:", role: "g:role:" };
+const BUTTON_PREFIXES: Record<string, string> = {
+  navigate: "g:nav:", channel: "g:channel:", role: "g:role:", house: "g:house:",
+};
+
+// A house target is a role id, digits only (_validate_house_target in guide_schema.py).
+const HOUSE_TARGET_ERROR = 'target for the "house" action must be a Discord ID (digits only).';
 
 function pageLabel(page: unknown, idx: number): string {
   if (typeof page === "object" && page !== null) {
@@ -208,10 +213,13 @@ function validateGuideButton(
       return { valid: false, error: `${prefix} - action is required for non-link buttons.` };
     }
     if (!VALID_GUIDE_ACTIONS.has(comp.action as string)) {
-      return { valid: false, error: `${prefix} - action "${comp.action}" is not valid. Guide buttons support: channel, navigate, role.` };
+      return { valid: false, error: `${prefix} - action "${comp.action}" is not valid. Guide buttons support: channel, house, navigate, role.` };
     }
     if (typeof comp.target !== "string" || !comp.target) {
       return { valid: false, error: `${prefix} - target is required for ${comp.action} buttons.` };
+    }
+    if (comp.action === "house" && !/^\d+$/.test(comp.target as string)) {
+      return { valid: false, error: `${prefix} - ${HOUSE_TARGET_ERROR}` };
     }
     const encoded = BUTTON_PREFIXES[comp.action as string] + (comp.target as string);
     if (encoded.length > MAX_BUTTON_ID) {
@@ -239,9 +247,12 @@ function validateGuideSelect(
     if (typeof opt.label !== "string" || !opt.label) return { valid: false, error: `${pfx} - label must be a non-empty string.` };
     if ((opt.label as string).length > 100) return { valid: false, error: `${pfx} - label exceeds 100 characters.` };
     if (typeof opt.action !== "string" || !opt.action || !VALID_GUIDE_ACTIONS.has(opt.action as string)) {
-      return { valid: false, error: `${pfx} - action "${opt.action}" is not valid. Guide select options support: channel, navigate, role.` };
+      return { valid: false, error: `${pfx} - action "${opt.action}" is not valid. Guide select options support: channel, house, navigate, role.` };
     }
     if (typeof opt.target !== "string" || !opt.target) return { valid: false, error: `${pfx} - target is required for ${opt.action} options.` };
+    if (opt.action === "house" && !/^\d+$/.test(opt.target as string)) {
+      return { valid: false, error: `${pfx} - ${HOUSE_TARGET_ERROR}` };
+    }
     const value = `${opt.action}:${opt.target}`;
     if (value.length > MAX_OPTION_VALUE) {
       return {

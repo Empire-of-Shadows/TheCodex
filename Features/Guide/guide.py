@@ -34,6 +34,7 @@ from Features.Guide.guide_actions import (
 	CUSTOM_ID_SEARCH,
 )
 from admin.setup_notice import setup_notice_text
+from Features.house_join import join_house
 from Features.interaction_errors import SupportAwareModalMixin, send_unexpected_failure
 from commands.help.help_content import SUPPORT_LINE
 from Features.role_safety import blocked_role_reason, is_blocked
@@ -590,7 +591,8 @@ async def _open_session(
 	- The owner: the timer is renewed and the session handed back.
 
 	``edits_guide`` is False for a click whose response is not the guide itself
-	(opening the search form). On a private guide such a click leaves no token
+	(opening the search form, or joining a house, which is answered by a private
+	reply of its own). On a private guide such a click leaves no token
 	that can close the guide later, so its renewal stops where the newest
 	usable token runs out - otherwise the guide could outlive every token and
 	never visibly close.
@@ -747,7 +749,8 @@ async def _dispatch_action(
 	"""Route a decoded action to the appropriate handler.
 
 	``metric`` is the usage metric counted once the click was answered; a role toggle
-	counts its own (``role_added`` / ``role_removed``) where it succeeds."""
+	counts its own (``role_added`` / ``role_removed``) where it succeeds. A ``house``
+	press never gets here: ``dispatch_guide_interaction`` handles it."""
 	from Features.usage_tracking import record_success
 	message_id = interaction.message.id
 	path = list(session.get("path") or [])
@@ -832,8 +835,11 @@ async def dispatch_guide_interaction(interaction: discord.Interaction) -> bool:
 		# read the same Back history and have the later save undo the earlier.
 		async with _message_lock(getattr(getattr(interaction, "message", None), "id", None)):
 			# Closed, someone else's, or live (timer renewed) - see _open_session.
-			# Opening the search form is the one click whose answer is not the guide.
-			session = await _open_session(interaction, guild_id, edits_guide=action != "search")
+			# Opening the search form and joining a house are the clicks whose answer
+			# is not the guide.
+			session = await _open_session(
+				interaction, guild_id, edits_guide=action not in ("search", "house"),
+			)
 			if session is None:
 				return True
 
@@ -848,9 +854,18 @@ async def dispatch_guide_interaction(interaction: discord.Interaction) -> bool:
 				record_success(interaction, "guide", "nav")
 				return True
 
-			metric = _press_metric(custom_id)
-			await _dispatch_action(interaction, action, target, guild_id, session, metric=metric)
-			return True
+			if action != "house":
+				metric = _press_metric(custom_id)
+				await _dispatch_action(interaction, action, target, guild_id, session, metric=metric)
+				return True
+
+		# A house press, on this member's live guide. It asks TheHost, answers with its
+		# own private reply and never touches the guide message or its Back history, so
+		# it runs after the lock is released: TheHost can take many seconds, and a page
+		# button pressed meanwhile must not wait past Discord's 3-second window. The
+		# join counts itself (guide:house_join), so no click metric is added.
+		await join_house(interaction, target, feature="guide")
+		return True
 
 	except Exception as e:
 		# A raw on_interaction listener never reaches a view's on_error, so this is

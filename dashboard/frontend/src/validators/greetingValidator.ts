@@ -15,6 +15,26 @@ import { VALID_ACTIONS } from "../api/types";
 const VALID_BUTTON_STYLES = new Set(["primary", "secondary", "success", "danger", "link"]);
 const actionNames = Object.keys(VALID_ACTIONS);
 
+// Discord caps a custom_id and a select option value at 100 characters; a button id
+// also keeps room for the number the bot adds to a repeat ("~2"). Mirrors
+// _MAX_BUTTON_ID / _MAX_OPTION_VALUE in greeting_schema.py.
+const MAX_BUTTON_ID = 97;
+const MAX_OPTION_VALUE = 100;
+
+/** The id or option value the bot gives this action (encode_custom_id in greeting_actions.py). */
+function encodeAction(comp: Record<string, unknown>): string {
+  const action = (comp.action as string) ?? "";
+  return action === "house" ? `gr:house:${(comp.target as string) ?? ""}` : `gr:${action}`;
+}
+
+/** Only "house" has a target: the house's role id, digits only. Returns the problem, or "". */
+function targetProblem(comp: Record<string, unknown>): string {
+  if (comp.action !== "house") return "";
+  if (typeof comp.target !== "string" || !comp.target) return 'target is required for the "house" action.';
+  if (!/^\d+$/.test(comp.target)) return 'target for the "house" action must be a Discord ID (digits only).';
+  return "";
+}
+
 export function validateGreetingSchema(data: unknown): ValidationResult {
   if (typeof data !== "object" || data === null) {
     return { valid: false, error: "Top-level value must be a JSON object." };
@@ -61,6 +81,11 @@ const validateGreetingButton: ActionValidator = (comp, prefix) => {
     if (!(action in VALID_ACTIONS)) {
       return { valid: false, error: `${prefix} - action "${action}" is not valid. Valid: ${actionNames.sort().join(", ")}.` };
     }
+    const problem = targetProblem(comp);
+    if (problem) return { valid: false, error: `${prefix} - ${problem}` };
+    if (encodeAction(comp).length > MAX_BUTTON_ID) {
+      return { valid: false, error: `${prefix} - encoded custom_id exceeds ${MAX_BUTTON_ID} characters.` };
+    }
     if ("url" in comp) return { valid: false, error: `${prefix} - non-link buttons must not have "url".` };
   }
   return { valid: true, error: "" };
@@ -73,13 +98,17 @@ const validateGreetingSelect: ActionValidator = (comp, prefix) => {
     const action = opt.action as string;
     if (typeof action !== "string" || !action) return { valid: false, error: `${pfx} - action is required.` };
     if (!(action in VALID_ACTIONS)) return { valid: false, error: `${pfx} - action "${action}" is not valid.` };
+    const problem = targetProblem(opt);
+    if (problem) return { valid: false, error: `${pfx} - ${problem}` };
+    if (encodeAction(opt).length > MAX_OPTION_VALUE) {
+      return { valid: false, error: `${pfx} - encoded option value exceeds ${MAX_OPTION_VALUE} characters.` };
+    }
     if (opt.description !== undefined && opt.description !== null) {
       if (typeof opt.description !== "string") return { valid: false, error: `${pfx} - description must be a string.` };
       if ((opt.description as string).length > 100) return { valid: false, error: `${pfx} - description exceeds 100 characters.` };
     }
     return { valid: true, error: "" };
   };
-  // Same value greeting_renderer._build_select gives the option (encode_custom_id: "gr:<action>").
-  const optionValue = (opt: Record<string, unknown>) => `gr:${(opt.action as string) ?? ""}`;
-  return validateStringSelect(comp, prefix, optionValidator, optionValue);
+  // Same value greeting_renderer._build_select gives the option (encode_custom_id).
+  return validateStringSelect(comp, prefix, optionValidator, encodeAction);
 };

@@ -10,9 +10,9 @@ TheCodex is a pure CONSUMER: it calls other services and provides nothing, so
 there is no ``ipc/capabilities/`` package and no listener is started. Its 51010
 slot (index 10 in ``portsRules.md``) stays reserved for the day that changes.
 
-Today it makes one call: a board button with the ``house`` action asks TheHost
-to put the member in a house (``houses.join``). See
-``Features/Board/board_actions.py``.
+Today it makes one call: a button or dropdown option with the ``house`` action, on
+the info board, in the guide or in the greeting, asks TheHost to put the member in
+a house (``houses.join``). See ``Features/house_join.py``.
 
 Env note: ``IPC_SHARED_SECRET`` is loaded by the entrypoint (``Codex.py`` reads
 ``docker/.env`` / ``.env.local`` before anything imports this seam), so reading

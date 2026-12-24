@@ -179,7 +179,7 @@ async def shutdown_handler():
     except Exception as e:
         logger.error(f"❌ Error stopping health server: {e}")
 
-    # The shared session for calls to other bots (the board's house button).
+    # The shared session for calls to other bots (the house buttons).
     try:
         await close_ipc_client()
     except Exception as e:

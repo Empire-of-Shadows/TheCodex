@@ -14,7 +14,8 @@ logger = get_logger("GreetingActions")
 def _answered(interaction) -> None:
     """Count one greeting button or menu pick once its answer was shown (owner rulings
     2026-12-09): a refusal ("not available", "no rules channel") and an error count nothing.
-    The metric is the one the press had before, ``greeting:button``."""
+    The metric is the one the press had before, ``greeting:button``. A house press is not
+    counted here: ``join_house`` counts ``greeting:house_join`` when the house changed."""
     from Features.usage_tracking import record_success
     record_success(interaction, "greeting", "button")
 
@@ -31,6 +32,9 @@ VALID_ACTIONS = {
     "browse_drops":    {"description": "Browse available free gaming drops",    "params": []},
     "server_rules":    {"description": "Shows link to server rules channel",    "params": []},
     "role_info":       {"description": "Shows server roles overview",           "params": []},
+    # The one action with a target: the house's role id, in the button's or option's
+    # "target" as on the info board and in the guide. TheHost decides and gives the role.
+    "house":           {"description": "Asks TheHost to put the clicker in that house, by its rules", "params": ["target"]},
 }
 
 _PREFIX = "gr"
@@ -40,28 +44,42 @@ _PREFIX = "gr"
 # Custom ID Encoding / Decoding
 # ─────────────────────────────────────────────────────────────────────────────
 
+def takes_target(action: str) -> bool:
+    """Whether the action carries a ``target`` (only ``house`` does)."""
+    return "target" in VALID_ACTIONS.get(action, {}).get("params", ())
+
+
 def encode_custom_id(action: str, params: dict | None = None) -> str:
     """Encode an action name into a Discord custom_id string.
 
-    Format: ``gr:<action_name>``
+    Format: ``gr:<action_name>``, or ``gr:<action_name>:<target>`` for an action that
+    takes a target (``gr:house:<role_id>``, from ``params["target"]``).
     """
+    if takes_target(action):
+        return f"{_PREFIX}:{action}:{(params or {}).get('target') or ''}"
     return f"{_PREFIX}:{action}"
 
 
 def decode_custom_id(raw: str) -> tuple[str | None, dict]:
     """Decode a custom_id string back into (action_name, params).
 
-    Returns (None, {}) if the string doesn't match our prefix. A repeat number
-    added by the renderer (``gr:server_info~2``) is ignored.
+    ``params`` is ``{"target": role_id}`` for ``gr:house:<role_id>`` and empty for every
+    other action. Returns (None, {}) if the string doesn't match our prefix or names no
+    action, for a house with no digits-only target, and for a parameterless action with
+    anything after it. A repeat number added by the renderer (``gr:server_info~2``) is
+    ignored.
     """
     if not raw.startswith(f"{_PREFIX}:"):
         return None, {}
     rest = strip_duplicate_suffix(raw)[len(_PREFIX) + 1:]
-    # For now all actions are parameterless
-    action = rest
-    if action not in VALID_ACTIONS:
+    action, _, target = rest.partition(":")
+    if takes_target(action):
+        if not target.isdigit():
+            return None, {}
+        return action, {"target": target}
+    if rest not in VALID_ACTIONS:
         return None, {}
-    return action, {}
+    return rest, {}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -305,6 +323,12 @@ async def _handle_role_info(interaction, params: dict):
     _answered(interaction)
 
 
+async def _handle_house(interaction, params: dict):
+    """Ask TheHost to put the clicker in a house. Counts itself, so no ``_answered``."""
+    from Features.house_join import join_house
+    await join_house(interaction, params["target"], feature="greeting")
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Handler Dispatch Table
 # ─────────────────────────────────────────────────────────────────────────────
@@ -318,6 +342,7 @@ _HANDLERS = {
     "browse_drops":    _handle_browse_drops,
     "server_rules":    _handle_server_rules,
     "role_info":       _handle_role_info,
+    "house":           _handle_house,
 }
 
 

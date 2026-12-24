@@ -35,6 +35,13 @@ def encode_role(role_id: str) -> str:
 	return f"{_PREFIX}:role:{role_id}"
 
 
+def encode_house(role_id: str) -> str:
+	"""Encode a join-this-house action: ``g:house:<role_id>``.
+
+	TheHost decides and gives the role; see ``Features/house_join.py``."""
+	return f"{_PREFIX}:house:{role_id}"
+
+
 def encode_action(action: str) -> str:
 	"""Encode a simple action: ``g:<action>``."""
 	return f"{_PREFIX}:{action}"
@@ -47,6 +54,7 @@ def decode_custom_id(raw: str) -> tuple[str | None, str | None]:
 		("nav", page_id)       for g:nav:<page_id>
 		("channel", channel_id) for g:channel:<channel_id>
 		("role", role_id)       for g:role:<role_id>
+		("house", role_id)      for g:house:<role_id>
 		("back", None)         for g:back
 		("home", None)         for g:home
 		("search", None)       for g:search
@@ -66,6 +74,8 @@ def decode_custom_id(raw: str) -> tuple[str | None, str | None]:
 		return "channel", rest[8:]
 	if rest.startswith("role:"):
 		return "role", rest[5:]
+	if rest.startswith("house:"):
+		return "house", rest[6:]
 	if rest in ("back", "home", "search", "_select", "_uselect"):
 		return rest, None
 
@@ -75,10 +85,12 @@ def decode_custom_id(raw: str) -> tuple[str | None, str | None]:
 def decode_select_value(value: str) -> tuple[str, str]:
 	"""Decode a user-defined select option value.
 
-	Values are encoded as ``action:target``, e.g. ``nav:page-id``, ``channel:123``, ``role:456``.
+	Values are encoded as ``action:target``, e.g. ``nav:page-id``, ``channel:123``, ``role:456``,
+	``house:789``.
 
 	Returns:
-		(action, target) - e.g. ("nav", "page-id"), ("channel", "123456"), ("role", "789")
+		(action, target) - e.g. ("nav", "page-id"), ("channel", "123456"), ("role", "789"),
+		("house", "789")
 	"""
 	if ":" in value:
 		action, target = value.split(":", 1)

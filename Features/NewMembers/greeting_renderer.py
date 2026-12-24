@@ -66,8 +66,8 @@ class GreetingRenderer:
             if item is not None:
                 layout_view.add_item(item)
 
-        # A button's id is its action, so two buttons with the same action would
-        # repeat an id and Discord would refuse the greeting; number the repeats.
+        # A button's id is its action (and house), so two buttons that do the same
+        # thing would repeat an id and Discord would refuse the greeting; number the repeats.
         return make_custom_ids_unique(layout_view)
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -83,7 +83,7 @@ class GreetingRenderer:
 
         if btn_def.get("style") == "link":
             return build_link_button(btn_def, placeholders)
-        custom_id = encode_custom_id(btn_def["action"], btn_def.get("params"))
+        custom_id = encode_custom_id(btn_def["action"], {"target": btn_def.get("target")})
         return discord.ui.Button(
             style=style,
             label=label,
@@ -98,7 +98,7 @@ class GreetingRenderer:
         for opt in sel_def["options"]:
             options.append(discord.SelectOption(
                 label=apply_placeholders(opt["label"], placeholders),
-                value=encode_custom_id(opt["action"], opt.get("params")),
+                value=encode_custom_id(opt["action"], {"target": opt.get("target")}),
                 description=opt.get("description"),
                 emoji=opt.get("emoji"),
             ))

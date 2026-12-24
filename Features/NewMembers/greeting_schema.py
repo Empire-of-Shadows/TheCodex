@@ -11,7 +11,8 @@ Button/select action validation is greeting-specific (validates against VALID_AC
 import json
 from typing import Any, Tuple
 
-from Features.NewMembers.greeting_actions import VALID_ACTIONS, encode_custom_id
+from Features.NewMembers.greeting_actions import VALID_ACTIONS, encode_custom_id, takes_target
+from utils.component_builders import DUPLICATE_ID_ROOM
 from utils.component_validators import (
     validate_accent_color,
     validate_components_list,
@@ -26,6 +27,11 @@ _VALID_BUTTON_STYLES = {"primary", "secondary", "success", "danger", "link"}
 # verbatim) and bloating the guild config document.
 _MAX_GREETING_BYTES = 64 * 1024
 _ALLOWED_TOP_LEVEL = {"accent_color", "components"}
+
+# Discord caps a custom_id and a select option value at 100 characters. A button
+# id also keeps room for the number the renderer adds to a repeat ("~2").
+_MAX_BUTTON_ID = 100 - DUPLICATE_ID_ROOM
+_MAX_OPTION_VALUE = 100
 
 
 def validate_greeting_schema(data: Any) -> Tuple[bool, str]:
@@ -73,6 +79,28 @@ def validate_greeting_schema(data: Any) -> Tuple[bool, str]:
 # Greeting-specific action validators
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _encoded(comp: dict) -> str:
+    """The id greeting_renderer gives this button, and the value it gives this option."""
+    return encode_custom_id(comp.get("action", ""), {"target": comp.get("target")})
+
+
+def _validate_target(comp: dict, prefix: str) -> Tuple[bool, str]:
+    """A ``house`` button or option names the house's role id, digits only, as on the
+    info board. No other greeting action has a target, so theirs is not judged."""
+    action = comp["action"]
+    if not takes_target(action):
+        return True, ""
+    target = comp.get("target")
+    if not isinstance(target, str) or not target:
+        return False, f"{prefix} - target is required for the \"{action}\" action."
+    if not target.isdigit():
+        return False, (
+            f"{prefix} - target for the \"{action}\" action must be a "
+            f"Discord ID (digits only)."
+        )
+    return True, ""
+
+
 def _validate_greeting_button(comp: dict, prefix: str) -> Tuple[bool, str]:
     """Validate a button with greeting-specific action semantics."""
     if not isinstance(comp, dict):
@@ -112,9 +140,11 @@ def _validate_greeting_button(comp: dict, prefix: str) -> Tuple[bool, str]:
                 f"{prefix} - action \"{action}\" is not a valid action. "
                 f"Valid actions: {', '.join(sorted(VALID_ACTIONS))}."
             )
-        encoded = encode_custom_id(action, comp.get("params"))
-        if len(encoded) > 100:
-            return False, f"{prefix} - encoded custom_id exceeds 100 characters."
+        ok, msg = _validate_target(comp, prefix)
+        if not ok:
+            return False, msg
+        if len(_encoded(comp)) > _MAX_BUTTON_ID:
+            return False, f"{prefix} - encoded custom_id exceeds {_MAX_BUTTON_ID} characters."
         if "url" in comp:
             return False, f"{prefix} - non-link buttons must not have \"url\"."
 
@@ -128,7 +158,7 @@ def _validate_greeting_select(comp: Any, prefix: str) -> Tuple[bool, str]:
         comp, prefix,
         option_validator=_validate_greeting_select_option,
         # Same value greeting_renderer._build_select gives the option.
-        option_value=lambda opt: encode_custom_id(opt.get("action", ""), opt.get("params")),
+        option_value=_encoded,
     )
 
 
@@ -150,6 +180,11 @@ def _validate_greeting_select_option(opt: Any, prefix: str) -> Tuple[bool, str]:
             f"{prefix} - action \"{action}\" is not a valid action. "
             f"Valid actions: {', '.join(sorted(VALID_ACTIONS))}."
         )
+    ok, msg = _validate_target(opt, prefix)
+    if not ok:
+        return False, msg
+    if len(_encoded(opt)) > _MAX_OPTION_VALUE:
+        return False, f"{prefix} - encoded option value exceeds {_MAX_OPTION_VALUE} characters."
 
     description = opt.get("description")
     if description is not None:

@@ -92,8 +92,8 @@ async def _refuse_while_locked(guild_id: str, switch: str, setting: str | None) 
 # (Features/role_safety.py), which covers a role that gains a permission after the
 # button was saved.
 #
-# A board button with action "house" is deliberately NOT checked here: this bot
-# never gives that role. TheHost does, and it refuses a house role with those
+# A button with action "house" (board, guide or greeting) is deliberately NOT checked
+# here: this bot never gives that role. TheHost does, and it refuses a house role with those
 # permissions both when an admin picks it and when a member joins.
 #
 # The check FAILS CLOSED (owner ruling 2026-12-21, design note "Permission System
