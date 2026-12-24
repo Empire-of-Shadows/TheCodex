@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased] - 2026-12-24 (a removed bot shows on the dashboard within seconds)
+
+### Fixed
+- **A server the bot was removed from stops showing as added on the dashboard within
+  seconds.** Before, after the bot was removed from a server, the dashboard could keep
+  showing that server as added, with its settings, for up to five minutes. It now shows
+  it as not added within about 15 seconds, so you can invite the bot again straight away.
+
 ## [Unreleased] - 2026-12-23 (old info board buttons after a reset)
 
 ### Fixed

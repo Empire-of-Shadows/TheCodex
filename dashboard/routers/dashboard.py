@@ -112,11 +112,12 @@ async def guilds(session: dict = Depends(get_current_user), prefer: str | None =
         return []
 
     all_ids = [g["id"] for g in session_guilds]
-    # A server the user manages but the bot is not in may be one they have just
-    # invited it to, and the cached list can be up to 300 s old. The engine asks
-    # Discord about each such server directly (bot_guild_ids_with, design note
-    # "Permission System Design" section 6: at most five per call, the longest-unasked
-    # first, each answer kept 10 s), instead of refetching the whole list. ``prefer``
+    # The engine reads the bot server list no older than about 15 s (2026-12-24, so a
+    # server the bot was removed from drops out within that). A server the user
+    # manages but the bot is not in may be one they have just invited it to, which
+    # that list can still lag, so the engine also asks Discord about each such server
+    # directly (bot_guild_ids_with, design note "Permission System Design" section 6:
+    # at most five per call, the longest-unasked first, each answer kept 10 s). ``prefer``
     # is the server an invite watcher is waiting on, asked first; it only orders the
     # managed servers and is never asked otherwise (the dashboard engine's
     # ``bot_guild_ids_for_session``, round D2a).
