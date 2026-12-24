@@ -1719,7 +1719,6 @@ class GuildEventHandler:
             totals["serverdata_roles"] = await col("serverdata_roles").delete_many({"guild_id": gid_str})
             totals["serverdata_analytics"] = await col("serverdata_analytics").delete_many({"guild_id": gid_str})
             totals["serverdata_events"] = await col("serverdata_events").delete_many({"guild_id": gid_str})
-            totals["serverdata_feature_usage"] = await col("serverdata_feature_usage").delete_many({"guild_id": gid_str})
 
             # --- Guide content ---
             totals["guide_content"] = await col("guide_content").delete_many({"guild_id": gid_str})

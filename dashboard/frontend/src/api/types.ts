@@ -334,10 +334,16 @@ export interface QuietFeature {
  * `quiet` is the point of this section: features used during the baseline window
  * but not once in the recent one. That is the "I don't remember why I stopped
  * using those" list, which a popularity ranking buries.
+ *
+ * Read from the usage counts the staff page uses (since 2026-12-24), grouped by
+ * feature: each `feature` is a top-level feature key, named for people by
+ * `featureGroupLabel`. `counted_since` is the first day this server was counted
+ * when that day is inside the baseline window, otherwise null.
  */
 export interface FeatureUsageOverview {
   recent_days: number;
   baseline_days: number;
+  counted_since: string | null;
   total_uses: number;
   active_features: number;
   known_features: number;

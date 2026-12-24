@@ -85,6 +85,11 @@ const COMPONENT_LABELS: Record<string, string> = {
 
 const FEATURE_GROUP_LABELS: Record<string, string> = {
   guide: "Guide",
+/*
+ * A feature's name, for the staff page and for the server overview's Feature
+ * usage tile (owner ruling 2026-12-24: the tile names features from here, never
+ * from a table of its own).
+ */
   greeting: "Greetings",
   board: "Info Board",
   wyr: "Would You Rather",

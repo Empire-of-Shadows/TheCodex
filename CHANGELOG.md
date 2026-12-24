@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased] - 2026-12-24 (feature usage by name)
+
+### Changed
+- **The Feature usage box on your server overview now names each feature and counts
+  what was actually done.** It used to list raw internal names and count every button
+  press, including paging back and forth. It now shows features by name (Guide, Would
+  You Rather, Info Board and so on) and counts the things members actually did, such as
+  a vote cast, a role given or a page opened. The new counts start from 2026-12-07, so
+  until there are 90 days of them the box says the date counting started. Older figures
+  from the previous counter are not carried over.
+
 ## [Unreleased] - 2026-12-24 (unsaved color sets on the settings page)
 
 ### Fixed

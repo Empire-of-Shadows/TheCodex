@@ -33,6 +33,7 @@ import {
   formatShortDate,
 } from "../../_engine/format";
 import { fromOverview } from "../AdminNav";
+import { featureGroupLabel } from "../staff/featureLabels";
 import { formatQuestionKind, orderedStatuses, statusColour } from "./format";
 
 /*
@@ -476,6 +477,11 @@ function Suggestions({ suggestions }: { suggestions: SuggestionsOverview | null 
  * The disclosure line is deliberate (owner ruling 2026-08-17): these counts are
  * per server with no member identified, said plainly where an admin actually
  * sees it rather than only in a policy document.
+ *
+ * Each feature is named by the staff page's `featureGroupLabel` (the one label
+ * table, owner ruling 2026-12-24), and while counting began inside the window
+ * (`counted_since`) the tile says so, so a short history is not read as a quiet
+ * one. Dates are day keys, drawn with `formatDayLabel` so they never slip a day.
  */
 function FeatureUsage({ usage }: { usage: FeatureUsageOverview | null }) {
   if (!usage) {
@@ -496,6 +502,9 @@ function FeatureUsage({ usage }: { usage: FeatureUsageOverview | null }) {
         value={formatCount(usage.total_uses)}
         label={`Uses in the last ${usage.recent_days} days`}
       />
+      {usage.counted_since && (
+        <p className="ov-muted">Counted since {formatDayLabel(usage.counted_since)}.</p>
+      )}
       <KeyValue k="Features used recently" v={formatCount(usage.active_features)} />
 
       {usage.quiet.length > 0 && (
@@ -507,10 +516,10 @@ function FeatureUsage({ usage }: { usage: FeatureUsageOverview | null }) {
           {usage.quiet.map((row) => (
             <KeyValue
               key={row.feature}
-              k={row.feature}
+              k={featureGroupLabel(row.feature)}
               v={
                 row.last_used
-                  ? `${formatCount(row.uses_before)} before - last ${formatShortDate(row.last_used)}`
+                  ? `${formatCount(row.uses_before)} before - last ${formatDayLabel(row.last_used)}`
                   : formatCount(row.uses_before)
               }
             />
@@ -523,7 +532,11 @@ function FeatureUsage({ usage }: { usage: FeatureUsageOverview | null }) {
           <Rule />
           <p className="ov-muted">Least used lately:</p>
           {usage.least_used.map((row) => (
-            <KeyValue key={row.feature} k={row.feature} v={formatCount(row.uses)} />
+            <KeyValue
+              key={row.feature}
+              k={featureGroupLabel(row.feature)}
+              v={formatCount(row.uses)}
+            />
           ))}
         </>
       )}

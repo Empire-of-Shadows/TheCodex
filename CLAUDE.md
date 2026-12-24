@@ -877,7 +877,27 @@ TheHost's; unset means every house press reads as unavailable.
   `ServerData.UsageDaily` rows (otherwise kept 400 days by their TTL) and its
   `ServerData.GuildDirectory` record, and since 2026-12-21 its open permission incidents
   (`Settings.PermissionIncidents`); m19's `FULL_WIPE` mirrors the list and
-  `test_m19_full_wipe.py` pins the parity. Per-member documents (`DmRateLimits`,
+- **There is ONE usage tracker: `ServerData.UsageDaily`** (owner rulings 2026-12-24). The
+  older `UsageTracker` cog (`Features/trackers/usage/`, registry key `serverdata_feature_usage`,
+  `ServerData.FeatureUsage`, which counted every completed command and every press by its id,
+  navigation and random-id buttons included) is gone, and its history is DROPPED, not
+  converted: migration m24 saves a rollback record and drops the collection, after the deploy
+  and on the owner's go (before it, the old build's cog would recreate the collection on the
+  next press). The server overview's Feature usage tile (`services/overview.py`
+  `build_feature_usage`) reads UsageDaily for the one server, groups the `features` map by
+  feature (`split_feature_key`, the part before the first colon), over exactly 30 and 90 UTC
+  dates (the staff page's `window_dates`), and answers `counted_since` (the server's first
+  usage date while it is inside the 90-day window, else null; the tile then says "Counted
+  since <date>."). The tile names each feature through `featureGroupLabel` in the same
+  `featureLabels.ts`, never a table of its own, so every new FEATURE key needs a
+  `FEATURE_GROUP_LABELS` entry too (`test_overview_feature_usage_tile.py` fails otherwise).
+  `test_feature_usage_tracking.py` fails if any bot-owned code names the old tracker or its
+  collection again.
+  `test_m19_full_wipe.py` pins the parity. Since 2026-12-24 the wipe no longer deletes
+  `ServerData.FeatureUsage` (the old usage tracker is gone, m24 drops that collection whole);
+  m19, which has already run, keeps its row so a run before m24 still clears it, and the
+  parity test lists it in `RETIRED_FROM_BOT_WIPE`, which only admits a row whose data no
+  registry key stores any more and a migration removes. Per-member documents (`DmRateLimits`,
   `EmbedEditRights`, `EmbedDrafts`) are in the dashboard's `distinct_guild_ids` / `export_all` / `delete_all`
   (`dashboard/services/user_data.py`, accessors in `dashboard/db.py`) and on the Privacy and
   Privacy Policy pages. `WYR_Schedule` and `PendingGuildWipes` hold nothing about a member.
@@ -1193,8 +1213,9 @@ apply. Never "drop the collection and start fresh". Once code stops reading a fi
 via migration rather than leaving orphaned data. Prefer migrating documents over carrying
 long-term `from_dict()` legacy handling;
 `TestsAndMigrations/TheCodex/migrations/scripts/_guildconfig_v2.py` keeps the pre-collapse schema
-frozen for reference. Pending work is tracked in
-`TestsAndMigrations/TheCodex/migrations/PENDING.md`.
+frozen for reference. Each migration's runbook and run record live in the vault's `TheCodex
+Migrations Ledger` (`04 - Informational/TheCodex Docs/`; `migrations/PENDING.md` was moved
+there on 2026-09-26 and no longer exists).
 
 > The `migrations/` tree moved out of this repo to the monorepo-level
 > `TestsAndMigrations/TheCodex/migrations/` on 2026-08-08. Paths above are relative to the

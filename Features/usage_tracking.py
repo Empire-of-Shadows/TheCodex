@@ -1,10 +1,13 @@
-"""Counts how often each feature is used, per server per day, for the fleet staff dashboard.
+"""Counts how often each feature is used, per server per day, for the fleet staff dashboard
+and the server overview's feature usage section.
 
 Two things are kept, both through the engine's ``storage.usage`` package:
 
 - ``ServerData.UsageDaily``: every completed slash command or context menu, and every button,
   select menu or form submit whose id names one of this bot's features, counted per server
-  per UTC day. Never who did it, never the channel, never the message.
+  per UTC day. Never who did it, never the channel, never the message. Its ``features`` map
+  is what the server overview's feature usage section reads (owner rulings 2026-12-24), one
+  server at a time, grouped by feature.
 - ``ServerData.GuildDirectory``: the servers the bot is in (name, icon, member count), so the
   dashboard can open with the server and member totals without asking Discord.
 
@@ -12,9 +15,6 @@ What counts as a component is decided by ``USAGE_RULES``: an id prefix and how m
 ``:`` segments name the feature. ``g:nav:<page_id>`` is counted as ``g:nav``; ``eos:editor:select:...``
 is counted as ``eos:editor:select``; an id no rule matches (discord.py's random ids, the legacy
 admin ``save_<n>`` buttons) is not counted at all.
-
-This cog sits alongside ``Features/trackers/usage/usage_tracker.py`` (which feeds the per-guild
-overview's ``ServerData.FeatureUsage`` collection) without modifying or conflicting with it.
 
 Member counts are refreshed every hour from ``fetch_guilds(with_counts=True)`` (Discord's
 approximate count), falling back to ``guild.member_count`` for a server the fetch did not

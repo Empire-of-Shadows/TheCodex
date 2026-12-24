@@ -40,9 +40,11 @@ from typing import Any
 import pytz
 
 from dashboard import db
+from dashboard.services import staff
 from storage.log import get_logger
 from storage.settings.embed_rules import TIERS, resolve_embed, tiers_with_roles
 from storage.settings.layout import LAYOUT
+from storage.usage import split_feature_key
 
 logger = get_logger("dashboard.services.overview")
 
@@ -716,10 +718,11 @@ async def build_trackers(gid: str, config_doc: dict) -> dict:
 
 # ── Feature usage ────────────────────────────────────────────────────────────
 
-#: Recent window: "is this feature being used now".
+#: Recent window, in UTC dates ending today: "is this feature being used now".
 USAGE_RECENT_DAYS = 30
-#: Baseline window: "was it ever used". Must be comfortably longer than the recent
-#: window or nothing can ever look like it went quiet.
+#: Baseline window, in UTC dates ending today: "was it used before". Must be
+#: comfortably longer than the recent window or nothing can ever look like it went
+#: quiet.
 USAGE_BASELINE_DAYS = 90
 #: How many entries each list on the tile carries.
 USAGE_LIST_LIMIT = 5
@@ -802,8 +805,21 @@ async def build_activity(gid: str) -> dict | None:
 async def build_feature_usage(gid: str) -> dict | None:
     """``FeatureUsageOverview`` - which parts of Codex are actually being used.
 
-    Written by ``Features/trackers/usage/usage_tracker.py``. Aggregate only: the
-    documents contain no user id at all, so nothing here is personal data.
+    Reads ``ServerData.UsageDaily`` (owner rulings 2026-12-24, which retired the
+    older tracker this section read until then), written by
+    ``Features/usage_tracking.py``: one document per server per UTC day whose
+    ``features`` map counts ``"<feature>:<metric>"`` -> n, each direct action only
+    where it succeeded. Each feature's figure is the sum of its metrics (the part
+    of the key before the first colon is the feature, ``split_feature_key``; a key
+    with no colon is a feature of its own), so the tile names features, not
+    metrics. Aggregate only: the documents contain no user id at all, so nothing
+    here is personal data.
+
+    The windows are EXACTLY ``USAGE_RECENT_DAYS`` and ``USAGE_BASELINE_DAYS`` UTC
+    dates ending today (the staff page's ``window_dates``). ``counted_since`` is
+    the first date this server has any usage document for when that date is inside
+    the baseline window (counting began then, so the windows are shorter than they
+    say), and None when the server's records reach back further.
 
     WHY "QUIET" MEANS *USED BEFORE, NOT NOW*
     ----------------------------------------
@@ -817,19 +833,21 @@ async def build_feature_usage(gid: str) -> dict | None:
     last 30 has demonstrably been dropped, which is the actual question. It also
     self-maintains - a feature added or renamed later needs no list updating.
 
-    Returns None when nothing has ever been recorded for this guild, so the tile
-    can say "nothing recorded yet" instead of rendering a wall of honest zeros.
-    Tracking only began 2026-08-17, so that is the expected state at first.
+    Returns None when nothing has been recorded for this guild in the baseline
+    window, so the tile can say "nothing recorded yet" instead of rendering a wall
+    of honest zeros.
     """
-    now = datetime.now(tz=timezone.utc)
-    baseline_start = (now - timedelta(days=USAGE_BASELINE_DAYS)).strftime("%Y-%m-%d")
-    recent_start = (now - timedelta(days=USAGE_RECENT_DAYS)).strftime("%Y-%m-%d")
+    today = datetime.now(tz=timezone.utc).date()
+    baseline_dates = staff.window_dates(USAGE_BASELINE_DAYS, today)
+    recent_dates = set(staff.window_dates(USAGE_RECENT_DAYS, today))
+    in_baseline = set(baseline_dates)
 
+    collection = db.usage_daily()
     # At most USAGE_BASELINE_DAYS small documents - cheap to sum in Python, and it
-    # rides the (guild_id, date) index the collection already declares.
-    cursor = await db.serverdata_feature_usage().find(
-        {"guild_id": gid, "date": {"$gte": baseline_start}},
-        {"date": 1, "total": 1, "features": 1},
+    # rides the (guild_id, date) unique index the collection declares.
+    cursor = await collection.find(
+        {"guild_id": gid, "date": {"$in": baseline_dates}},
+        {"_id": 0, "date": 1, "features": 1},
     ).to_list(length=USAGE_BASELINE_DAYS + 1)
 
     if not cursor:
@@ -838,22 +856,38 @@ async def build_feature_usage(gid: str) -> dict | None:
     baseline: dict[str, int] = {}
     recent: dict[str, int] = {}
     last_seen: dict[str, str] = {}
-    recent_total = 0
+    seen_dates: set[str] = set()
 
     for doc in cursor:
-        date = doc.get("date") or ""
-        is_recent = date >= recent_start
-        if is_recent:
-            recent_total += int(doc.get("total") or 0)
-        for feature, payload in (doc.get("features") or {}).items():
-            uses = int((payload or {}).get("total") or 0)
-            if uses <= 0:
+        date = doc.get("date") if isinstance(doc, dict) else None
+        # One document per server per day; a stray duplicate or a date outside the
+        # window must not count.
+        if not isinstance(date, str) or date not in in_baseline or date in seen_dates:
+            continue
+        seen_dates.add(date)
+        is_recent = date in recent_dates
+        # Only well-formed positive counts (the staff page's reader), so a zero or a
+        # junk value never creates a feature.
+        for key, uses in staff._counts(doc.get("features")).items():
+            parts = split_feature_key(key)
+            if parts is None:
                 continue
+            feature = parts[0]
             baseline[feature] = baseline.get(feature, 0) + uses
             if date > last_seen.get(feature, ""):
                 last_seen[feature] = date
             if is_recent:
                 recent[feature] = recent.get(feature, 0) + uses
+
+    # The first day this server was counted at all, by the same (guild_id, date)
+    # index. Inside the baseline window it means the windows are shorter than they
+    # say, which the tile tells the reader.
+    first = await collection.find_one(
+        {"guild_id": gid}, {"_id": 0, "date": 1}, sort=[("date", 1)],
+    )
+    first_date = (first or {}).get("date")
+    counted_since = first_date if isinstance(first_date, str) and first_date in in_baseline \
+        else None
 
     # Used at some point in the baseline, not once in the recent window.
     quiet = [
@@ -868,7 +902,8 @@ async def build_feature_usage(gid: str) -> dict | None:
     return {
         "recent_days": USAGE_RECENT_DAYS,
         "baseline_days": USAGE_BASELINE_DAYS,
-        "total_uses": recent_total,
+        "counted_since": counted_since,
+        "total_uses": sum(recent.values()),
         "active_features": len(recent),
         "known_features": len(baseline),
         "quiet": quiet[:USAGE_LIST_LIMIT],

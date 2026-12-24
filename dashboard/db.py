@@ -189,20 +189,13 @@ def serverdata_boosts():
     return _get_client()["ServerData"]["Boosts"]
 
 
-def serverdata_feature_usage():
-    """ServerData.FeatureUsage - per-guild, per-day feature usage counters.
-
-    Written by Features/trackers/usage/usage_tracker.py. Aggregate only: no user
-    id is stored, by design, so nothing here is personal data.
-    """
-    return _get_client()["ServerData"]["FeatureUsage"]
-
-
 def usage_daily():
     """ServerData.UsageDaily - per server per UTC day, how often each command and button was
     used, with no record of who (``guild_id`` is a STRING). Written by the bot
-    (``Features/usage_tracking.py``); read here only for staff holding ``codex.stats``
-    (``services/staff.py``)."""
+    (``Features/usage_tracking.py``); read here for staff holding ``codex.stats``
+    (``services/staff.py``) and, for one server at a time, by the server overview's
+    feature usage section (``services/overview.py`` ``build_feature_usage``, since
+    2026-12-24)."""
     return _get_client()["ServerData"]["UsageDaily"]
 
 
