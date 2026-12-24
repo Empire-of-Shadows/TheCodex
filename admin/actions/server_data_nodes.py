@@ -15,8 +15,8 @@ too, with nothing to keep in step here. Kept, as the wipe keeps them: the admin 
 log (``settings_audit_log``) and each member's own privacy choices
 (``settings_user_privacy``). Messages already posted in Discord are not removed.
 
-The node is the engine's ``scoped_guild_action`` on its checked path (runner=,
-pre_check=, audit_action=; see ``admin/actions/structure/scoped.py``):
+The node is the engine's ``scoped_guild_action`` with ``runner=``, ``pre_check=`` and
+``audit_action=`` (see ``admin/actions/structure/scoped.py``):
 
 - only a member with Discord's Manage Server permission may run it, checked when the
   entry is picked, when Confirm is pressed and again on the typed form's own submit
