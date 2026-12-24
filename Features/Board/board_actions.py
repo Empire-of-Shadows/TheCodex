@@ -72,6 +72,13 @@ BOARD_GONE_NO_ROLE = (
     "Ask a server admin to post it again."
 )
 
+# A role button pressed on an older copy of the board, for a role the board no longer
+# offers.
+BOARD_ROLE_REMOVED = (
+    "This board no longer offers that role. Use the latest copy of the board, "
+    "or ask a server admin."
+)
+
 # Engine codes that mean TheHost never started the join. Any other unanswered
 # outcome (a timeout, a crash on the other side, an unreadable reply) is unknown.
 _NOT_RUN = frozenset({
@@ -266,13 +273,21 @@ async def _handle_role(interaction: discord.Interaction, role_id: str) -> None:
                 f"Removed **{role.name}** from you.", ephemeral=True
             )
         else:
-            # A reset (Delete Server Data) or a deleted board removes the stored board
-            # but cannot remove the message already posted, so its buttons stay on
-            # screen. A role is given only while the server still has a board (owner
-            # ruling 2026-12-23). Taking a role back off, above, stays possible.
-            from Features.Board.board_store import board_store
-            if not await board_store.get_board(guild.id):
+            # A reset (Delete Server Data), a deleted board or an edited one changes
+            # the stored board but cannot change the message already posted, so its
+            # buttons stay on screen with their role ids in them. A role is given only
+            # while it is still a role button on the stored board (owner ruling
+            # 2026-12-23, "a reset should stop them"; tightened the same day after the
+            # commit's security review: any board at all was not enough, an old message
+            # could still hand out a role the admin had taken off the board). Taking a
+            # role back off, above, stays possible.
+            from Features.Board.board_store import board_store, role_button_targets
+            board_data = await board_store.get_board(guild.id)
+            if not board_data:
                 await interaction.response.send_message(BOARD_GONE_NO_ROLE, ephemeral=True)
+                return
+            if str(role.id) not in role_button_targets(board_data):
+                await interaction.response.send_message(BOARD_ROLE_REMOVED, ephemeral=True)
                 return
             if is_blocked(role, where="info board"):
                 # The member keeps this sentence; the admin gets the same refusal as a

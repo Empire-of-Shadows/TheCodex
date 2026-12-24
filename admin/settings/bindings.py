@@ -137,18 +137,12 @@ def PERMISSION_INCIDENTS():
 
 
 def _role_button_targets(node) -> set[str]:
-    """Every role id a guide or board layout's buttons toggle, at any depth (the
-    content shape the dashboard builder's ``_role_targets`` reads)."""
-    found: set[str] = set()
-    if isinstance(node, dict):
-        if node.get("action") == "role" and node.get("target"):
-            found.add(str(node["target"]).strip())
-        for value in node.values():
-            found |= _role_button_targets(value)
-    elif isinstance(node, list):
-        for value in node:
-            found |= _role_button_targets(value)
-    return found
+    """Every role id a guide or board layout's buttons toggle, at any depth. The rule
+    itself lives in ``Features/Board/board_store.py`` ``role_button_targets`` since
+    2026-12-23, so the board's role button and this page read the same one."""
+    from Features.Board.board_store import role_button_targets
+
+    return role_button_targets(node)
 
 
 async def PERMISSION_TARGETS(guild_id: int, feature_key: str):

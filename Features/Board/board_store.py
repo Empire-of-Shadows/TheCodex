@@ -29,6 +29,23 @@ logger = get_logger("BoardStore")
 DEFAULT_BOARD_ID = "main"
 
 
+def role_button_targets(node) -> set[str]:
+    """Every role id a board or guide layout's buttons and menu options toggle, at any
+    depth (the content shape the dashboard builder's ``_role_targets`` reads). Pure: no
+    Discord and no database. Moved here from ``admin/settings/bindings.py`` on 2026-12-23
+    so the board's own role button can ask it."""
+    found: set[str] = set()
+    if isinstance(node, dict):
+        if node.get("action") == "role" and node.get("target"):
+            found.add(str(node["target"]).strip())
+        for value in node.values():
+            found |= role_button_targets(value)
+    elif isinstance(node, list):
+        for value in node:
+            found |= role_button_targets(value)
+    return found
+
+
 class BoardStore:
     """Manages board_content documents in MongoDB."""
 

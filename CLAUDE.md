@@ -901,8 +901,10 @@ TheHost's; unset means every house press reads as unavailable.
   id in the button, and neither Delete Server Data nor deleting the board can remove the
   message already posted. `board_actions._handle_role` therefore GIVES a role only while
   `board_store.get_board` answers a board (`BOARD_GONE_NO_ROLE` otherwise, counted as
-  nothing); taking a role off needs no board. Any board at all is enough: a role button
-  the stored board no longer has still works until the board is gone. Pinned by
+  nothing); taking a role off needs no board. The role must also still be a role button
+  or menu option on the stored board (`board_store.role_button_targets`, the same rule
+  `PERMISSION_TARGETS` reads; `BOARD_ROLE_REMOVED` otherwise), so an older copy of an
+  edited board cannot hand out a role the admin took off it. Pinned by
   `test_board_role_after_reset.py`.
 
 ### The embed builder
