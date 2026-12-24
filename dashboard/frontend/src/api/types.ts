@@ -892,7 +892,7 @@ export interface SettingsResponse {
 
 // ── Fleet staff dashboard ─────────────────────────────────────────────────
 
-/** GET /api/staff/me - an empty list for anyone who is not staff. */
+/** GET /api/staff/me - the session's fleet staff permissions; anyone holding none gets a 404, read as no permissions. */
 export interface StaffMe {
   permissions: string[];
 }

@@ -36,6 +36,7 @@ from dashboard.routers.entitlements import router as entitlements_router
 from dashboard.routers.discord_objects import router as discord_objects_router
 from dashboard.routers.staff import router as staff_router
 from dashboard._engine.freshness import make_freshness_router
+from dashboard._engine.hidden_routes import is_api_path, unknown_address
 from dashboard._engine.permissions import make_permission_router
 from dashboard.auth.dependencies import get_current_user
 from dashboard.auth.panel_role import require_guild_admin, require_guild_admin_for_write
@@ -273,6 +274,11 @@ if os.path.isdir(_frontend_dist):
 # `dist/` hasn't been rebuilt after new assets were added.
 @app.get("/{path:path}")
 async def spa_fallback(request: Request, path: str):
+    # An API address nothing serves is a plain 404, never the page: the hidden staff
+    # routes answer exactly the same, so neither tells the other apart
+    # (dashboard/_engine/hidden_routes.py, owner ruling 2026-12-23).
+    if is_api_path(path):
+        raise unknown_address(request)
     if path and ".." not in path:
         # The favicon and the bot avatar follow the holiday calendar under their fixed
         # addresses (dashboard/holiday_brand.py); a browser must ask again before reusing
