@@ -124,7 +124,7 @@ export default function ResponseListEditor({
               {renamingId === resp.id ? (
                 <input
                   className="page-rename-input"
-                  aria-label="Response name"
+                  aria-label={`New name for the response ${resp.label || resp.id}`}
                   value={renameValue}
                   autoFocus
                   onClick={(e) => e.stopPropagation()}
@@ -193,7 +193,7 @@ export default function ResponseListEditor({
             <h3 style={{ marginBottom: 8, fontSize: 14 }}>New response</h3>
             <input
               autoFocus
-              aria-label="Response name"
+              aria-label="Name for the new response"
               placeholder="Name (e.g. Server Rules)"
               value={newLabel}
               onChange={(e) => setNewLabel(e.target.value)}

@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased] - 2026-12-24 (unsaved color sets on the settings page)
+
+### Fixed
+- **The Embed Settings page no longer says everything is saved while your color sets
+  are not.** Color sets have their own Save button further up the page. The bar at the
+  bottom used to read "Everything here is saved" even with color set changes waiting;
+  it now says your color sets have unsaved changes and points you to Save Color Sets.
+- **Clearer names for screen reader users in the guide and board builder.** The box for
+  renaming a page or a response now says which one it renames, and the box for a new
+  response says that is what it names.
+
 ## [Unreleased] - 2026-12-24 (a removed bot shows on the dashboard within seconds)
 
 ### Fixed

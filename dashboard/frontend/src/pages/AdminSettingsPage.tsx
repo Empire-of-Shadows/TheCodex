@@ -41,7 +41,7 @@ import { sectionErrors, sectionNotes, sectionProblems } from "../components/sett
 import ContextColumn from "../components/settings/ContextColumn";
 import { SEARCH_TEXT, settingsRenderers } from "../components/settings/sections";
 import { refusedDraft, refusedShapeOf } from "../components/settings/refusedDraft";
-import { useColorSets } from "../components/settings/ColorSetsEditor";
+import { SAVE_COLOR_SETS, useColorSets } from "../components/settings/ColorSetsEditor";
 import { COLOR_SET_PATHS } from "../components/settings/colorSetsDraft";
 
 /*
@@ -482,6 +482,11 @@ export default function AdminSettingsPage() {
   const active = features.find((f) => f.key === slug) ?? features[0];
   const activeSaves = entrySaves(active, resp.config);
   const activeDirty = activeSaves.some(saveDirty);
+  // Color Sets keeps its own draft and Save button further up the Embed Settings
+  // entry, so this bar says so instead of "Everything here is saved" while that
+  // draft holds changes (owner ruling 2026-12-23).
+  const colorSetsUnsaved = active.key === COLOR_SETS_ENTRY && colorSets.dirty;
+  const colorSetsHint = `Your color sets have unsaved changes: use ${SAVE_COLOR_SETS} above.`;
 
   /** Take a successful save of `keys` in `section` (entry `target`) into the page. */
   const applySaved = (
@@ -782,7 +787,13 @@ export default function AdminSettingsPage() {
                   </span>
                 ) : (
                 <span className="muted" style={{ fontSize: 13 }}>
-                  {activeDirty ? "Unsaved changes" : "Everything here is saved"}
+                  {colorSetsUnsaved
+                    ? activeDirty
+                      ? `Unsaved changes. ${colorSetsHint}`
+                      : colorSetsHint
+                    : activeDirty
+                      ? "Unsaved changes"
+                      : "Everything here is saved"}
                 </span>
                 )}
               </div>

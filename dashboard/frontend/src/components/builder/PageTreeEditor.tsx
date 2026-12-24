@@ -150,7 +150,7 @@ function PageItem({
           <input
             ref={inputRef}
             className="page-rename-input"
-            aria-label="Page name"
+            aria-label={`New name for the page ${page.label}`}
             value={editValue}
             onChange={(e) => setEditValue(e.target.value)}
             onBlur={commitRename}

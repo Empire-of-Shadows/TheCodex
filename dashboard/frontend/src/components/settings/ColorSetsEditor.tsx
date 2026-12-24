@@ -55,7 +55,7 @@ const REMOVE_MISSING = "Remove missing";
 const SET_NAME = "Set Name";
 const COLORS = "Colors (one per line: Name: #HEX or rgb())";
 const CREATE_SET = "Create a set";
-const SAVE_COLOR_SETS = "Save Color Sets";
+export const SAVE_COLOR_SETS = "Save Color Sets";
 /** The panel's placeholders (the Default Color, Create Color Set and Add Colors forms). */
 const DEFAULT_PLACEHOLDER = "A hex code like #FF0000 or #F00, or rgb(255, 0, 0)";
 const NAME_PLACEHOLDER = "e.g. Premium Colors, Staff Palette";
