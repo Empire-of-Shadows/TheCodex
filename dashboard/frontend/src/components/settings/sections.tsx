@@ -687,12 +687,19 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
         />,
       ),
     // One block: the setting's name over its explanation and one picker per kind of drop.
+    // The name labels the block as a group for screen readers (2026-12-23); the ids are
+    // fixed because the settings page draws this entry once.
     drops_tracker: (t) =>
       unit(
         [block(
-          <div className="eos-field">
-            <label>{t.label}</label>
-            <p className="muted" style={{ margin: "0 0 10px" }}>
+          <div
+            className="eos-field"
+            role="group"
+            aria-labelledby="codex-drops-tracker-label"
+            aria-describedby="codex-drops-tracker-desc"
+          >
+            <label id="codex-drops-tracker-label">{t.label}</label>
+            <p id="codex-drops-tracker-desc" className="muted" style={{ margin: "0 0 10px" }}>
               Each of these keeps its own running list in the channel you pick, so
               members can scroll back through one kind of drop without the others in
               the way. Leave one blank to skip it.
@@ -808,9 +815,14 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
       ),
     "tag_tracker.server_tag": (t) =>
       field(
-        <div className="eos-field">
-          <label>{t.label}</label>
-          <p className="eos-muted" style={{ marginTop: 0, marginBottom: 6 }}>
+        <div
+          className="eos-field"
+          role="group"
+          aria-labelledby="codex-server-tag-label"
+          aria-describedby="codex-server-tag-desc"
+        >
+          <label id="codex-server-tag-label">{t.label}</label>
+          <p id="codex-server-tag-desc" className="eos-muted" style={{ marginTop: 0, marginBottom: 6 }}>
             Filled in by TheCodex from members wearing your tag. Members are matched
             by your server, so another server's tag with the same letters never counts.
           </p>

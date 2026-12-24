@@ -68,6 +68,7 @@ export default function DocsPanel({ mode }: Props) {
 
       <select
         className="docs-panel-select"
+        aria-label="Documentation topic"
         value={topicIdx}
         onChange={(e) => setTopicIdx(Number(e.target.value))}
       >

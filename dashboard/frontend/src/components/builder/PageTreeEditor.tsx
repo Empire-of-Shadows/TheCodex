@@ -150,6 +150,7 @@ function PageItem({
           <input
             ref={inputRef}
             className="page-rename-input"
+            aria-label="Page name"
             value={editValue}
             onChange={(e) => setEditValue(e.target.value)}
             onBlur={commitRename}
@@ -570,6 +571,7 @@ export default function PageTreeEditor({
       <div className="page-tree-filter">
         <input
           type="text"
+          aria-label="Filter pages"
           placeholder="Filter pages…"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}

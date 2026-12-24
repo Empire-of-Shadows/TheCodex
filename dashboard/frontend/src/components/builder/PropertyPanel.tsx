@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { ComponentDef, BuilderMode, GuidePage, Channel, Role, BoardResponse } from "../../api/types";
 import { VALID_ACTIONS } from "../../api/types";
 
@@ -54,7 +54,18 @@ function collectPageIds(pages: GuidePage[]): { id: string; label: string }[] {
   return result;
 }
 
+/*
+ * Field names for screen readers (added 2026-12-23), as the engine's settings fields do:
+ * a label with one control carries `htmlFor` and the control the same `useId()` id; a
+ * label over a list of controls gets an id and the box that already wraps the list is a
+ * `role="group"` named by it (a row of a list, by its own "Button 1" / "Option 1" /
+ * "Item 1" line); a control with no visible label carries an `aria-label` in the words
+ * its placeholder or first option already shows.
+ */
+
 export default function PropertyPanel({ component, mode, pages, channels, roles, boardResponses, onChange }: Props) {
+  // Before the early return, so the hook runs on every render.
+  const contentId = useId();
   if (!component) {
     return (
       <div className="property-panel">
@@ -76,8 +87,9 @@ export default function PropertyPanel({ component, mode, pages, channels, roles,
 
       {component.type === "text" && (
         <div className="property-group">
-          <label>Content (Markdown)</label>
+          <label htmlFor={contentId}>Content (Markdown)</label>
           <textarea
+            id={contentId}
             value={comp.content || ""}
             onChange={(e) => update({ content: e.target.value } as any)}
             maxLength={4000}
@@ -122,14 +134,16 @@ function SectionProps({ comp, mode, pages, channels, roles, boardResponses, upda
     newContent[idx] = { type: "text", content: text };
     update({ content: newContent });
   };
+  const baseId = useId();
 
   return (
     <>
-      <div className="property-group">
-        <label>Text fields (1-3)</label>
+      <div className="property-group" role="group" aria-labelledby={`${baseId}-text`}>
+        <label id={`${baseId}-text`}>Text fields (1-3)</label>
         {content.map((t: any, i: number) => (
           <textarea
             key={i}
+            aria-label={`Text ${i + 1}`}
             value={t.content || ""}
             onChange={(e) => updateText(i, e.target.value)}
             rows={2}
@@ -147,8 +161,9 @@ function SectionProps({ comp, mode, pages, channels, roles, boardResponses, upda
         )}
       </div>
       <div className="property-group">
-        <label>Accessory type</label>
+        <label htmlFor={`${baseId}-accessory`}>Accessory type</label>
         <select
+          id={`${baseId}-accessory`}
           value={accessory.type}
           onChange={(e) => {
             if (e.target.value === "thumbnail") {
@@ -183,12 +198,14 @@ function ActionRowProps({ comp, mode, pages, channels, roles, boardResponses, up
   const hasSelect = !!comp.select;
   const buttons = comp.buttons || [];
   const select = comp.select || { placeholder: "", options: [] };
+  const baseId = useId();
 
   return (
     <>
       <div className="property-group">
-        <label>Row type</label>
+        <label htmlFor={`${baseId}-row-type`}>Row type</label>
         <select
+          id={`${baseId}-row-type`}
           value={hasSelect ? "select" : "buttons"}
           onChange={(e) => {
             if (e.target.value === "select") {
@@ -208,12 +225,17 @@ function ActionRowProps({ comp, mode, pages, channels, roles, boardResponses, up
       {hasSelect ? (
         <SelectEditor select={select} mode={mode} pages={pages} channels={channels} roles={roles} boardResponses={boardResponses} onChange={(s) => update({ select: s })} />
       ) : (
-        <div className="property-group">
-          <label>Buttons (1-5)</label>
+        <div className="property-group" role="group" aria-labelledby={`${baseId}-buttons`}>
+          <label id={`${baseId}-buttons`}>Buttons (1-5)</label>
           {buttons.map((btn: any, i: number) => (
-            <div key={i} style={{ background: "var(--dc-bg-tertiary)", padding: 8, borderRadius: 4, marginBottom: 4 }}>
+            <div
+              key={i}
+              role="group"
+              aria-labelledby={`${baseId}-btn-${i}`}
+              style={{ background: "var(--dc-bg-tertiary)", padding: 8, borderRadius: 4, marginBottom: 4 }}
+            >
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-                <span style={{ fontSize: 11, color: "var(--dc-text-muted)" }}>Button {i + 1}</span>
+                <span id={`${baseId}-btn-${i}`} style={{ fontSize: 11, color: "var(--dc-text-muted)" }}>Button {i + 1}</span>
                 <button
                   style={{ background: "none", border: "none", color: "var(--dc-button-danger)", cursor: "pointer", fontSize: 12 }}
                   onClick={() => {
@@ -278,7 +300,7 @@ function BoardActionPicker({
   const current = action || "reply";
   return (
     <>
-      <select value={current} onChange={(e) => onChange(e.target.value, "")}>
+      <select aria-label="Action" value={current} onChange={(e) => onChange(e.target.value, "")}>
         <option value="reply">Send a private reply</option>
         <option value="channel">Link to Channel</option>
         <option value="role">Give / Toggle Role</option>
@@ -290,7 +312,7 @@ function BoardActionPicker({
             No responses yet - add one in the Board list on the left, then pick it here.
           </div>
         ) : (
-          <select value={target || ""} onChange={(e) => onChange("reply", e.target.value)}>
+          <select aria-label="Response" value={target || ""} onChange={(e) => onChange("reply", e.target.value)}>
             <option value="">Select response...</option>
             {boardResponses.map((r) => (
               <option key={r.id} value={r.id}>{r.label || r.id}</option>
@@ -298,7 +320,7 @@ function BoardActionPicker({
           </select>
         )
       ) : current === "channel" ? (
-        <select value={target || ""} onChange={(e) => onChange("channel", e.target.value)}>
+        <select aria-label="Channel" value={target || ""} onChange={(e) => onChange("channel", e.target.value)}>
           <option value="">Select channel...</option>
           {channels.map((ch) => (
             <option key={ch.id} value={ch.id}>#{ch.name}</option>
@@ -307,6 +329,7 @@ function BoardActionPicker({
       ) : (
         <>
           <select
+            aria-label={current === "house" ? "House role" : "Role"}
             value={target || ""}
             onChange={(e) => onChange(current === "house" ? "house" : "role", e.target.value)}
           >
@@ -351,6 +374,7 @@ function GuideActionPicker({
   return (
     <>
       <select
+        aria-label="Action"
         value={action || "navigate"}
         onChange={(e) => onChange(e.target.value, "")}
       >
@@ -359,21 +383,21 @@ function GuideActionPicker({
         <option value="role">Give / Toggle Role</option>
       </select>
       {action === "navigate" || !action ? (
-        <select value={target || ""} onChange={(e) => onChange(action || "navigate", e.target.value)}>
+        <select aria-label="Page" value={target || ""} onChange={(e) => onChange(action || "navigate", e.target.value)}>
           <option value="">Select page...</option>
           {pageIds.map((p) => (
             <option key={p.id} value={p.id}>{p.label}</option>
           ))}
         </select>
       ) : action === "channel" ? (
-        <select value={target || ""} onChange={(e) => onChange("channel", e.target.value)}>
+        <select aria-label="Channel" value={target || ""} onChange={(e) => onChange("channel", e.target.value)}>
           <option value="">Select channel...</option>
           {channels.map((ch) => (
             <option key={ch.id} value={ch.id}>#{ch.name}</option>
           ))}
         </select>
       ) : action === "role" ? (
-        <select value={target || ""} onChange={(e) => onChange("role", e.target.value)}>
+        <select aria-label="Role" value={target || ""} onChange={(e) => onChange("role", e.target.value)}>
           <option value="">Select role...</option>
           {roles.map((r) => (
             <option key={r.id} value={r.id} style={r.color ? { color: `#${r.color.toString(16).padStart(6, "0")}` } : undefined}>
@@ -402,7 +426,7 @@ function ButtonEditor({
 } & EditorResources) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <select value={button.style || "secondary"} onChange={(e) => {
+      <select aria-label="Style" value={button.style || "secondary"} onChange={(e) => {
         const newStyle = e.target.value;
         if (newStyle === "link") {
           // Switching TO link: remove action/target, keep url
@@ -424,6 +448,7 @@ function ButtonEditor({
       </select>
       <input
         type="text"
+        aria-label="Label"
         value={button.label || ""}
         onChange={(e) => onChange({ ...button, label: e.target.value })}
         placeholder="Label"
@@ -431,6 +456,7 @@ function ButtonEditor({
       />
       <input
         type="text"
+        aria-label="Emoji (optional)"
         value={button.emoji || ""}
         onChange={(e) => onChange({ ...button, emoji: e.target.value || undefined })}
         placeholder="Emoji (optional)"
@@ -438,6 +464,7 @@ function ButtonEditor({
       {button.style === "link" ? (
         <input
           type="text"
+          aria-label="Link URL"
           value={button.url || ""}
           onChange={(e) => onChange({ ...button, url: e.target.value, action: undefined, target: undefined })}
           placeholder="https://..."
@@ -462,6 +489,7 @@ function ButtonEditor({
         />
       ) : (
         <select
+          aria-label="Action"
           value={button.action || ""}
           onChange={(e) => onChange({ ...button, action: e.target.value, url: undefined, target: undefined })}
         >
@@ -490,21 +518,30 @@ function SelectEditor({
   onChange: (s: any) => void;
 } & EditorResources) {
   const options = select.options || [];
+  const baseId = useId();
 
   return (
     <div className="property-group">
-      <label>Placeholder</label>
+      <label htmlFor={`${baseId}-placeholder`}>Placeholder</label>
       <input
+        id={`${baseId}-placeholder`}
         type="text"
         value={select.placeholder || ""}
         onChange={(e) => onChange({ ...select, placeholder: e.target.value })}
         maxLength={150}
       />
-      <label>Options (1-25)</label>
+      {/* The options sit beside the Placeholder box in this one block, so each option's
+          row is its own group, named "Options (1-25) Option N". */}
+      <label id={`${baseId}-options`}>Options (1-25)</label>
       {options.map((opt: any, i: number) => (
-        <div key={i} style={{ background: "var(--dc-bg-tertiary)", padding: 6, borderRadius: 4, display: "flex", flexDirection: "column", gap: 4 }}>
+        <div
+          key={i}
+          role="group"
+          aria-labelledby={`${baseId}-options ${baseId}-opt-${i}`}
+          style={{ background: "var(--dc-bg-tertiary)", padding: 6, borderRadius: 4, display: "flex", flexDirection: "column", gap: 4 }}
+        >
           <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span style={{ fontSize: 11, color: "var(--dc-text-muted)" }}>Option {i + 1}</span>
+            <span id={`${baseId}-opt-${i}`} style={{ fontSize: 11, color: "var(--dc-text-muted)" }}>Option {i + 1}</span>
             {options.length > 1 && (
               <button
                 style={{ background: "none", border: "none", color: "var(--dc-button-danger)", cursor: "pointer", fontSize: 12 }}
@@ -519,6 +556,7 @@ function SelectEditor({
           </div>
           <input
             type="text"
+            aria-label="Label"
             value={opt.label || ""}
             onChange={(e) => {
               const no = [...options];
@@ -530,6 +568,7 @@ function SelectEditor({
           />
           <input
             type="text"
+            aria-label="Description (optional)"
             value={opt.description || ""}
             onChange={(e) => {
               const no = [...options];
@@ -567,6 +606,7 @@ function SelectEditor({
             />
           ) : (
             <select
+              aria-label="Action"
               value={opt.action || ""}
               onChange={(e) => {
                 const no = [...options];
@@ -611,6 +651,7 @@ function SelectEditor({
 
 function ContainerProps({ comp, mode, pages, channels, roles, boardResponses, update }: { comp: any; update: (p: any) => void } & EditorResources) {
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  const baseId = useId();
   const children: any[] = comp.components || [];
 
   const updateChild = (idx: number, patch: any) => {
@@ -665,6 +706,7 @@ function ContainerProps({ comp, mode, pages, channels, roles, boardResponses, up
         {comp.accent_color != null && (
           <input
             type="color"
+            aria-label="Accent Color"
             value={typeof comp.accent_color === "string" ? comp.accent_color : "#4e5058"}
             onChange={(e) => update({ accent_color: e.target.value })}
           />
@@ -680,8 +722,8 @@ function ContainerProps({ comp, mode, pages, channels, roles, boardResponses, up
           Spoiler
         </label>
       </div>
-      <div className="property-group">
-        <label>Children ({children.length}/10)</label>
+      <div className="property-group" role="group" aria-labelledby={`${baseId}-children`}>
+        <label id={`${baseId}-children`}>Children ({children.length}/10)</label>
         {children.map((child: any, i: number) => (
           <div key={child._id || i} style={{ background: "var(--dc-bg-tertiary)", padding: 8, borderRadius: 4, marginBottom: 4 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: expandedIdx === i ? 8 : 0 }}>
@@ -715,6 +757,7 @@ function ContainerProps({ comp, mode, pages, channels, roles, boardResponses, up
         ))}
         {children.length < 10 && (
           <select
+            aria-label="Add child"
             value=""
             onChange={(e) => { if (e.target.value) addChild(e.target.value); }}
             style={{ fontSize: 12, marginTop: 4 }}
@@ -736,6 +779,7 @@ function ContainerChildEditor({ child, mode, pages, channels, roles, boardRespon
       return (
         <div className="property-group">
           <textarea
+            aria-label="Content (Markdown)"
             value={child.content || ""}
             onChange={(e) => onChange({ content: e.target.value })}
             maxLength={4000}
@@ -763,14 +807,20 @@ function ContainerChildEditor({ child, mode, pages, channels, roles, boardRespon
 
 function MediaGalleryProps({ comp, update }: { comp: any; update: (p: any) => void }) {
   const items = comp.items || [];
+  const baseId = useId();
 
   return (
-    <div className="property-group">
-      <label>Media Items (1-10)</label>
+    <div className="property-group" role="group" aria-labelledby={`${baseId}-items`}>
+      <label id={`${baseId}-items`}>Media Items (1-10)</label>
       {items.map((item: any, i: number) => (
-        <div key={i} style={{ background: "var(--dc-bg-tertiary)", padding: 6, borderRadius: 4, display: "flex", flexDirection: "column", gap: 4 }}>
+        <div
+          key={i}
+          role="group"
+          aria-labelledby={`${baseId}-item-${i}`}
+          style={{ background: "var(--dc-bg-tertiary)", padding: 6, borderRadius: 4, display: "flex", flexDirection: "column", gap: 4 }}
+        >
           <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span style={{ fontSize: 11, color: "var(--dc-text-muted)" }}>Item {i + 1}</span>
+            <span id={`${baseId}-item-${i}`} style={{ fontSize: 11, color: "var(--dc-text-muted)" }}>Item {i + 1}</span>
             {items.length > 1 && (
               <button
                 style={{ background: "none", border: "none", color: "var(--dc-button-danger)", cursor: "pointer", fontSize: 12 }}
@@ -785,6 +835,7 @@ function MediaGalleryProps({ comp, update }: { comp: any; update: (p: any) => vo
           </div>
           <input
             type="text"
+            aria-label="Image URL"
             value={item.media || ""}
             onChange={(e) => {
               const ni = [...items];
@@ -795,6 +846,7 @@ function MediaGalleryProps({ comp, update }: { comp: any; update: (p: any) => vo
           />
           <input
             type="text"
+            aria-label="Description (optional)"
             value={item.description || ""}
             onChange={(e) => {
               const ni = [...items];
