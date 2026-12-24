@@ -16,6 +16,9 @@ import type {
   SettingsPatch,
   GuildSettings,
   SaveNotice,
+  ColorSetsSave,
+  ColorSetsSaveResult,
+  ColorSetsState,
   StaffMe,
   StaffServerList,
   StaffSummary,
@@ -182,6 +185,19 @@ export const api = {
         body: JSON.stringify(patch),
       },
     ),
+  // Color Sets' own Save (round G3b, 2026-12-23). 400: a refusal in the panel's words
+  // (`ColorSetRefusal`); 409: `{confirmations}` to ask once, then send again with
+  // `confirmed: true`; 503: `ColorSetsFailure`. Each is read from the error's `body.detail`.
+  saveColorSets: (guildId: string, body: ColorSetsSave) =>
+    apiFetch<ColorSetsSaveResult>(`/api/guilds/${guildId}/settings/color-sets`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  // The starter palettes, once, for a server with a default color and none handed out yet.
+  seedColorSets: (guildId: string) =>
+    apiFetch<{ color_sets: ColorSetsState }>(`/api/guilds/${guildId}/settings/color-sets/seed`, {
+      method: "POST",
+    }),
 
   auditLog: (
     guildId: string,

@@ -42,6 +42,7 @@ from dashboard._engine.permissions import (
 )
 from dashboard.auth.dependencies import get_current_user
 from dashboard.auth.panel_role import require_panel_access
+from dashboard.routers.color_sets import color_sets_answer
 from storage.log import get_logger
 
 _PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -68,7 +69,8 @@ router = APIRouter(tags=["settings"])
 # excluded - the builder route owns that field. embed is editable since round G3a
 # (owner ruling 2026-12-23, "the dashboard gets all of the panel's Embed Settings"),
 # saved leaf by leaf through storage/settings/embed_rules.py (``_embed_save`` below);
-# its Color Sets keys stay out until round G3b.
+# its Color Sets keys stay out of it: Color Sets have their own draft and Save since
+# round G3b (``routers/color_sets.py``).
 _MUTABLE_SECTIONS: frozenset[str] = frozenset({
     "roles",
     "server",
@@ -111,8 +113,10 @@ _SECTION_EXCLUDED_KEYS: dict[str, frozenset[str]] = {
     # unknown field and Panel Access Roles could not be saved.
     "roles": frozenset({"tiers", "mod_role_ids"}),
     # The server default color and the free colors switch belong to Color Sets, which
-    # the panel alone edits until round G3b (with the Color Set collections); kept out
-    # of the answer and refused on a save until then.
+    # the dashboard saves through its own route with the Color Set collections since
+    # round G3b (``routers/color_sets.py``, the answer's top-level ``color_sets``); kept
+    # out of ``config.embed`` and refused on a settings save, so the Embed Settings save
+    # never carries them.
     "embed": frozenset({"default_color", "free_color_access"}),
 }
 
@@ -552,6 +556,9 @@ async def get_settings(guild_id: str, session: dict = Depends(get_current_user))
         "panel_role": role,
         "tag_tracker_available": await _tag_tracker_available(gid),
         "layout": settings_layout(),
+        # Color Sets (round G3b): the default color, Free colors and the sets, beside the
+        # config, saved through their own route; None when they could not be read.
+        "color_sets": await color_sets_answer(gid),
     }
 
 

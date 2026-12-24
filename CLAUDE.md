@@ -498,7 +498,7 @@ TheHost's; unset means every house press reads as unavailable.
   dashboard parity case changed with these checks.
 - **Embed Settings' rules are declared once, and the dashboard saves the section leaf by
   leaf** (round G3a, 2026-12-23, owner ruling "the dashboard gets all of the panel's Embed
-  Settings"; Color Sets follow in round G3b). `storage/settings/embed_rules.py` (no discord)
+  Settings"; Color Sets followed in round G3b, below). `storage/settings/embed_rules.py` (no discord)
   holds the tiers and the builder parts (keys read from the layout's Role Tier Mapping and
   Feature Access entries), `RETIRED_EMBED_FEATURES`, the limits (500 default, 1 to 4000,
   `validate_char_limit` is the panel's form validator), `TIER_ROLE_MAX` (25), and the
@@ -511,7 +511,8 @@ TheHost's; unset means every house press reads as unavailable.
   Mapping the one role-keyed map `embed.role_tier` (its tiers claim nothing, a tier picker
   rewrites the lists of every role it touches), each limit and each feature its own leaf.
   The settings PUT takes `embed` (`_SECTION_EXCLUDED_KEYS` keeps `default_color` /
-  `free_color_access` out until G3b) and hands it to `plan_dashboard_save`: one `$set` or
+  `free_color_access` out for good: since G3b they have their own route and Save, below)
+  and hands it to `plan_dashboard_save`: one `$set` or
   `$unset` per stored leaf that changes (a role's tier list, a tier's limit, a feature's
   tiers; the PUT gained `$unset` for this), a map stored as something other than an object
   written whole, one audit entry per changed top-level key, refusals in the panel's words
@@ -551,7 +552,8 @@ TheHost's; unset means every house press reads as unavailable.
   "What can I use" names each embed feature by the layout's Feature Access label
   (`embed_rules.feature_label`); its member-worded `FEATURE_LABELS` list is gone.
 - **Color Sets' rules and words are declared once** (round G3b step 1, 2026-12-23; the
-  dashboard half follows, with a draft and a Save button there, owner ruling 2026-12-23).
+  dashboard half is steps 4 and 5 below, with a draft and a Save button there, owner ruling
+  2026-12-23).
   `storage/settings/color_rules.py` (no discord, no database seam) holds the limits
   (`MAX_COLORS_PER_SET` 25, pinned equal to the builder's `MAX_SELECT_OPTIONS`; at least
   one color; name 50, colors text 500, default color text 50, the panel forms' limits),
@@ -596,7 +598,41 @@ TheHost's; unset means every house press reads as unavailable.
   entries, notices, `seed`, `confirmations` in the panel's words); the first refusal raises
   `ColorSaveRefused(set_key, title, body, code)`. A set's role pick holds at most
   `SET_ROLE_PICK_MAX` (25, the panel's picker) unless the list was already longer. Pinned by
-  `test_round_g3b3_codex.py`. No route or page uses it yet.
+  `test_round_g3b3_codex.py`.
+  **The dashboard's routes** (step 4, `dashboard/routers/color_sets.py`, mounted in `app.py`;
+  never `db_manager`, only `db.color_sets()` / `color_set_assignments()` / `guild_config()`).
+  The settings GET carries `color_sets` BESIDE `config` (never in `config.embed`; null when it
+  could not be read, the rest still loads; never seeds): the panel's view of the same data
+  (sets by name, each set's tiers of the five and its roles still on the server, `missing` by
+  `missing_targets`; an unreadable role list calls only a non-digit id missing), plus
+  `limits` and the panel's `words`. `PUT .../settings/color-sets` (fresh write gate) reads the
+  state fresh, plans, refuses 400 `{set, title, body, code}` in the panel's words (marks
+  stripped), checks every role a set gains as one of the server's per set (failing closed),
+  answers 409 `{confirmations}` and writes nothing unless the body says `confirmed: true`, then
+  writes in order: config `$set`, deletes (assignments first), inserts (a `DuplicateKeyError` is
+  Name Already Used), colors by compare-and-set (`color_store.update_color_set_colors_if`, the
+  filter holds the colors as read; a miss is Colors Changed, and the save stops there),
+  assignment deletes then upserts, then `claim_seed_and_seed` when the first default color was
+  set (a failed seed is logged, never fails the save). Audit: one entry per write that
+  happened, section `embed_settings`, key `color_tiers` (the panel's own), source "dashboard".
+  A write failing midway answers 503 `{message, applied, color_sets}` (`applied`: "config" and
+  each set key whose delete, insert or color change landed; assignment changes are re-applied
+  by the page over the fresh state); a race found during the writes answers the 400 with
+  `applied` and `color_sets` too. `POST .../color-sets/seed` hands out the palettes once.
+  Pinned by `test_round_g3b4_codex.py`.
+  **The page** (step 5): Color Sets is on both sides of the layout (its parts named "Default
+  color" / "Free colors" as the panel's dropdown names them). `colorSetsDraft.ts` (no React)
+  holds the draft, `buildSave` (only what changed; a set's tiers or roles only when they
+  changed, with what was shown) and `rebaseDraft` (a 400 race or a 503 carried over the fresh
+  state); `ColorSetsEditor.tsx` holds `useColorSets` and the drawing. The renderers draw it in
+  the panel's order: `embed.default_color` (the setup text while unset), then
+  `embed.free_color_access`, whose trailing pieces are the sets, Create a set and **Save
+  Color Sets** (the group has no intro). One confirm dialog (the engine `ConfirmDialog`)
+  lists the server's texts and resends with `confirmed`; a refusal is drawn on its set's
+  card. The page's unsaved guard and the rail's "Unsaved" badge count the draft
+  (`entryDirty`), and `entrySaves` leaves `COLOR_SET_PATHS` out, so the Embed Settings save
+  never carries them. Pinned by `test_round_g3b5_codex.py` (the draft functions run under
+  node against the real route).
 - **Render bespoke flows through `cog._rebind_session_view(ctx.session, layout)`.** A freshly
   built `LayoutView` otherwise loses the panel's author lock and runs on its own 300s timeout
   instead of the session's shared idle timer. (The vendored `info_action` does not do this -
@@ -673,9 +709,8 @@ TheHost's; unset means every house press reads as unavailable.
   never set). The Admin Channel carries the staff copy's manifest need (View Channel, Send
   Messages, Embed Links, on the Suggestions feature), in `SETTING_FEATURES` too, so both
   sides refuse the same channels in the same words. Panel only: the actions and status
-  screens, and Embed Settings' Color Sets until round G3b
-  (`test_the_one_sided_entries_are_the_known_ones` lists them; the rest of Embed Settings is
-  on both since round G3a, below). Pinned by `test_round_g2_codex.py`; panel parity class (n), `round_g2`
+  screens (`test_the_one_sided_entries_are_the_known_ones` lists them; Embed Settings is on
+  both since round G3a, its Color Sets since round G3b, above). Pinned by `test_round_g2_codex.py`; panel parity class (n), `round_g2`
   markers unwound first by `unwind_round_g2`; dashboard kind `staff_copy_need`. Delete
   Server Data is a Danger Zone entry that explains the action and points to the panel (no
   delete route). A new dashboard field is a layout entry plus a renderer:

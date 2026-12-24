@@ -180,6 +180,39 @@ async def update_color_set_colors(sets: Any, guild_id: Any, set_id: str,
     )
 
 
+async def update_color_set_colors_if(sets: Any, guild_id: Any, set_id: str,
+                                     colors_before: list[dict],
+                                     colors: list[dict]) -> Optional[bool]:
+    """Replace a set's colors only while they are still ``colors_before`` (as
+    ``normalize_colors`` reads them): the compare-and-set of the dashboard's save (round
+    G3b step 4), so a change another admin made since the page's draft was judged is never
+    written over.
+
+    The set is read, its colors compared, and the write's filter carries the stored colors
+    exactly as read (or "no colors field" when it had none), so a change that lands between
+    the read and the write makes the write match nothing. Answers True when the set now
+    holds ``colors`` (written here, or already so, which also covers a retried write that
+    had landed), False when its colors changed underneath, None when the server has no such
+    set. A failed call raises, as every call here does."""
+    from bson import ObjectId
+
+    query = {"_id": ObjectId(set_id), "guild_id": str(guild_id)}
+    doc = await _find_one(sets, query)
+    if not doc:
+        return None
+    current = normalize_colors(doc.get("colors", []))
+    if current != colors_before:
+        return current == colors
+    guard = dict(query)
+    guard["colors"] = doc["colors"] if "colors" in doc else {"$exists": False}
+    if await _update_one(sets, guard, {"$set": {"colors": colors}}):
+        return True
+    doc = await _find_one(sets, query)
+    if not doc:
+        return None
+    return normalize_colors(doc.get("colors", [])) == colors
+
+
 async def delete_color_set(sets: Any, assignments: Any, guild_id: Any, set_id: str) -> bool:
     """Delete a set's assignments, then the set; True when the set was deleted."""
     from bson import ObjectId
@@ -315,5 +348,6 @@ __all__ = [
     "list_assignments",
     "list_color_sets",
     "update_color_set_colors",
+    "update_color_set_colors_if",
     "upsert_assignment",
 ]

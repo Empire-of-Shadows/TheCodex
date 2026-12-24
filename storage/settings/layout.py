@@ -197,11 +197,14 @@ LAYOUT = Layout(entries=(
     )),
 
     # On both sides since round G3a (owner ruling 2026-12-23, "the dashboard gets all of the
-    # panel's Embed Settings"); Color Sets joins the dashboard in round G3b. Each entry
+    # panel's Embed Settings"); Color Sets joined the dashboard in round G3b, with a draft
+    # and a Save of its own there (owner ruling 2026-12-23). Each entry
     # claims what it really writes: the role-to-tier map is ONE stored map keyed by role id
     # (a tier picker rewrites the lists of every role it touches), so Role Tier Mapping
     # claims it and its tiers claim nothing of their own; a limit and a feature are one
-    # stored leaf each.
+    # stored leaf each. Color Sets' two values carry the names the panel's Color Sets
+    # dropdown gives them (`admin/views/color_views.py`); the sets themselves live in their
+    # own collections, not in the config, so no layout path claims them.
     Feature("embed_settings", "Embed Settings", switch="embed.enabled", items=(
         Item("role_tiers", "Role Tier Mapping", kind="group",
              parts=(Part("embed.role_tier"),),
@@ -212,8 +215,9 @@ LAYOUT = Layout(entries=(
                  Item(t, f"{_tier_label(t)} Limit",
                       parts=(Part(f"embed.description_limits.tier_limits.{t}"),))
                  for t in _TIERS)),
-        Item("color_tiers", "Color Sets", kind="group", sides=_PANEL_ONLY,
-             parts=(Part("embed.default_color"), Part("embed.free_color_access"))),
+        Item("color_tiers", "Color Sets", kind="group",
+             parts=(Part("embed.default_color", "Default color"),
+                    Part("embed.free_color_access", "Free colors"))),
         Item("feature_access", "Feature Access", kind="group",
              children=tuple(Item(key, label, parts=(Part(f"embed.feature_access.{key}"),))
                             for key, label in _EMBED_FEATURES)),

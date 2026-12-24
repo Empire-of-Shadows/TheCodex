@@ -45,6 +45,14 @@ import {
   WYR_SOURCE_OPTIONS,
 } from "./options";
 import { NO_SERVER_TAGS, hasValue, type FieldErrors } from "./requirements";
+import {
+  ColorDefaultField,
+  ColorFreeField,
+  ColorSetsEditor,
+  ColorSetsUnavailable,
+  ColorSetupNotice,
+  type ColorSetsController,
+} from "./ColorSetsEditor";
 
 /*
  * The settings form's fields, one renderer per entry of the settings layout.
@@ -116,6 +124,8 @@ export interface RenderContext {
   /** Embed Settings' tiers in order, `[key, label]`, read from the layout's Role Tier
    *  Mapping entries (so the tiers and their names are declared once). */
   embedTiers: [string, string][];
+  /** Color Sets' draft and their own Save (round G3b, `useColorSets`). */
+  colorSets: ColorSetsController;
 }
 
 /** A way out of a locked section, one per setting that is on or set (round E3): a
@@ -258,6 +268,12 @@ export const SEARCH_TEXT: Record<string, readonly string[]> = {
     "Character limit",
     "Used only when no tier limit applies to the member.",
     "Open to everyone who can use /embed until one of the chosen tiers has roles.",
+    "Color sets",
+    "Palette",
+    "Embed colors",
+    "Server default color",
+    "Create a set",
+    "Save Color Sets",
   ],
   delete_server_data: ["Reset", "Delete", "Wipe"],
 };
@@ -1089,7 +1105,8 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
 
     // -- Embed Settings (round G3a, 2026-12-23) --------------------------------------------
     // No lock, as on the panel: every section shows and saves while Embed creation is off
-    // (the switch covers /embed create only). Color Sets stay on the panel until round G3b.
+    // (the switch covers /embed create only). Color Sets are here too since round G3b,
+    // with a draft and a Save of their own (below).
     "embed.enabled": () => [
       field(
         <SettingSwitch
@@ -1100,12 +1117,6 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           onChange={(v) => setEmbed({ enabled: v })}
           description="Covers /embed create only: /embed edit, /embed colors, /embed features and Clone Embed keep working while it is off, and no setting is deleted."
         />,
-      ),
-      block(
-        <p className="muted" style={{ margin: 0 }}>
-          Color sets are still changed in the admin panel in Discord for now: use{" "}
-          <code>/admin panel</code> and open Embed Settings there.
-        </p>,
       ),
     ],
     "embed.role_tier": () =>
@@ -1131,6 +1142,28 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           description="Used only when no tier limit applies to the member."
         />,
       ),
+    // -- Color Sets (round G3b, 2026-12-23, owner ruling: a draft and a Save of their own)
+    // Drawn in the panel's order: the default color, Free colors, then the sets, Create a
+    // set and Save Color Sets as the trailing pieces of the Free colors renderer (the group
+    // has no intro). While no default color is stored, the panel's setup text and the
+    // default color box are all there is, with the Save. These values are never part of
+    // the Embed Settings save (`COLOR_SET_PATHS`, left out by `entrySaves`).
+    "embed.default_color": (t) => {
+      const cs = ctx.colorSets;
+      if (!cs.state || !cs.draft) return cs.unreadable ? block(<ColorSetsUnavailable />) : null;
+      return [
+        ...(cs.state.default_color === null ? [block(<ColorSetupNotice state={cs.state} />)] : []),
+        field(<ColorDefaultField c={cs} label={t.label} />),
+      ];
+    },
+    "embed.free_color_access": (t) => {
+      const cs = ctx.colorSets;
+      if (!cs.state || !cs.draft) return null;
+      return [
+        ...(cs.state.default_color === null ? [] : [field(<ColorFreeField c={cs} label={t.label} />)]),
+        block(<ColorSetsEditor c={cs} tiers={ctx.embedTiers} roles={roles} />),
+      ];
+    },
     basic_embed: featureEntry,
     title_link: featureEntry,
     author_line: featureEntry,

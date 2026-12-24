@@ -726,7 +726,8 @@ export interface EmbedDescriptionLimits {
 }
 
 /** Embed Settings (round G3a, 2026-12-23). Color Sets (`default_color`,
- *  `free_color_access`) stay on the panel until round G3b and are not sent. */
+ *  `free_color_access`) are never part of it: since round G3b they have a draft and a
+ *  Save of their own (`ColorSetsState`, `api.saveColorSets`). */
 export interface EmbedSection {
   enabled: boolean;
   /** Role id -> the tiers that role is in (one role can be in several). */
@@ -742,6 +743,115 @@ export interface EmbedSection {
 export interface SaveNotice {
   tone: "success" | "warning";
   text: string;
+}
+
+// ── Color Sets (round G3b, 2026-12-23: a draft and a Save of their own) ─────
+
+export interface ColorSetColor {
+  name: string;
+  value: number;
+}
+
+/** An assignment that no longer gives anyone the set (what Remove missing removes). */
+export interface ColorSetTarget {
+  type: "tier" | "role";
+  id: string;
+  label: string;
+}
+
+/** One saved set as the panel shows it: its tiers (of the five) and its roles still on
+ *  the server. */
+export interface ColorSetView {
+  id: string;
+  name: string;
+  colors: ColorSetColor[];
+  tiers: string[];
+  roles: string[];
+  missing: ColorSetTarget[];
+}
+
+/** The panel's numbers, from storage/settings/color_rules.py (the page hard-codes none). */
+export interface ColorSetLimits {
+  max_colors_per_set: number;
+  min_colors_per_set: number;
+  set_name_min: number;
+  set_name_max: number;
+  colors_text_max: number;
+  default_color_text_max: number;
+  set_role_pick_max: number;
+}
+
+/** The panel's texts the page shows, without their Discord marks. */
+export interface ColorSetWords {
+  setup_title: string;
+  setup_body: string[];
+  free_on: string;
+  free_off: string;
+  colors_hint: string;
+  unnamed_set: string;
+}
+
+/** `color_sets` of the settings answer, and of every Color Sets save. */
+export interface ColorSetsState {
+  /** "#RRGGBB", or null while no default color is stored (the setup step). */
+  default_color: string | null;
+  free_color_access: boolean;
+  /** Whether the starter palettes were handed out (or the server already had sets). */
+  seeded: boolean;
+  sets: ColorSetView[];
+  limits: ColorSetLimits;
+  words: ColorSetWords;
+}
+
+/** One set of a save: a new one (`id` null) or a change to a saved one. */
+export interface ColorSetSaveEntry {
+  key: string;
+  id: string | null;
+  name?: string;
+  colors_text?: string;
+  /** `[place, value]` of each color to remove, as loaded. */
+  removed?: [number, number][];
+  add_text?: string;
+  tiers?: string[];
+  shown_tiers?: string[];
+  roles?: string[];
+  shown_roles?: string[];
+  remove_missing?: boolean;
+  deleted?: boolean;
+}
+
+/** PUT /guilds/{id}/settings/color-sets. */
+export interface ColorSetsSave {
+  default_color_text?: string;
+  free_color_access?: boolean;
+  sets?: ColorSetSaveEntry[];
+  /** Sent after the admin agreed to the confirmations a 409 answered. */
+  confirmed?: boolean;
+}
+
+export interface ColorSetsSaveResult {
+  color_sets: ColorSetsState;
+  notices: SaveNotice[];
+}
+
+/** A 400 refusal, in the panel's words, naming the set it is about (null: the page). A
+ *  change another admin made first, found during the writes, also says what was applied
+ *  and the state now. */
+export interface ColorSetRefusal {
+  set: string | null;
+  title: string;
+  body: string;
+  code: string;
+  applied?: string[];
+  color_sets?: ColorSetsState | null;
+}
+
+/** A 503: some writes could not be made. What was applied, and the state now (null when
+ *  it could not be read either). */
+export interface ColorSetsFailure {
+  message: string;
+  applied: string[];
+  color_sets: ColorSetsState | null;
 }
 
 export interface GuildSettings {
@@ -775,6 +885,9 @@ export interface SettingsResponse {
   /** The settings layout (round G1b, 2026-12-23): the rail, the order and the names, read
    *  through the engine's `asSettingsLayout` (`_engine/api/layout.ts`). */
   layout?: unknown;
+  /** Color Sets (round G3b, 2026-12-23), beside the config, never inside `config.embed`;
+   *  null when they could not be read (the rest of the page still loads). */
+  color_sets?: ColorSetsState | null;
 }
 
 // ── Fleet staff dashboard ─────────────────────────────────────────────────

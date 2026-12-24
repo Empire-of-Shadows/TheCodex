@@ -41,6 +41,8 @@ import { sectionErrors, sectionNotes, sectionProblems } from "../components/sett
 import ContextColumn from "../components/settings/ContextColumn";
 import { SEARCH_TEXT, settingsRenderers } from "../components/settings/sections";
 import { refusedDraft, refusedShapeOf } from "../components/settings/refusedDraft";
+import { useColorSets } from "../components/settings/ColorSetsEditor";
+import { COLOR_SET_PATHS } from "../components/settings/colorSetsDraft";
 
 /*
  * Admin settings.
@@ -125,6 +127,9 @@ const SECTION_FEATURES: Record<Slug, readonly string[]> = {
 /** What a settings save answers. */
 type SaveResult = Awaited<ReturnType<typeof api.saveSettings>>;
 
+/** The entry that draws Color Sets (round G3b). */
+const COLOR_SETS_ENTRY: Slug = "embed_settings";
+
 /** One Save button: the values of one config section an entry draws. */
 interface EntrySave {
   section: SettingsSection;
@@ -153,11 +158,13 @@ function holderLabel(feature: LayoutFeature, path: string): string {
 /**
  * An entry's Save buttons: the layout's paths it draws, grouped by config section in the
  * order they come, each section's keys as far as the settings answer has them (a builder's
- * value, such as the greeting, is not one).
+ * value, such as the greeting, is not one). Color Sets' two values are never one of them:
+ * they have their own draft and Save Color Sets (round G3b, `useColorSets`).
  */
 function entrySaves(feature: LayoutFeature, config: GuildSettings): EntrySave[] {
   const bySection = new Map<SettingsSection, { keys: string[]; first: string }>();
   for (const path of savedPaths(feature)) {
+    if (COLOR_SET_PATHS.includes(path)) continue;
     const [section, key] = path.split(".") as [SettingsSection, string];
     const stored = (config as unknown as Record<string, Record<string, unknown> | undefined>)[section];
     if (!stored || !key || !(key in stored)) continue;
@@ -327,6 +334,9 @@ export default function AdminSettingsPage() {
   // the missing permissions and Grant permissions beside it. Read again after every save
   // that went through, since a save changes what a switch would need.
   const switchReadiness = useSwitchReadiness(guildId);
+  // Color Sets' draft and their own Save (round G3b, 2026-12-23, owner ruling): drawn in
+  // Embed Settings, judged by `PUT .../settings/color-sets`, never by the settings save.
+  const colorSets = useColorSets(guildId, resp ? resp.color_sets ?? null : undefined);
 
   useEffect(() => {
     api.me().then(setUser).catch(() => {});
@@ -400,13 +410,20 @@ export default function AdminSettingsPage() {
     JSON.stringify(pick(sectionOf(draft, s.section), s.keys)) !==
       JSON.stringify(pick(sectionOf(resp.config, s.section), s.keys));
 
+  /** Whether an entry holds unsaved edits: its Save buttons' values, and for Embed
+   *  Settings also Color Sets' draft. */
+  const entryDirty = (feature: LayoutFeature): boolean =>
+    resp !== null &&
+    (entrySaves(feature, resp.config).some(saveDirty) ||
+      (feature.key === COLOR_SETS_ENTRY && colorSets.dirty));
+
   // Any entry with unsaved edits, by the same comparison as the Save buttons (here
   // because a hook cannot follow the early returns). A server switch from the picker
   // drops the draft, so it asks first.
   useUnsavedGuard(
     resp !== null &&
       draft !== null &&
-      features.some((f) => entrySaves(f, resp.config).some(saveDirty)),
+      features.some(entryDirty),
   );
 
   // The loading and failure branches carry the same shell as the loaded page:
@@ -607,6 +624,7 @@ export default function AdminSettingsPage() {
     tagWasOn: resp.config.tag_tracker.enabled,
     adminHref,
     embedTiers,
+    colorSets,
   });
 
   const goTo = (next: Slug) => {
@@ -622,7 +640,8 @@ export default function AdminSettingsPage() {
 
   const requestSlug = (next: Slug) => {
     if (next === slug) return;
-    if (activeDirty) {
+    // Color Sets' draft counts too: their own Save, the same warning (round G3b).
+    if (entryDirty(active)) {
       setPendingSlug(next);
       return;
     }
@@ -681,7 +700,7 @@ export default function AdminSettingsPage() {
               searchText={SEARCH_TEXT}
               badge={(key) => {
                 const feature = features.find((f) => f.key === key);
-                const dirty = feature ? entrySaves(feature, resp.config).some(saveDirty) : false;
+                const dirty = feature ? entryDirty(feature) : false;
                 return dirty ? { text: "Unsaved", tone: "warn" } : railBadge(key, draft);
               }}
               after={{

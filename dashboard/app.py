@@ -29,6 +29,7 @@ from dashboard.routers.docs import router as docs_router
 from dashboard.routers.public_stats import router as public_stats_router
 from dashboard.routers.audit_log import router as audit_log_router
 from dashboard.routers.settings import router as settings_router
+from dashboard.routers.color_sets import router as color_sets_router
 from dashboard.routers.overview import router as overview_router
 from dashboard.routers.user_data import router as user_data_router
 from dashboard.routers.entitlements import router as entitlements_router
@@ -138,6 +139,10 @@ app.include_router(docs_router, prefix="/api")
 app.include_router(public_stats_router, prefix="/api")
 app.include_router(audit_log_router, prefix="/api")
 app.include_router(settings_router, prefix="/api")
+# Color Sets' own draft save and the starter palettes (round G3b): PUT
+# /guilds/{id}/settings/color-sets and POST /guilds/{id}/settings/color-sets/seed, both
+# behind the write gate (fresh) and the CSRF middleware like every mutating request.
+app.include_router(color_sets_router, prefix="/api")
 app.include_router(overview_router, prefix="/api")
 app.include_router(user_data_router, prefix="/api")
 app.include_router(entitlements_router, prefix="/api")

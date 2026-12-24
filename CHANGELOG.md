@@ -1,5 +1,30 @@
 # Changelog
 
+## [Unreleased] - 2026-12-23 (dashboard when Discord cannot be reached)
+
+### Fixed
+- **The dashboard no longer fails with a server error when Discord cannot be reached.**
+  If Discord did not answer at all (a dropped connection or a timeout), a page or a save
+  that needed to ask it something could fail outright. It now behaves as it already did
+  when Discord answered with nothing useful: the page still loads, a list that could not
+  be read comes up empty, and a save that could not be checked says so and can be tried
+  again.
+
+## [Unreleased] - 2026-12-23 (color sets on the dashboard)
+
+### Added
+- **Color Sets can now be managed on the dashboard.** Under Embed Settings you can set the
+  server default color, switch Free colors on or off, create color sets, add or remove
+  colors, choose which tiers and roles can use each set, clear assignments that no longer
+  do anything, and delete sets, with the same names, limits and messages as in
+  `/admin panel`. Your changes are kept as a draft until you press **Save Color Sets**, so
+  nothing changes on the server until you do. If the save includes something that cannot
+  be undone (deleting a set, removing colors, clearing assignments, or turning Free colors
+  on), you are asked to confirm once, with each change listed. If something cannot be
+  saved, the message appears on the set it is about and everything you typed stays.
+- A server setting its first default color on the dashboard gets the same starter
+  palettes as in `/admin panel`.
+
 ## [Unreleased] - 2026-12-23 (color set names)
 
 ### Changed
