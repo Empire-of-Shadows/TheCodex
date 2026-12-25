@@ -267,7 +267,7 @@ export const SEARCH_TEXT: Record<string, readonly string[]> = {
     "Tiers do not include each other, so add a role to every tier it should unlock.",
     "Character limit",
     "Used only when no tier limit applies to the member.",
-    "Open to everyone who can use /embed until one of the chosen tiers has roles.",
+    "Only members in the chosen tiers can use this.",
     "Color sets",
     "Palette",
     "Embed colors",
@@ -405,7 +405,9 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           else delete next[t.key];
           setEmbed({ feature_access: next });
         }}
-        description="Open to everyone who can use /embed until one of the chosen tiers has roles. Tick no tier to leave it open to everyone."
+        // A tier can be chosen only while it holds a role: the save refuses one with
+        // none ("Tier Not Configured", owner ruling 2026-12-23).
+        description="Only members in the chosen tiers can use this. Tick no tier to leave it open to everyone who can use /embed."
       />,
     );
 

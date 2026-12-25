@@ -302,8 +302,9 @@ class SetupGatekeeper:
         """
         from ..views.base import build_notice_layout
 
-        # The words are declared once (storage/settings/embed_rules.py); the dashboard's
-        # save refuses a limit for an empty tier in the same words.
+        # The words are declared once (storage/settings/embed_rules.py): the refusal of a
+        # limit for an empty tier (panel form and dashboard save), without "Nothing was
+        # saved.", since a pick has not tried to save anything yet.
         title, body = tier_gate_notice(tier_name)
         return build_notice_layout(title, body)
 

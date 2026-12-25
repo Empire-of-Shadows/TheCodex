@@ -512,7 +512,7 @@ export default function AdminSettingsPage() {
       ? entrySaves(feature, result.config).find((s) => s.section === section)?.name ?? feature.label
       : section;
     // What the save has to add, as the panel's followups (Embed Settings: Embed creation
-    // switched on by a first tier save, tiers chosen that hold no role yet).
+    // switched on by a first tier save; a tier chosen that holds no role is refused).
     setMessage({ kind: "success", text: `Saved ${name}.`, notices: result.notices });
     // A save can go through and still have something to say (a ping role Discord will
     // not ping yet): shown under the entry with the confirmation, never instead of

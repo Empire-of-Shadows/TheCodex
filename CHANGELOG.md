@@ -1,5 +1,26 @@
 # Changelog
 
+## [Unreleased] - 2026-12-24 (Embed Settings refuses a tier with no roles)
+
+### Changed
+- **Embed Settings now refuses a tier that has no roles, and says why.** Giving a feature
+  or a color set a tier that no role unlocks used to save anyway and then warn you. Now
+  nothing is saved, and the message names the tier and tells you to give it a role in
+  Role Tier Mapping first. This works the same in the Discord admin panel and on the
+  dashboard, and it uses the same words as the description limit, which already worked
+  this way. A tier that was already saved is never refused, and you can always remove a
+  tier or clear the setting.
+- **The message for a description limit on a tier with no roles is shorter.** It is now
+  the same one sentence used everywhere else.
+- **A tier that is still in use keeps its last role.** If you take the last role off a
+  tier while its description limit, a Feature Access setting or a color set still uses
+  that tier, nothing is saved and the message lists what still uses it. This works the
+  same with the Clear button in the Discord admin panel and on the dashboard. On the
+  dashboard you can take the tier off its description limit and its Feature Access
+  settings in the same save; a color set has its own Save Color Sets button, so save that
+  first. In the panel, remove them first and then press Clear. If the bot cannot check what uses the tier at that moment, it
+  refuses and asks you to try again, so nothing is left half set up.
+
 ## [Unreleased] - 2026-12-24 (house buttons in the guide and the greeting)
 
 ### Added

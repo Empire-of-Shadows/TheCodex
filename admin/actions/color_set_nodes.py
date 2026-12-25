@@ -75,8 +75,9 @@ from ..views.color_views import (
 )
 from .color_set_actions import ColorSetActions
 from .embed_config_actions import EmbedConfigActions
-from .embed_section_nodes import fit_option_text, warn_tiers_without_roles
+from .embed_section_nodes import fit_option_text, refused_tiers
 from ..flow import PanelFlow
+from storage.settings.embed_rules import TIER_SUBJECT_COLOR_SET, tier_not_configured
 
 from Features.ce_utilities.color_normalizer import color_int_to_hex
 # The limits, the checks and every refusal, notice and confirmation of this section are
@@ -866,7 +867,14 @@ class _ColorSetsSection(PanelFlow):
         select did not show (added by another admin after it was drawn, or a tier id
         that is not one of the five) is never removed from here. Assignments that stay
         are not touched, so anything stored on them (``override_mode`` and the rest)
-        is kept."""
+        is kept.
+
+        A tier the pick ADDS that holds no role refuses the whole pick (owner ruling
+        2026-12-23, confirmed 2026-12-24: such a save is refused, saying why): the
+        section is redrawn from stored values, then the reason follows privately, and
+        nothing is written or audited. A tier the set already had never blocks, and
+        taking tiers away is never refused. Judged on fresh state; a read that failed
+        judges nothing."""
         await self.cog._ack(interaction, NODE_KEY)
         if not self._allowed(interaction):
             await self.draw(interaction)
@@ -879,15 +887,18 @@ class _ColorSetsSection(PanelFlow):
         stored = await ColorSetActions.list_assignments(self.guild.id, set_id=set_id)
         current = [a["target_id"] for a in stored if a.get("target_type") == "tier"]
         change = plan_tier_change(current, picked, shown)
-        wanted = change.wanted
+
+        empty = await refused_tiers(self.guild.id, change.to_add, lambda _embed: current)
+        if empty:
+            await self.draw(interaction)
+            await self._notice(interaction, *tier_not_configured(empty, TIER_SUBJECT_COLOR_SET))
+            return
 
         entries, failed = await self._apply_assignments(set_id, "tier", change.to_add, change.to_remove)
         await self._after_writes(interaction, entries)
         await self.draw(interaction)
         if failed:
             await self._failure_notice(interaction, *failed_tiers_body(failed))
-        if entries and wanted:
-            await warn_tiers_without_roles(interaction, self.guild.id, wanted, subject="this color set")
 
     async def _save_roles(
         self, interaction: discord.Interaction, set_id: str, picked: list, shown: list,

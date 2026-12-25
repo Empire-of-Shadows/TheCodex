@@ -747,7 +747,8 @@ export interface EmbedSection {
 }
 
 /** A line the save answers for the page (the panel's followups): Embed creation switched
- *  on by a first tier save, or tiers chosen that hold no role yet. */
+ *  on by a first tier save, or Color Sets lines skipped or colors already present. (A tier
+ *  chosen that holds no role is refused since 2026-12-24, never a notice.) */
 export interface SaveNotice {
   tone: "success" | "warning";
   text: string;

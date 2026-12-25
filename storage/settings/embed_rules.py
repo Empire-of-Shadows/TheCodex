@@ -13,9 +13,12 @@ written once:
   (``validate_char_limit``, the panel's form validator), 500 when never set, a tier holds
   at most 25 roles (the panel's role picker), a feature takes at most every tier.
 - The panel's words that the dashboard repeats: the message when the first tier save
-  switches Embed creation on (``AUTO_ENABLED_MESSAGE``), the "Tier Not Configured" notice
-  (``tier_gate_notice``) and the warning about chosen tiers with no roles
-  (``tiers_without_roles_warning``); ``plain`` strips their Discord marks for the web page.
+  switches Embed creation on (``AUTO_ENABLED_MESSAGE``), the "Tier Not Configured" refusal
+  of a tier with no role for a limit, a feature or a color set (``tier_not_configured``,
+  owner ruling 2026-12-23, confirmed 2026-12-24: such a save is refused, not warned about;
+  ``tier_gate_notice`` is its form on pick) and the "Tier Still In Use" refusal of a save
+  that takes a used tier's last role (``tier_still_in_use``); ``plain`` strips their
+  Discord marks for the web page.
 - ``resolve_embed``: the ``embed`` section as the bot reads it (``GuildConfig.from_dict``),
   and ``plan_dashboard_save``: what a dashboard save of the section writes, leaf by leaf,
   refusing in the panel's words what the panel refuses.
@@ -86,20 +89,75 @@ AUTO_ENABLED_MESSAGE = (
 )
 
 
-def tier_gate_notice(tier: str) -> tuple[str, str]:
-    """The panel's "Tier Not Configured" notice for a tier setting picked while the tier
-    holds no role: ``(title, body)``."""
-    name = tier_label(tier) if tier in TIERS else tier.replace("_", " ").title()
+# -- A save naming a tier with no role is refused, with the reason ---------------------------
+#
+# Owner ruling 2026-12-23, confirmed 2026-12-24: a save that is or would be a problem is
+# REFUSED, on the dashboard and in the panel alike, and the refusal says why. A tier with
+# no role grants nothing, so a description limit for it, a feature limited to it or a color
+# set given to it would be dead configuration: one sentence says so for all three, on both
+# surfaces (``plain`` for the dashboard).
+
+#: The title of the refusal of a tier with no role.
+TIER_NOT_CONFIGURED_TITLE = "Tier Not Configured"
+
+#: What a save does with a tier, by subject: ``(what it cannot be, how to finish)``.
+TIER_SUBJECT_LIMIT = "limit"
+TIER_SUBJECT_FEATURE = "feature"
+TIER_SUBJECT_COLOR_SET = "color_set"
+_TIER_SUBJECTS: dict[str, tuple[str, str]] = {
+    TIER_SUBJECT_LIMIT: ("be given a description limit", "set the limit again"),
+    TIER_SUBJECT_FEATURE: ("be chosen for this feature", "choose {it} again"),
+    TIER_SUBJECT_COLOR_SET: ("be chosen for this color set", "choose {it} again"),
+}
+
+
+def _tier_name(tier: str) -> str:
+    return tier_label(tier) if tier in TIERS else str(tier).replace("_", " ").title()
+
+
+def _joined(names: list[str]) -> str:
+    """``A``, ``A and B``, ``A, B and C``."""
+    if len(names) <= 1:
+        return "".join(names)
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def tier_not_configured(tiers, subject: str, *, attempted: bool = True) -> tuple[str, str]:
+    """The refusal of ``tiers`` (tier keys, at least one) for ``subject`` (a
+    ``TIER_SUBJECT_*``) because they hold no role: ``(title, body)``. ``attempted``: a save
+    was refused, so the body says nothing was saved; False for the tier limit's gate on
+    pick, where nothing was tried yet."""
+    names = [_tier_name(t) for t in dict.fromkeys(tiers)]
+    if not names:
+        raise ValueError("tier_not_configured needs at least one tier")
+    cannot, finish = _TIER_SUBJECTS[subject]
+    one = len(names) == 1
     body = (
-        f"**{name}** has no roles assigned yet.\n\n"
-        "Settings for this tier have no effect until at least one role is "
-        "mapped to it - so saving here would create dead configuration.\n\n"
-        "**How to fix:**\n"
-        "Pick **Role Tier Mapping** on the Embed Settings page, then assign at least one "
-        f"role to {name}.\n\n"
-        f"_Once {name} has roles assigned, this setting will unlock._"
+        f"{_joined([f'**{n}**' for n in names])} {'has' if one else 'have'} no roles "
+        f"assigned, so {'it' if one else 'they'} cannot {cannot}."
     )
-    return "Tier Not Configured", body
+    if attempted:
+        body += " Nothing was saved."
+    body += (
+        f" Assign at least one role to {names[0] if one else 'each of ' + _joined(names)} in "
+        f"**Role Tier Mapping**, then {finish.format(it='it' if one else 'them')}."
+    )
+    return TIER_NOT_CONFIGURED_TITLE, body
+
+
+def added_tiers_without_roles(stored, wanted, held) -> list[str]:
+    """The tiers a save ADDS (in ``wanted``, not in ``stored``) that hold no role (not in
+    ``held``), in ``wanted``'s order. A tier already stored never blocks a save, and taking
+    tiers away is never refused."""
+    stored = set(stored or [])
+    held = set(held or [])
+    return [t for t in dict.fromkeys(wanted or []) if t not in stored and t not in held]
+
+
+def tier_gate_notice(tier: str) -> tuple[str, str]:
+    """The tier limit's gate on pick (a tier picked while it holds no role): the refusal's
+    sentence without "Nothing was saved.", since nothing was tried yet."""
+    return tier_not_configured([tier], TIER_SUBJECT_LIMIT, attempted=False)
 
 
 def tier_limit_opens(tier_has_roles: bool, limit_stored: bool) -> bool:
@@ -113,39 +171,94 @@ def tier_limit_refusal(tier: str, *, tier_has_roles: bool, clearing: bool) -> tu
     """The refusal of a save of ``tier``'s description limit, or None when it goes through
     (the panel's form submit and the dashboard's save both ask this). Clearing a limit
     always goes through; a value only while the tier holds a role (the "Tier Not
-    Configured" notice, ``(title, body)``)."""
+    Configured" refusal, ``(title, body)``)."""
     if clearing or tier_has_roles:
         return None
-    return tier_gate_notice(tier)
+    return tier_not_configured([tier], TIER_SUBJECT_LIMIT)
 
 
-def tiers_without_roles_warning(
-    tier_names: list[str],
-    *,
-    subject: str,
-    every_chosen_tier_empty: bool,
-    all_empty_note: str | None = None,
-) -> str:
-    """The panel's warning after tiers were chosen for ``subject`` and some of them hold
-    no role (``tier_names``, their labels, never empty). ``all_empty_note`` is added when
-    every chosen tier is empty."""
-    count = len(tier_names)
-    names = ", ".join(f"**{t}**" for t in tier_names)
-    message = (
-        f"\u26a0\ufe0f {names} {'has' if count == 1 else 'have'} no roles assigned yet - "
-        f"{'that tier' if count == 1 else 'those tiers'} will not grant access to {subject} "
-        "until roles are configured in **Role Tier Mapping**."
+#: The title of the refusal of a save that takes a used tier's last role (owner ruling
+#: 2026-12-24, "last-role removal in").
+TIER_STILL_IN_USE_TITLE = "Tier Still In Use"
+
+
+def tier_still_in_use(tier: str, *, limit: bool = False, features=(),
+                      color_sets=()) -> tuple[str, str] | None:
+    """The refusal of a save that leaves ``tier`` with no role while something still uses
+    it after the same save: its description limit (``limit``), the Feature Access entries
+    naming it (``features``, feature keys) and the color sets given to it (``color_sets``,
+    their names); ``(title, body)``, or None when nothing uses it. The panel's Clear and the
+    dashboard's save both ask this."""
+    uses: list[str] = []
+    if limit:
+        uses.append("its description limit")
+    uses += [f"{LAYOUT.label('embed_settings/feature_access')} > {feature_label(k)}"
+             for k in dict.fromkeys(features)]
+    uses += [f'the color set "{name}"' for name in color_sets]
+    if not uses:
+        return None
+    name = _tier_name(tier)
+    body = (
+        f"**{name}** cannot lose its last role while it is still used by: {', '.join(uses)}. "
+        f"Nothing was saved. Remove {'that' if len(uses) == 1 else 'those'} first, or leave "
+        f"a role on {name}."
     )
-    if all_empty_note and every_chosen_tier_empty:
-        message += f" {all_empty_note}"
-    return message
+    return TIER_STILL_IN_USE_TITLE, body
 
 
-#: What the Feature Access warning adds when every chosen tier is empty.
-FEATURE_OPEN_NOTE = (
-    "Until one of the chosen tiers has roles, this feature stays open to "
-    "everyone who can use `/embed`."
-)
+def tier_uses_in(tier: str, description_limits: Any, feature_access: Any) -> dict:
+    """What in the ``embed`` section uses ``tier``: ``{"limit": bool, "features": [feature
+    keys]}``, the keyword arguments of ``tier_still_in_use`` other than the color sets.
+    ``description_limits`` / ``feature_access`` as ``resolve_embed`` gives them (anything
+    that is not a map reads as using nothing). The panel's Clear and the dashboard's save
+    read the uses through this, so they can never disagree on what counts."""
+    limits = description_limits.get("tier_limits") if isinstance(description_limits, dict) else None
+    limits = limits if isinstance(limits, dict) else {}
+    access = feature_access if isinstance(feature_access, dict) else {}
+    return {
+        "limit": tier in limits,
+        "features": [k for k in EMBED_FEATURES
+                     if isinstance(access.get(k), list) and tier in access[k]],
+    }
+
+
+def tier_clear_refusal(tier: str, embed: Any, color_sets=()) -> tuple[str, str] | None:
+    """The panel's Clear of ``tier``'s roles (owner ruling 2026-12-24): ``(title, body)``
+    refusing it while the tier holds a role NOW and something still uses it (its
+    description limit, a Feature Access entry, a color set given to it: ``color_sets``,
+    the names), else None. ``embed``: the stored section, read fresh by the caller. A tier
+    already holding no role is never judged (its Clear changes nothing)."""
+    section = resolve_embed(embed)
+    if tier not in tiers_with_roles(section["role_tier"]):
+        return None
+    return tier_still_in_use(
+        tier, **tier_uses_in(tier, section["description_limits"], section["feature_access"]),
+        color_sets=list(color_sets or []),
+    )
+
+
+def tier_uses_unchecked(tier: str) -> tuple[str, str]:
+    """The panel's refusal of a Clear of ``tier``'s roles when what uses the tier could not
+    be read (failing closed: a Clear let through blind could leave a feature limited to a
+    tier nobody holds, which reads as open to everyone): ``(title, body)``."""
+    name = _tier_name(tier)
+    return (
+        "Could Not Check",
+        f"The bot could not check whether anything still uses **{name}**, so its roles "
+        "were not cleared. Nothing was saved. Try again in a moment.",
+    )
+
+
+def tier_uses_unreadable(tier: str) -> str:
+    """The dashboard's refusal, in plain words, of a save that leaves ``tier`` with no role
+    when the color sets could not be read to check that none still uses it (failing
+    closed)."""
+    name = _tier_name(tier)
+    return (
+        f"{_name(LAYOUT.label('embed_settings/role_tiers'))}: {name} would be left with no "
+        "roles, and the color sets could not be read to check that none of them still uses "
+        "it. Nothing was saved. Try again in a moment."
+    )
 
 
 def plain(text: str) -> str:
@@ -273,19 +386,45 @@ def _feature_tiers(value: Any, name: str) -> list[str]:
     return list(value)
 
 
-def plan_dashboard_save(sent: dict, stored: Any) -> EmbedSavePlan:
+def tiers_emptied_by(sent: Any, stored: Any) -> list[str]:
+    """The tiers a dashboard save of ``embed`` takes from holding a role to holding none,
+    in tier order (empty for a save that does not send a valid ``role_tier``; the planner
+    refuses an invalid one itself). The settings route asks this before the planner, to
+    read the color sets' tier assignments only when a tier loses its last role."""
+    if not isinstance(sent, dict) or "role_tier" not in sent:
+        return []
+    old = resolve_embed(stored if isinstance(stored, dict) else {})
+    old_map = old["role_tier"] if isinstance(old["role_tier"], dict) else {}
+    try:
+        new_map = _role_tier(sent["role_tier"])
+    except EmbedSaveRefused:
+        return []
+    held_after = tiers_with_roles(new_map)
+    return [t for t in TIERS if t in tiers_with_roles(old_map) and t not in held_after]
+
+
+def plan_dashboard_save(sent: dict, stored: Any, *,
+                        tier_color_sets: Any = None) -> EmbedSavePlan:
     """What a dashboard save of the ``embed`` section writes (``sent``: the keys the page
     sends, ``enabled`` / ``role_tier`` / ``description_limits`` / ``feature_access``;
     ``stored``: the section as stored, ``{}`` when the document has none; a stored value
     that is not an object is replaced whole). Raises ``EmbedSaveRefused`` in the panel's
     words for what the panel refuses.
 
+    ``tier_color_sets``: for a save that takes a tier's last role (``tiers_emptied_by``),
+    the names of the color sets given to each tier (``{tier: [names]}``), read by the route
+    for that save only; None means they could not be read, and such a save is refused
+    (failing closed). A save that empties no tier never reads it.
+
     The rules the panel applies: a limit is a whole number from 1 to 4000 and the default
     always holds one; a tier limit can be set only while that tier holds a role (the
-    panel's "Tier Not Configured" gate; clearing one always works); a tier holds at most 25
-    roles (a list already longer may stay or shrink); a feature takes tiers only; and the
-    save that takes the server from no tier holding a role to at least one switches Embed
-    creation on, unless the same save sets the switch itself."""
+    "Tier Not Configured" refusal; clearing one always works); a tier holds at most 25
+    roles (a list already longer may stay or shrink); a feature takes tiers only, and a
+    tier it ADDS must hold a role after the save ("Tier Not Configured", owner ruling
+    2026-12-23); a tier that loses its last role in the save must not still be used after
+    it by its limit, a feature or a color set ("Tier Still In Use", owner ruling
+    2026-12-24); and the save that takes the server from no tier holding a role to at
+    least one switches Embed creation on, unless the same save sets the switch itself."""
     raw = stored if isinstance(stored, dict) else {}
     old = resolve_embed(raw)
     plan = EmbedSavePlan()
@@ -397,7 +536,6 @@ def plan_dashboard_save(sent: dict, stored: Any) -> EmbedSavePlan:
             if key not in EMBED_FEATURES and value != old_access.get(key):
                 raise _unknown(f"embed.feature_access.{key}")
         new_access = dict(old_access)
-        changed: list[str] = []
         for key in EMBED_FEATURES:
             tiers = _feature_tiers(access.get(key), _name(group, feature_label(key)))
             had = old_access.get(key)
@@ -408,24 +546,40 @@ def plan_dashboard_save(sent: dict, stored: Any) -> EmbedSavePlan:
                 continue
             if tiers == had:
                 continue
+            # A tier this save adds that holds no role (judged against the roles AFTER
+            # the save, so a tier and its first role can go in one save) is refused, as
+            # the panel refuses it (owner ruling 2026-12-23).
+            had_tiers = had if isinstance(had, list) else []
+            empty = added_tiers_without_roles(had_tiers, tiers, held_after)
+            if empty:
+                title, body = tier_not_configured(empty, TIER_SUBJECT_FEATURE)
+                raise EmbedSaveRefused(
+                    f"{_name(group, feature_label(key))}: {title}: {plain(body)}")
             new_access[key] = tiers
             if isinstance(raw.get("feature_access", {}), dict):
                 plan.sets[f"embed.feature_access.{key}"] = tiers
-            changed.append(key)
         if new_access != old_access:
             if not isinstance(raw.get("feature_access", {}), dict):
                 plan.unsets = [u for u in plan.unsets if not u.startswith("embed.feature_access.")]
                 plan.sets["embed.feature_access"] = new_access
             plan.audit.append(("embed.feature_access", old_access, new_access))
-        # The panel warns after each feature save about chosen tiers with no roles.
-        for key in changed:
-            empty = [t for t in new_access[key] if t not in held_after]
-            if empty:
-                warning = tiers_without_roles_warning(
-                    [tier_label(t) for t in empty], subject="this feature",
-                    every_chosen_tier_empty=len(empty) == len(new_access[key]),
-                    all_empty_note=FEATURE_OPEN_NOTE)
-                plan.notices.append(("warning", f"{feature_label(key)}: {plain(warning)}"))
+
+    # -- A tier's last role (owner ruling 2026-12-24) ----------------------------------------
+    # A save that takes a tier from holding roles to holding none is refused while
+    # something still uses the tier AFTER this same save (so one save may remove the uses
+    # and the last role together). A tier that was already empty is never judged.
+    emptied = [t for t in TIERS if t in tiers_with_roles(old_map) and t not in held_after]
+    if emptied:
+        for tier in emptied:
+            if tier_color_sets is None:
+                raise EmbedSaveRefused(tier_uses_unreadable(tier))
+            refusal = tier_still_in_use(
+                tier, **tier_uses_in(tier, new_limits, new_access),
+                color_sets=list(tier_color_sets.get(tier) or []),
+            )
+            if refusal is not None:
+                title, body = refusal
+                raise EmbedSaveRefused(f"{title}: {plain(body)}")
 
     # -- The switch ------------------------------------------------------------------------
     was_on = bool(old["enabled"])
@@ -461,10 +615,15 @@ __all__ = [
     "EMBED_FEATURES",
     "EmbedSavePlan",
     "EmbedSaveRefused",
-    "FEATURE_OPEN_NOTE",
     "RETIRED_EMBED_FEATURES",
     "TIERS",
+    "TIER_NOT_CONFIGURED_TITLE",
     "TIER_ROLE_MAX",
+    "TIER_STILL_IN_USE_TITLE",
+    "TIER_SUBJECT_COLOR_SET",
+    "TIER_SUBJECT_FEATURE",
+    "TIER_SUBJECT_LIMIT",
+    "added_tiers_without_roles",
     "feature_label",
     "plain",
     "plan_dashboard_save",
@@ -473,7 +632,13 @@ __all__ = [
     "tier_label",
     "tier_limit_opens",
     "tier_limit_refusal",
+    "tier_not_configured",
+    "tier_clear_refusal",
+    "tier_still_in_use",
+    "tier_uses_in",
+    "tier_uses_unchecked",
+    "tier_uses_unreadable",
+    "tiers_emptied_by",
     "tiers_with_roles",
-    "tiers_without_roles_warning",
     "validate_char_limit",
 ]

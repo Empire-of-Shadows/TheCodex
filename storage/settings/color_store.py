@@ -39,7 +39,7 @@ from typing import Any, Optional
 
 from storage.core.collection_manager import with_retry
 from storage.log import get_logger
-from storage.settings.color_rules import TARGET_TIER, normalize_colors, seed_presets
+from storage.settings.color_rules import TARGET_TIER, UNNAMED_SET, normalize_colors, seed_presets
 
 logger = get_logger("ColorStore")
 
@@ -243,6 +243,26 @@ async def list_assignments(assignments: Any, guild_id: Any,
     ]
 
 
+async def tier_color_set_names(sets: Any, assignments: Any, guild_id: Any) -> dict[str, list[str]]:
+    """The names of the color sets given to each tier, ``{tier: [names]}``, the sets in
+    name order as the panel lists them (an unnamed one as ``UNNAMED_SET``); the sets are
+    read only when some assignment names a tier. An assignment whose set no longer exists
+    gives nothing. Raises on a failed read, so a caller judging a tier's last role can
+    fail closed (owner ruling 2026-12-24: a tier still in use keeps its last role); the
+    panel's Clear and the dashboard's save both read through this."""
+    tiered = [a for a in await list_assignments(assignments, guild_id)
+              if a.get("target_type") == TARGET_TIER]
+    if not tiered:
+        return {}
+    out: dict[str, list[str]] = {}
+    for color_set in await list_color_sets(sets, guild_id):
+        name = color_set.get("name") or UNNAMED_SET
+        for a in tiered:
+            if a.get("color_set_id") == color_set["set_id"]:
+                out.setdefault(str(a.get("target_id")), []).append(name)
+    return out
+
+
 async def upsert_assignment(assignments: Any, guild_id: Any, set_id: str,
                             target_type: str, target_id: str) -> bool:
     """Give a set to a tier or a role (one assignment per server, set and target). Always
@@ -347,6 +367,7 @@ __all__ = [
     "get_color_set",
     "list_assignments",
     "list_color_sets",
+    "tier_color_set_names",
     "update_color_set_colors",
     "update_color_set_colors_if",
     "upsert_assignment",

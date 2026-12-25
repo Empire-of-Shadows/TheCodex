@@ -46,11 +46,13 @@ from storage.settings.text_limits import TEXT_LIMITS
 from storage.settings.embed_rules import (
     AUTO_ENABLED_MESSAGE,
     DEFAULT_DESCRIPTION_LIMIT,
-    FEATURE_OPEN_NOTE,
     RETIRED_EMBED_FEATURES,
+    TIER_NOT_CONFIGURED_TITLE,
     TIER_ROLE_MAX,
+    TIER_SUBJECT_FEATURE,
     tier_limit_opens,
     tier_limit_refusal,
+    tier_not_configured,
     tiers_with_roles,
     validate_char_limit,
 )
@@ -71,7 +73,7 @@ from ..actions.drops_actions import DropsActions
 from ..actions.tracker_actions import TrackerActions
 from ..actions.color_set_nodes import build_color_tiers_node
 from ..actions.embed_section_nodes import (
-    SectionSpec, build_menu_section_node, fit_option_text, warn_tiers_without_roles,
+    SectionSpec, build_menu_section_node, fit_option_text, refused_tiers, tier_clear_check,
 )
 from ..actions.tracker_nodes import build_boost_tracker_node, build_tag_tracker_node
 from ..actions.wyr_question_nodes import build_wyr_questions_group
@@ -332,22 +334,26 @@ async def _auto_enable_feature_if_ready(
     await interaction.followup.send(cfg["message"], **send_kwargs)
 
 
-async def _warn_unconfigured_feature_tiers(interaction, guild_id: int, selected_tiers: list) -> None:
-    """Post-save hook for Feature Access nodes.
+def _feature_tiers_validator(feature: str):
+    """The Feature Access picker's ``value_validator`` (owner ruling 2026-12-23, confirmed
+    2026-12-24: a save that would be a problem is refused, saying why). A tier the save
+    ADDS to ``feature`` that holds no role is refused "Tier Not Configured" (the engine
+    titles the refusal with the validator's ``title``) and nothing is saved; a tier
+    already stored for the feature never blocks, removing tiers and Clear always go
+    through. Judged on fresh state; a read that failed judges nothing."""
 
-    After the admin saves which tiers can access a feature, checks each selected
-    tier and sends an ephemeral followup warning for any that have no roles assigned
-    (so the access setting will silently have no effect for those tiers). The
-    wording is shared with the Color Sets tier picker (``warn_tiers_without_roles``).
-    """
-    # A feature whose chosen tiers hold no roles at all is not restricted: it is
-    # open to every member who can use /embed (describe_feature_access). Say so,
-    # or the warning reads as if the feature were now locked.
-    await warn_tiers_without_roles(
-        interaction, guild_id, selected_tiers,
-        subject="this feature",
-        all_empty_note=FEATURE_OPEN_NOTE,
-    )
+    def _stored(embed: dict) -> list:
+        access = embed.get("feature_access")
+        return access.get(feature, []) if isinstance(access, dict) else []
+
+    async def _validate(guild, values):
+        empty = await refused_tiers(guild.id, list(values), _stored)
+        if not empty:
+            return None
+        return tier_not_configured(empty, TIER_SUBJECT_FEATURE)[1]
+
+    _validate.title = TIER_NOT_CONFIGURED_TITLE
+    return _validate
 
 
 # ── Description Limits helpers ────────────────────────────────────────────────
@@ -505,6 +511,9 @@ ROLE_TIER_CONFIG = PanelNode(
             get_values=lambda guild_id, _t=t: EmbedConfigActions.get_roles_for_tier(guild_id, _t),
             set_values=lambda guild_id, ids, _t=t: _set_tier_roles(guild_id, ids, _t),
             clear_values=lambda guild_id, _t=t: EmbedConfigActions.clear_tier(guild_id, _t),
+            # A tier still in use keeps its last role (owner ruling 2026-12-24): the
+            # engine asks this before the Clear writes.
+            clear_check=lambda inter, guild_id, _t=t: tier_clear_check(guild_id, _t),
             post_save_hook=_embed_tier_saved,
             min_values=1,
             max_values=TIER_ROLE_MAX,
@@ -530,13 +539,13 @@ FEATURE_ACCESS_CONFIG = PanelNode(
             key=key,
             label=label,
             kind="option_select",
-            # embed_config_loader.describe_feature_access: a feature whose chosen
-            # tiers resolve to no roles at all is "open".
-            description="Open to everyone who can use `/embed` until one of the chosen tiers has roles.",
+            # A tier can be chosen only while it holds a role (``_feature_tiers_validator``);
+            # with no tier chosen the feature is open to everyone who can use /embed.
+            description="Only members in the chosen tiers can use this. Clear it to open it to everyone who can use `/embed`.",
             get_values=lambda guild_id, _k=key: EmbedConfigActions.get_tiers_for_feature(guild_id, _k),
             set_values=lambda guild_id, tiers, _k=key: EmbedConfigActions.set_feature_tiers(guild_id, _k, tiers),
             clear_values=lambda guild_id, _k=key: EmbedConfigActions.remove_feature(guild_id, _k),
-            post_save_hook=_warn_unconfigured_feature_tiers,
+            value_validator=_feature_tiers_validator(key),
             options=[(t, TIER_LABELS[t]) for t in TIER_NAMES],
             min_values=1,
             max_values=len(TIER_NAMES),

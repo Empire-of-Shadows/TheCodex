@@ -38,11 +38,13 @@ from Features.ce_utilities.color_normalizer import (
     parse_named_colors_string,
 )
 from storage.settings.embed_rules import (
+    TIER_SUBJECT_COLOR_SET,
     TIERS,
+    added_tiers_without_roles,
     plain,
     tier_label,
+    tier_not_configured,
     tiers_with_roles,
-    tiers_without_roles_warning,
 )
 from storage.settings.layout import LAYOUT
 
@@ -667,8 +669,9 @@ class ColorSaveRefused(ValueError):
     """A draft the dashboard's save refuses: ``set_key`` is the draft key of the set it is
     about (None for the default color, the Free colors switch or the draft as a whole),
     ``title`` / ``body`` the words, ``code`` the rule (the planners' codes, plus
-    ``set_not_found``, ``setup_required``, ``too_many_roles``, ``unknown_field`` and
-    ``invalid`` for a draft of the wrong shape). ``str()`` is ``"title: body"``."""
+    ``set_not_found``, ``setup_required``, ``too_many_roles``, ``tier_not_configured``
+    (a tier the save gives a set holds no role), ``unknown_field`` and ``invalid`` for a
+    draft of the wrong shape). ``str()`` is ``"title: body"``."""
 
     def __init__(self, set_key: Optional[str], title: str, body: str, code: str):
         super().__init__(f"{title}: {body}")
@@ -883,15 +886,14 @@ def _color_text(color: dict) -> str:
     return f"{color['name']} ({hex_str})" if color.get("name") else hex_str
 
 
-def _tier_warning(title: str, wanted: list, held: set) -> Optional[tuple[str, str]]:
-    """The panel's warning after a set's tiers were saved, when a chosen tier holds no
-    role (``warn_tiers_without_roles``, subject "this color set")."""
-    empty = [tier_label(t) for t in wanted if t not in held]
-    if not empty:
-        return None
-    warning = tiers_without_roles_warning(
-        empty, subject="this color set", every_chosen_tier_empty=len(empty) == len(wanted))
-    return ("warning", f"{title}: {plain(warning)}")
+def _refuse_empty_tiers(set_key: str, stored: list, to_add: list, held: set) -> None:
+    """A set is refused a tier this save ADDS while the tier holds no role (owner ruling
+    2026-12-23, confirmed 2026-12-24: such a save is refused with its reason, on the
+    dashboard and in the panel alike). A tier the set already had never blocks."""
+    empty = added_tiers_without_roles(stored, to_add, held)
+    if empty:
+        title, body = tier_not_configured(empty, TIER_SUBJECT_COLOR_SET)
+        raise ColorSaveRefused(set_key, title, body, "tier_not_configured")
 
 
 def _notice(title: str, words: tuple[str, str]) -> tuple[str, str]:
@@ -903,8 +905,9 @@ def plan_color_save(stored: Any, sent: Any, *, live_role_ids: Iterable[Any]) -> 
 
     ``stored``: the state read fresh for this save: ``default_color`` (int or None),
     ``free_color_access``, ``sets`` (``list_color_sets``: ``set_id``, ``name``,
-    ``colors``), ``assignments`` (``list_assignments``) and ``role_tier`` (the role to tier
-    map this save leaves, for the warning about tiers with no role).
+    ``colors``), ``assignments`` (``list_assignments``) and ``role_tier`` (the stored role
+    to tier map: a tier a set is given by this save must hold a role in it, or the save is
+    refused "Tier Not Configured").
     ``sent``: the page's draft: ``default_color_text`` (None, or text that reads as the
     stored color, changes nothing), ``free_color_access`` (None changes nothing) and
     ``sets``, each ``{key, id (None for a new set), name, colors_text (new sets), removed
@@ -918,10 +921,11 @@ def plan_color_save(stored: Any, sent: Any, *, live_role_ids: Iterable[Any]) -> 
     the draft's order: a deleted set (it must still exist; nothing else of it is judged),
     a new set (``plan_create``: a name of at least ``SET_NAME_MIN`` characters, a readable
     color, at most ``MAX_COLORS_PER_SET``, a name no other set holds once this draft's
-    deletes are gone and its earlier new sets are in; then its roles), a saved set (it
-    must still exist, then the removal on the colors as stored now, the panel's Colors
-    Changed, then the added colors on what is left, then tiers and roles with what the page
-    showed, then Remove missing). The first refusal raises ``ColorSaveRefused``."""
+    deletes are gone and its earlier new sets are in; then its roles, then its tiers, each
+    holding a role), a saved set (it must still exist, then the removal on the colors as
+    stored now, the panel's Colors Changed, then the added colors on what is left, then
+    tiers (a tier it gains must hold a role) and roles with what the page showed, then
+    Remove missing). The first refusal raises ``ColorSaveRefused``."""
     stored = stored if isinstance(stored, dict) else {}
     default_stored = stored.get("default_color")
     free_stored = bool(stored.get("free_color_access", False))
@@ -1040,10 +1044,8 @@ def plan_color_save(stored: Any, sent: Any, *, live_role_ids: Iterable[Any]) -> 
             if new.failed:
                 plan.notices.append(_notice(new.name, lines_skipped_notice(
                     new.name, len(new.colors), new.failed)))
-            if tiers:
-                warning = _tier_warning(new.name, tiers, held)
-                if warning:
-                    plan.notices.append(warning)
+            # A new set holds no tier yet, so every tier it is given is added.
+            _refuse_empty_tiers(entry.key, [], tiers, held)
             continue
 
         color_set = by_id.get(entry.id)
@@ -1086,15 +1088,12 @@ def plan_color_save(stored: Any, sent: Any, *, live_role_ids: Iterable[Any]) -> 
         if entry.tiers is not None:
             current = [a.get("target_id") for a in mine if a.get("target_type") == TARGET_TIER]
             change = plan_tier_change(current, entry.tiers, entry.shown_tiers)
+            _refuse_empty_tiers(entry.key, current, change.to_add, held)
             for tier in change.to_remove:
                 _delete_assignment(entry.id, TARGET_TIER, tier)
             for tier in change.to_add:
                 plan.assignment_upserts.append((entry.id, TARGET_TIER, tier))
                 plan.audit.append(("assign", None, f"{TARGET_TIER}:{tier}"))
-            if (change.to_add or change.to_remove) and change.wanted:
-                warning = _tier_warning(entry.title, change.wanted, held)
-                if warning:
-                    plan.notices.append(warning)
         if entry.roles is not None:
             current = [str(a.get("target_id")) for a in mine if a.get("target_type") == TARGET_ROLE]
             change = plan_role_change(current, entry.roles, entry.shown_roles)

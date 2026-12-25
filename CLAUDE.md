@@ -508,9 +508,8 @@ TheHost's; unset means every house press reads as unavailable.
   holds the tiers and the builder parts (keys read from the layout's Role Tier Mapping and
   Feature Access entries), `RETIRED_EMBED_FEATURES`, the limits (500 default, 1 to 4000,
   `validate_char_limit` is the panel's form validator), `TIER_ROLE_MAX` (25), and the
-  panel's words: `AUTO_ENABLED_MESSAGE`, `tier_gate_notice` ("Tier Not Configured", drawn
-  by the gatekeeper) and `tiers_without_roles_warning` (`warn_tiers_without_roles`); `plain`
-  strips their Discord marks for the web page. The panel, the loader, `create_embed.py`,
+  panel's words: `AUTO_ENABLED_MESSAGE`, `tier_not_configured` and `tier_still_in_use`
+  (below); `plain` strips their Discord marks for the web page. The panel, the loader, `create_embed.py`,
   `embed_views` / `color_views`, `EmbedConfigActions`, the gatekeeper, `config_manager`'s
   defaults and `entitlements.py` read it (the copies are gone, pinned by
   `test_round_g3a_codex.py`). The layout claims what each entry really writes: Role Tier
@@ -523,12 +522,59 @@ TheHost's; unset means every house press reads as unavailable.
   tiers; the PUT gained `$unset` for this), a map stored as something other than an object
   written whole, one audit entry per changed top-level key, refusals in the panel's words
   ("Embed Settings > Default Limit: Limit must be between 1 and 4000."; the tier gate as
-  "Tier Not Configured: <the notice>", judged against the roles AFTER the save, so a limit
+  "Tier Not Configured: <the sentence>", judged against the roles AFTER the save, so a limit
   and its tier's first role can go in one save; a CLEAR is always allowed, and since round
   H1 the panel agrees, below), a role the save adds checked as one
   of the server's (failing closed), and the first tier save switching Embed creation on
   unless the same save sets the switch. The answer carries `notices` (the auto-enable
-  message, the empty-tier warning) that the page shows under "Saved". The GET resolves the
+  message) that the page shows under "Saved".
+- **A save naming a tier with no role is REFUSED, saying why** (owner ruling 2026-12-23,
+  confirmed 2026-12-24; until then Feature Access and Color Sets saved and warned). One
+  sentence for the three subjects and both surfaces, `embed_rules.tier_not_configured(tiers,
+  TIER_SUBJECT_LIMIT | _FEATURE | _COLOR_SET, attempted=)`: title "Tier Not Configured",
+  body "**Tier 2** has no roles assigned, so it cannot be chosen for this feature. Nothing
+  was saved. Assign at least one role to Tier 2 in **Role Tier Mapping**, then choose it
+  again." (several tiers named together; "be given a description limit ... then set the
+  limit again" for a limit). `tier_gate_notice` (the tier limit's gate on pick, drawn by the
+  gatekeeper) is the same sentence without "Nothing was saved.". Only the tiers a save ADDS
+  are judged (`added_tiers_without_roles`): a tier already stored never blocks, removing
+  tiers and Clear always go through. The panel judges on FRESH state
+  (`embed_section_nodes.refused_tiers` / `fresh_embed_section`, `use_cache=False`, a failed
+  read judges nothing): Feature Access through its picker's `value_validator`
+  (`panel_configs._feature_tiers_validator`, carrying `title="Tier Not Configured"`, the
+  admin engine's opt-in refusal title), Color Sets in `color_set_nodes._save_tiers` (the
+  section redrawn from stored values, the reason as a private followup, nothing written or
+  audited), Tier Limits by `_tier_limit_submit_check`. The dashboard: `plan_dashboard_save`
+  ("Embed Settings > Feature Access > <feature>: Tier Not Configured: ...", against the
+  roles after the save) and `plan_color_save` (`ColorSaveRefused(..., "tier_not_configured")`,
+  against the stored roles). The runtime reading is unchanged: a feature whose stored
+  tiers all hold no role still reads as open. Pinned by `test_refuse_tier_saves.py`.
+- **A tier still in use keeps its last role, on the dashboard and the panel** (owner ruling
+  2026-12-24, "last-role removal in"): a save that takes a tier from holding roles to none is refused
+  `tier_still_in_use` ("Tier Still In Use: **Tier 2** cannot lose its last role while it
+  is still used by: its description limit, Feature Access > Images, the color set "Sunset".
+  Nothing was saved. Remove those first, or leave a role on Tier 2.") while its limit, a
+  Feature Access entry or a color set uses it AFTER the same save (checked after the limits
+  and features are planned, so one save may remove a limit or a feature use and the last
+  role together; a color set's use is stored by its own Save Color Sets, so that must be
+  saved first). The
+  settings route reads the color sets' tier assignments (`_tier_color_sets`, through
+  `color_store.tier_color_set_names` over `db.color_sets()` / `color_set_assignments()`)
+  only when `tiers_emptied_by` names a tier, and refuses in plain words when they cannot be
+  read (`tier_uses_unreadable`, failing closed). A tier already empty is never judged. On
+  the PANEL the five Role Tier Mapping pickers carry the admin engine's `clear_check`
+  (`embed_section_nodes.tier_clear_check`): their Clear is refused with the same sentence
+  (`embed_rules.tier_clear_refusal`, which reads the uses through `tier_uses_in`, as the
+  dashboard's planner does) while the tier holds a role NOW and something uses it, judged
+  on the config read with `use_cache=False` and the color sets through
+  `color_set_actions.tier_color_set_names` (a module function: `ColorSetActions`' methods
+  are pinned to the round G3b2 recording; it answers None on a failed read, where the
+  class's reads answer empty). A read that fails REFUSES the Clear ("Could Not Check",
+  `tier_uses_unchecked`, a failure notice), unlike the pickers' save checks, which judge
+  nothing on a failed read: a Clear let through blind could leave a feature limited to a
+  tier nobody holds, which reads as open. A picker save cannot empty a tier
+  (`min_values=1`); `EmbedConfigActions.set_role_tiers` / `remove_role_tier` could, and
+  nothing calls them. Pinned by `test_refuse_tier_clear_panel.py`. The GET resolves the
   switch as `from_dict` does (`resolve_embed`: never set means on while a tier holds a
   role). The bot has no embed cache of its own: `EmbedConfigLoader` reads the config on
   each use, which the guild config watcher refreshes. No lock (as on the panel): the page

@@ -51,10 +51,12 @@ if _PROJECT_ROOT not in sys.path:
 
 from storage.permissions import Verdict  # noqa: E402
 from storage.settings.config_manager import DEFAULT_CONFIG  # noqa: E402
+from storage.settings import color_store  # noqa: E402
 from storage.settings.embed_rules import (  # noqa: E402
     EmbedSaveRefused,
     plan_dashboard_save,
     resolve_embed,
+    tiers_emptied_by,
 )
 from storage.settings.layout import LAYOUT  # noqa: E402
 from storage.settings.permissions import MANIFEST  # noqa: E402
@@ -492,15 +494,36 @@ class SettingsPatch(BaseModel):
 # cleared, as the panel's Clear removes it), refusing in the panel's words what the panel
 # refuses, and switches Embed creation on when the save gives a tier its first role, as
 # the panel's first tier save does. A role the save adds to the map must be one of this
-# server's (failing closed, as every other role field). The bot reads the result through
+# server's (failing closed, as every other role field). A save that takes a tier's last
+# role while its limit, a feature or a color set still uses it after the save is refused
+# "Tier Still In Use" (owner ruling 2026-12-24); the color sets are read for that save only
+# (``_tier_color_sets``), and one that cannot read them is refused. The bot reads the result through
 # the guild config's change watcher (no cache of its own: EmbedConfigLoader reads the
 # config on each use).
 
 
+async def _tier_color_sets(gid: str) -> dict[str, list[str]] | None:
+    """The names of the color sets given to each tier (``{tier: [names]}``, the sets by
+    name, as the panel lists them), read fresh for a save that takes a tier's last role (owner ruling
+    2026-12-24: a tier still in use cannot lose its last role); None when they could not
+    be read, which the planner refuses (failing closed). An assignment whose set no longer
+    exists gives nothing and is left out (``color_store.tier_color_set_names``, which the
+    panel's Clear reads too)."""
+    try:
+        return await color_store.tier_color_set_names(
+            db.color_sets(), db.color_set_assignments(), gid)
+    except Exception:
+        logger.warning("Color Sets could not be read for an Embed Settings save in guild %s",
+                       gid, exc_info=True)
+        return None
+
+
 async def _embed_save(gid: str, value: dict, stored: Any):
     """The writes, audit entries and notices of one save of ``embed``; raises the 400s."""
+    # The color sets are read only for a save that takes a tier's last role.
+    tier_color_sets = await _tier_color_sets(gid) if tiers_emptied_by(value, stored) else {}
     try:
-        plan = plan_dashboard_save(value, stored)
+        plan = plan_dashboard_save(value, stored, tier_color_sets=tier_color_sets)
     except EmbedSaveRefused as refused:
         raise HTTPException(status_code=400, detail=str(refused))
     await refuse_foreign_roles(gid, [(plan.added_roles, ROLE_NOT_HERE)], status_code=400)
@@ -625,8 +648,9 @@ async def update_settings(
     # tier limit or feature access, as the panel's Clear removes them).
     update_unset: list[str] = []
     audit_entries: list[dict] = []
-    # Lines for the page after a save that went through (the panel's followups):
-    # Embed creation switched on by a first tier save, a tier chosen with no roles.
+    # Lines for the page after a save that went through (the panel's followups): Embed
+    # creation switched on by a first tier save. (A tier chosen with no roles is refused
+    # since 2026-12-24, owner ruling, so it is no longer a notice.)
     notices: list[dict] = []
 
     for section, value in payload.items():

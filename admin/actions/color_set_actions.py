@@ -35,6 +35,23 @@ def _collection(key: str):
     from storage.settings.collections import db_manager
     return db_manager.get_collection_manager(key).collection
 
+
+async def tier_color_set_names(guild_id: int) -> Optional[dict[str, list[str]]]:
+    """The names of the color sets given to each tier (``{tier: [names]}``), or None when
+    they could not be read. Unlike ``ColorSetActions``' reads a failure is NOT answered as
+    empty: the tier picker's Clear must tell "no set uses the tier" from "could not check"
+    (owner ruling 2026-12-24, a tier still in use keeps its last role). A module function,
+    not a ``ColorSetActions`` method, because that class's methods are pinned to the call
+    log recorded before the store (``test_round_g3b2_codex.py``)."""
+    try:
+        return await color_store.tier_color_set_names(
+            _collection("color_color_sets"), _collection("color_color_set_assignments"),
+            guild_id,
+        )
+    except Exception as e:
+        logger.error(f"tier_color_set_names failed for guild {guild_id}: {e}", exc_info=True)
+        return None
+
 class ColorSetActions:
     """Static async methods for managing Color Sets and their Assignments."""
 

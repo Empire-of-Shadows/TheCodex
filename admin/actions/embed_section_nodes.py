@@ -34,7 +34,13 @@ from typing import Awaitable, Callable, List, Optional
 import discord
 
 from storage.log import get_logger
-from storage.settings.embed_rules import tiers_without_roles_warning
+from storage.settings.config_manager import get_config_manager
+from storage.settings.embed_rules import (
+    added_tiers_without_roles,
+    tier_clear_refusal,
+    tier_uses_unchecked,
+    tiers_with_roles,
+)
 
 from ..views.panel_engine import PICKER_KINDS, ActionContext, PanelNode, validate_panel
 from ..views.base import (
@@ -45,8 +51,8 @@ from ..views.base import (
     editable_container,
     readonly_container,
 )
-from ..views.embed_views import TIER_LABELS
 from ..settings.setup_gatekeeper import setup_gatekeeper
+from . import color_set_actions
 
 logger = get_logger("EmbedSectionNodes")
 
@@ -81,34 +87,59 @@ def fit_option_text(parts: List[str], *, limit: int = OPTION_TEXT_LIMIT) -> str:
     return first[: limit - 3] + "..." if len(first) > limit else first
 
 
-async def warn_tiers_without_roles(
-    interaction: discord.Interaction,
-    guild_id: int,
-    selected_tiers: list,
-    *,
-    subject: str,
-    all_empty_note: Optional[str] = None,
-) -> None:
-    """After tiers were chosen for ``subject`` (a feature, a color set), warn privately
-    (an ephemeral followup) about any chosen tier with no roles assigned, since it
-    grants nothing until it has some. ``all_empty_note`` is added when EVERY chosen
-    tier is empty. Says nothing when each chosen tier has roles."""
-    unconfigured = [
-        TIER_LABELS.get(t, t) for t in selected_tiers
-        if not await setup_gatekeeper.is_tier_ready(guild_id, t)
-    ]
-    if not unconfigured:
-        return
+async def fresh_embed_section(guild_id: int) -> Optional[dict]:
+    """The server's ``embed`` section read past every cache (``use_cache=False``: not the
+    setup gate's 120 s answers nor the config's 30 s copy), for a save judged on the
+    tiers that hold a role NOW; None when the read failed (a failed read judges nothing,
+    as the setup gates fail open; the write after it reports its own failure)."""
+    gcm = await get_config_manager()
+    config = await gcm.get_config(guild_id, use_cache=False)
+    if getattr(config, "_load_failed", False):
+        return None
+    return config.embed if isinstance(config.embed, dict) else {}
 
-    # The words are declared once (storage/settings/embed_rules.py); the dashboard's save
-    # answers the same warning after a Feature Access change.
-    message = tiers_without_roles_warning(
-        unconfigured,
-        subject=subject,
-        every_chosen_tier_empty=len(unconfigured) == len(selected_tiers),
-        all_empty_note=all_empty_note,
-    )
-    await interaction.followup.send(message, ephemeral=True)
+
+async def refused_tiers(
+    guild_id: int, wanted: list, stored_of: Callable[[dict], list],
+) -> list:
+    """The tiers a panel save ADDS (in ``wanted``, not in what ``stored_of(embed)`` gives
+    for the fresh ``embed`` section) that hold no role now, judged on fresh state (owner
+    ruling 2026-12-23, confirmed 2026-12-24: such a save is refused with its reason).
+    Empty when the save may go through or the state could not be read. The setup gate's
+    cached answer for each refused tier is dropped, so the tier limit's gate on pick asks
+    again."""
+    embed = await fresh_embed_section(guild_id)
+    if embed is None:
+        return []
+    stored = stored_of(embed)
+    stored = stored if isinstance(stored, list) else []
+    empty = added_tiers_without_roles(stored, wanted, tiers_with_roles(embed.get("role_tier")))
+    for tier in empty:
+        setup_gatekeeper.invalidate_tier(guild_id, tier)
+    return empty
+
+
+async def tier_clear_check(guild_id: int, tier: str) -> Optional[discord.ui.LayoutView]:
+    """A Role Tier Mapping picker's ``clear_check`` (the admin engine asks it before the
+    Clear writes; owner ruling 2026-12-24, "last-role removal in"): the Clear of ``tier``'s
+    roles is refused "Tier Still In Use" while the tier holds a role NOW and something still
+    uses it (its description limit, a Feature Access entry, a color set given to it), in
+    the dashboard's words (``embed_rules.tier_clear_refusal``). Judged on fresh state: the
+    ``embed`` section with ``use_cache=False`` and the color sets through
+    ``color_set_actions.tier_color_set_names``, read only when the tier holds a role. A read that fails REFUSES
+    the Clear with the "Could Not Check" failure notice (failing closed, unlike the
+    pickers' save checks: a Clear let through blind could leave a feature limited to a tier
+    nobody holds, which reads as open to everyone)."""
+    embed = await fresh_embed_section(guild_id)
+    if embed is None:
+        return build_failure_notice_layout(*tier_uses_unchecked(tier))
+    if tier not in tiers_with_roles(embed.get("role_tier")):
+        return None
+    names = await color_set_actions.tier_color_set_names(guild_id)
+    if names is None:
+        return build_failure_notice_layout(*tier_uses_unchecked(tier))
+    refusal = tier_clear_refusal(tier, embed, names.get(tier, []))
+    return build_notice_layout(*refusal) if refusal is not None else None
 
 
 @dataclass
