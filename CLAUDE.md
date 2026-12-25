@@ -549,6 +549,15 @@ TheHost's; unset means every house press reads as unavailable.
   roles after the save) and `plan_color_save` (`ColorSaveRefused(..., "tier_not_configured")`,
   against the stored roles). The runtime reading is unchanged: a feature whose stored
   tiers all hold no role still reads as open. Pinned by `test_refuse_tier_saves.py`.
+  Because of that reading, Feature Access has a second refusal (owner ruling 2026-12-24,
+  after the security review of f127f70): a CHANGED tier list that is not empty and holds
+  no tier with a role (`embed_rules.feature_left_open`, same title, sentence
+  `feature_open_refusal`), so removing the last tier that has roles from a feature that
+  also holds an older empty tier cannot open it silently. Both refusals are one call,
+  `feature_tiers_refusal`, asked by the picker (`embed_section_nodes.refused_feature_tiers`,
+  one fresh read) and by `plan_dashboard_save`. An unchanged list is never judged, and a
+  Clear (no tier) is the deliberate way to open a feature. Pinned by
+  `test_refuse_feature_left_open.py`.
 - **A tier still in use keeps its last role, on the dashboard and the panel** (owner ruling
   2026-12-24, "last-role removal in"): a save that takes a tier from holding roles to none is refused
   `tier_still_in_use` ("Tier Still In Use: **Tier 2** cannot lose its last role while it

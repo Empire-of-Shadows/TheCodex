@@ -49,10 +49,8 @@ from storage.settings.embed_rules import (
     RETIRED_EMBED_FEATURES,
     TIER_NOT_CONFIGURED_TITLE,
     TIER_ROLE_MAX,
-    TIER_SUBJECT_FEATURE,
     tier_limit_opens,
     tier_limit_refusal,
-    tier_not_configured,
     tiers_with_roles,
     validate_char_limit,
 )
@@ -73,7 +71,7 @@ from ..actions.drops_actions import DropsActions
 from ..actions.tracker_actions import TrackerActions
 from ..actions.color_set_nodes import build_color_tiers_node
 from ..actions.embed_section_nodes import (
-    SectionSpec, build_menu_section_node, fit_option_text, refused_tiers, tier_clear_check,
+    SectionSpec, build_menu_section_node, fit_option_text, refused_feature_tiers, tier_clear_check,
 )
 from ..actions.tracker_nodes import build_boost_tracker_node, build_tag_tracker_node
 from ..actions.wyr_question_nodes import build_wyr_questions_group
@@ -347,10 +345,10 @@ def _feature_tiers_validator(feature: str):
         return access.get(feature, []) if isinstance(access, dict) else []
 
     async def _validate(guild, values):
-        empty = await refused_tiers(guild.id, list(values), _stored)
-        if not empty:
-            return None
-        return tier_not_configured(empty, TIER_SUBJECT_FEATURE)[1]
+        # Also refused: a changed pick left with no tier that holds a role, which would
+        # read as open to everyone (owner ruling 2026-12-24); Clear opens it on purpose.
+        refusal = await refused_feature_tiers(guild.id, list(values), _stored)
+        return refusal[1] if refusal is not None else None
 
     _validate.title = TIER_NOT_CONFIGURED_TITLE
     return _validate

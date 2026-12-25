@@ -37,6 +37,7 @@ from storage.log import get_logger
 from storage.settings.config_manager import get_config_manager
 from storage.settings.embed_rules import (
     added_tiers_without_roles,
+    feature_tiers_refusal,
     tier_clear_refusal,
     tier_uses_unchecked,
     tiers_with_roles,
@@ -117,6 +118,29 @@ async def refused_tiers(
     for tier in empty:
         setup_gatekeeper.invalidate_tier(guild_id, tier)
     return empty
+
+
+async def refused_feature_tiers(
+    guild_id: int, wanted: list, stored_of: Callable[[dict], list],
+) -> Optional[tuple]:
+    """The Feature Access picker's refusal of ``wanted``, ``(title, body)``, or None when
+    the save may go through or the state could not be read: ``embed_rules.
+    feature_tiers_refusal`` on ONE fresh read of the ``embed`` section (a tier the save
+    adds that holds no role; else a changed list left with no tier that holds one, which
+    would read as open to everyone; owner rulings 2026-12-23 and 2026-12-24). The setup
+    gate's cached answer for each tier of a refused pick that holds no role is dropped."""
+    embed = await fresh_embed_section(guild_id)
+    if embed is None:
+        return None
+    stored = stored_of(embed)
+    stored = stored if isinstance(stored, list) else []
+    held = tiers_with_roles(embed.get("role_tier"))
+    refusal = feature_tiers_refusal(stored, wanted, held)
+    if refusal is not None:
+        for tier in wanted:
+            if tier not in held:
+                setup_gatekeeper.invalidate_tier(guild_id, tier)
+    return refusal
 
 
 async def tier_clear_check(guild_id: int, tier: str) -> Optional[discord.ui.LayoutView]:

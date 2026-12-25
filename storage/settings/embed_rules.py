@@ -154,6 +154,45 @@ def added_tiers_without_roles(stored, wanted, held) -> list[str]:
     return [t for t in dict.fromkeys(wanted or []) if t not in stored and t not in held]
 
 
+def feature_left_open(stored, wanted, held) -> bool:
+    """True when a CHANGED Feature Access save would leave the feature limited to tiers
+    none of which holds a role (``wanted`` not empty, differing from ``stored`` as a set,
+    and no tier of it in ``held``). The bot reads such a feature as open to everyone who
+    can use /embed, so a save that only takes tiers away can open it without adding
+    anything (a tier stored before 2026-12-24 may hold no role). No tier at all (a Clear)
+    is the deliberate way to open a feature and is never judged here."""
+    wanted = list(dict.fromkeys(wanted or []))
+    if not wanted or set(wanted) == set(stored or []):
+        return False
+    held = set(held or [])
+    return not any(t in held for t in wanted)
+
+
+def feature_open_refusal() -> tuple[str, str]:
+    """The refusal of a Feature Access save that ``feature_left_open``: ``(title, body)``
+    (owner ruling 2026-12-24, after the commit's security review)."""
+    return (
+        TIER_NOT_CONFIGURED_TITLE,
+        "None of the tiers left on this feature has roles assigned, so it would be open to "
+        "everyone who can use `/embed`. Nothing was saved. Keep a tier that has roles, or "
+        "clear the feature to open it to everyone.",
+    )
+
+
+def feature_tiers_refusal(stored, wanted, held) -> tuple[str, str] | None:
+    """The refusal of a Feature Access save of ``wanted`` over ``stored``, with ``held``
+    the tiers holding a role after it, or None when it goes through: first a tier the save
+    ADDS that holds no role (``tier_not_configured``), then a changed list left with no
+    tier that holds one (``feature_open_refusal``). The panel's picker and the dashboard's
+    save both ask this."""
+    empty = added_tiers_without_roles(stored, wanted, held)
+    if empty:
+        return tier_not_configured(empty, TIER_SUBJECT_FEATURE)
+    if feature_left_open(stored, wanted, held):
+        return feature_open_refusal()
+    return None
+
+
 def tier_gate_notice(tier: str) -> tuple[str, str]:
     """The tier limit's gate on pick (a tier picked while it holds no role): the refusal's
     sentence without "Nothing was saved.", since nothing was tried yet."""
@@ -548,11 +587,13 @@ def plan_dashboard_save(sent: dict, stored: Any, *,
                 continue
             # A tier this save adds that holds no role (judged against the roles AFTER
             # the save, so a tier and its first role can go in one save) is refused, as
-            # the panel refuses it (owner ruling 2026-12-23).
+            # the panel refuses it (owner ruling 2026-12-23). So is a changed list left
+            # with no tier that holds a role, which would read as open to everyone
+            # (owner ruling 2026-12-24).
             had_tiers = had if isinstance(had, list) else []
-            empty = added_tiers_without_roles(had_tiers, tiers, held_after)
-            if empty:
-                title, body = tier_not_configured(empty, TIER_SUBJECT_FEATURE)
+            refusal = feature_tiers_refusal(had_tiers, tiers, held_after)
+            if refusal is not None:
+                title, body = refusal
                 raise EmbedSaveRefused(
                     f"{_name(group, feature_label(key))}: {title}: {plain(body)}")
             new_access[key] = tiers
@@ -624,6 +665,9 @@ __all__ = [
     "TIER_SUBJECT_FEATURE",
     "TIER_SUBJECT_LIMIT",
     "added_tiers_without_roles",
+    "feature_left_open",
+    "feature_open_refusal",
+    "feature_tiers_refusal",
     "feature_label",
     "plain",
     "plan_dashboard_save",

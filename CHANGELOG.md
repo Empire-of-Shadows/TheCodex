@@ -10,6 +10,10 @@
   dashboard, and it uses the same words as the description limit, which already worked
   this way. A tier that was already saved is never refused, and you can always remove a
   tier or clear the setting.
+- **A feature cannot be left with only tiers that have no roles.** A feature limited to
+  tiers nobody holds is open to everyone, so taking away its last tier that has roles
+  would quietly open it. That save is now refused in the Discord admin panel and on the
+  dashboard, and the message says why. To open a feature to everyone on purpose, clear it.
 - **The message for a description limit on a tier with no roles is shorter.** It is now
   the same one sentence used everywhere else.
 - **A tier that is still in use keeps its last role.** If you take the last role off a
