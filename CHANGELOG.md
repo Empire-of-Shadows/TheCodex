@@ -1,5 +1,32 @@
 # Changelog
 
+## [Unreleased] - 2026-12-25 (fixes across the bot)
+
+### Fixed
+- **Suggestions keep working when their discussion thread cannot be opened.** Votes and status
+  changes now reach the post, and staff get their copy.
+- **The Free Gaming Drops button in the greeting shows the current drops.** It always said there
+  were none.
+- **A daily drops post that could not be sent is tried again the same day** instead of being
+  skipped until tomorrow, and Test Drops says when a post failed or the feature is off.
+- **The daily question counts as used even when its thread fails,** so it does not come back too
+  soon. `/wyr results` only shows questions posted in your own server, and a suggested question
+  that a reviewer left half-decided can be picked up again after 10 minutes.
+- **Whitelisted new accounts are treated as promised.** They get the Whitelist Role on joining
+  with Auto-Kick off too, a short database hiccup no longer gets them kicked, and after the role
+  setting changes, the role they were really given is the one taken back.
+- **The member number in greetings is right** after a restart and in a Test Greeting, and the count
+  of active voice channels is current.
+- **Accounts that keep rejoining are not messaged every time,** whatever age the server asks for.
+- **Moving guide pages in the dashboard builder now changes their order in Discord.**
+- **The info board is never posted twice.** If the bot cannot read the board it already posted, it
+  says so. A member picture on the board shows the server's icon.
+- **`/embed colors` works with very large color sets,** and Clone Embed only posts where you can
+  write yourself.
+- **`/help` opens when one of its pictures is missing,** and its Admin page and the quick setup
+  guide describe the panel as it is now.
+- **An announcement with only a picture gets a thread named "Discussion".**
+
 ## [Unreleased] - 2026-12-24 (the same descriptions in the admin panel and on the dashboard)
 
 ### Changed

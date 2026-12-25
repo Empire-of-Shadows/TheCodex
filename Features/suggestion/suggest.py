@@ -1001,7 +1001,9 @@ class SuggestionDatabaseManager:
                 if not anonymous:
                     await self._update_user_stats(user_id, "suggestions_submitted")
 
-                logger.info(f"Successfully created suggestion {suggestion_id} for user {user_id}")
+                # An anonymous suggestion's id and its author never share a log line.
+                logger.info(f"Successfully created suggestion {suggestion_id} for "
+                            f"{'an anonymous member' if anonymous else f'user {user_id}'}")
                 return suggestion_id
 
             except Exception as e:
@@ -1705,7 +1707,8 @@ class SuggestionCog(commands.Cog):
         """
         with PerformanceLogger(logger, "create_suggestion_post"):
             user = interaction.user
-            logger.info(f"Creating suggestion post for user {user.id} - Category: {category}, Anonymous: {anonymous}")
+            who = "an anonymous member" if anonymous else f"user {user.id}"
+            logger.info(f"Creating suggestion post for {who} - Category: {category}, Anonymous: {anonymous}")
 
             try:
                 # Get per-guild config for channel IDs
@@ -1813,32 +1816,34 @@ class SuggestionCog(commands.Cog):
                 )
                 logger.info(f"Posted suggestion {suggestion_id} to suggestions channel (message {message.id})")
 
-                # Create thread
-                thread = await message.create_thread(
-                    name=f"Discussion: {category} Suggestion"
-                    if anonymous
-                    else f"Discussion: {user.display_name}'s {category} Suggestion",
-                    auto_archive_duration=4320,
-                )
-
-                thread_message = await thread.send(
-                    content="Let's discuss this suggestion!"
-                    if anonymous
-                    else f"Let's discuss {user.mention}'s suggestion!"
-                )
-                logger.info(f"Created discussion thread {thread.id} for suggestion {suggestion_id}")
-
-                # Update database with message and thread IDs
+                # Stored before the thread is tried: votes and status changes find the
+                # post through this id, whatever happens to the thread.
                 await db_manager.suggestions_suggestions.update_one(
                     {"suggestion_id": suggestion_id},
-                    {
-                        "$set": {
-                            "message_id": str(message.id),
-                            "thread_id": str(thread.id)
-                        }
-                    }
+                    {"$set": {"message_id": str(message.id)}}
                 )
-                logger.debug(f"Updated suggestion {suggestion_id} with message and thread IDs")
+
+                try:
+                    thread = await message.create_thread(
+                        name=(f"Discussion: {category} Suggestion"
+                              if anonymous
+                              else f"Discussion: {user.display_name}'s {category} Suggestion")[:100],
+                        auto_archive_duration=4320,
+                    )
+                    await db_manager.suggestions_suggestions.update_one(
+                        {"suggestion_id": suggestion_id},
+                        {"$set": {"thread_id": str(thread.id)}}
+                    )
+                    await thread.send(
+                        content="Let's discuss this suggestion!"
+                        if anonymous
+                        else f"Let's discuss {user.mention}'s suggestion!"
+                    )
+                    logger.info(f"Created discussion thread {thread.id} for suggestion {suggestion_id}")
+                except discord.HTTPException as thread_error:
+                    # The suggestion is up; only its discussion thread failed.
+                    logger.warning(f"Suggestion {suggestion_id} is posted but its thread "
+                                   f"could not be opened: {thread_error}")
 
                 # Send admin copy. The suggestion is already stored and posted, so a
                 # copy that cannot be delivered never fails it and never stops the
@@ -1875,7 +1880,7 @@ class SuggestionCog(commands.Cog):
                         "data collection, so it is not linked to your account. That "
                         "means you will not get status updates by direct message, it "
                         "will not show up in your stats or under your own "
-                        "suggestions, and you cannot edit it. You can turn data "
+                        "suggestions. You can turn data "
                         "collection back on any time on the privacy page of the "
                         "dashboard."
                     )
@@ -1885,10 +1890,10 @@ class SuggestionCog(commands.Cog):
                 else:
                     await interaction.response.send_message(success_message, ephemeral=True)
 
-                logger.info(f"Successfully processed suggestion {suggestion_id} for user {user.id}")
+                logger.info(f"Successfully processed suggestion {suggestion_id} for {who}")
 
             except Exception as e:
-                logger.error(f"Error creating suggestion post for user {user.id}: {e}", exc_info=True)
+                logger.error(f"Error creating suggestion post for {who}: {e}", exc_info=True)
 
                 error_message = f"❌ An error occurred while processing your suggestion.\n\n{SUPPORT_LINE}"
                 if hasattr(interaction, 'followup'):

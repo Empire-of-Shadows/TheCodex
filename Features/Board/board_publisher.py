@@ -48,13 +48,23 @@ class PublishResult:
         return f"The info board is live in {where}."
 
 
+class BoardUnreadable(Exception):
+    """The posted board may still exist, but the bot cannot read it. ``channel`` holds it."""
+
+    def __init__(self, channel):
+        super().__init__(getattr(channel, "id", None))
+        self.channel = channel
+
+
 async def fetch_posted_message(
-    guild: discord.Guild, doc: Optional[Dict[str, Any]]
+    guild: discord.Guild, doc: Optional[Dict[str, Any]], *, strict: bool = False
 ) -> Optional[discord.Message]:
     """Fetch the board message this guild currently has posted, or None.
 
-    Every failure path returns None on purpose: a board whose message was deleted
-    (or whose channel was removed) must not block a re-post.
+    A board whose message was deleted (or whose channel was removed) must not block a
+    re-post, so both give None. A message that may still be there but cannot be read
+    gives None too, unless ``strict``: then ``BoardUnreadable`` is raised, because
+    posting on top of it would leave the server with two boards.
     """
     if not doc:
         return None
@@ -73,10 +83,12 @@ async def fetch_posted_message(
 
     try:
         return await channel.fetch_message(int(message_id))
-    except (discord.NotFound, discord.Forbidden):
+    except (discord.NotFound, TypeError, ValueError):
         return None
-    except (discord.HTTPException, TypeError, ValueError) as e:
+    except discord.HTTPException as e:
         logger.warning(f"Could not fetch board message for guild {guild.id}: {e}")
+        if strict:
+            raise BoardUnreadable(channel) from e
         return None
 
 
@@ -118,7 +130,14 @@ async def publish(
         return PublishResult(ok=False, error=error)
 
     doc = await board_store.get_document(guild.id)
-    existing = await fetch_posted_message(guild, doc)
+    try:
+        existing = await fetch_posted_message(guild, doc, strict=True)
+    except BoardUnreadable as unreadable:
+        return PublishResult(ok=False, error=(
+            f"The board already posted in {unreadable.channel.mention} could not be read, so "
+            "nothing was posted: there would be two. Let the bot see that channel and read its "
+            "message history (or delete the old board), then try again."
+        ))
 
     target, error = _resolve_target(guild, doc, existing, channel)
     if target is None:

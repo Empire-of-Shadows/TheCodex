@@ -259,6 +259,15 @@ def setting_name(setting: str) -> str:
     return feature if field == feature else f"{feature} > {field}"
 
 
+#: Whole-number settings and the range each may hold, as the page and panel offer them.
+#: An hour of 99 would stop that server's daily post.
+_NUMBER_RANGES = {
+    "drops.post_hour": (0, 23), "drops.post_minute": (0, 59),
+    "wyr.post_hour": (0, 23), "wyr.post_minute": (0, 59),
+    "new_members.account_age_requirement_days": (0, 3650),
+}
+
+
 def _refuse_bad_values(section: str, value: dict, existing: dict, defaults: dict) -> None:
     """400 for a changed on/off setting sent as anything but true or false, and for a
     changed text longer than its limit, naming the field as the page does."""
@@ -271,6 +280,15 @@ def _refuse_bad_values(section: str, value: dict, existing: dict, defaults: dict
             raise HTTPException(
                 status_code=400,
                 detail=f"{setting_name(setting)} can only be switched on or off.",
+            )
+        low_high = _NUMBER_RANGES.get(setting)
+        if low_high is not None and (
+            isinstance(new, bool) or not isinstance(new, int) or not low_high[0] <= new <= low_high[1]
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail=f"{setting_name(setting)} must be a whole number from "
+                       f"{low_high[0]} to {low_high[1]}.",
             )
         limit = TEXT_LIMITS.get(setting)
         # A text setting takes text. None is left alone (an older Clear stored it and

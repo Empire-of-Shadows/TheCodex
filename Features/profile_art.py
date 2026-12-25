@@ -77,11 +77,12 @@ def _fingerprint(path: Optional[Path]) -> Optional[str]:
 
 def wanted_profile(holiday: Optional[str]) -> dict[str, Any]:
     """What the profile should show for this holiday (None = the standard set): the set's
-    name and, per picture, the fingerprint of its first-choice file. A picture whose file
-    is missing has fingerprint None and is never uploaded."""
+    name and, per picture, the fingerprint of its first choice that exists. A picture with
+    no file at all has fingerprint None and is never uploaded."""
     wanted: dict[str, Any] = {"set": holiday or STANDARD_SET}
     for kind, choices in PROFILE_PICTURES.items():
-        wanted[kind] = _fingerprint(art_path(choices[0], holiday))
+        prints = (_fingerprint(art_path(choice, holiday)) for choice in choices)
+        wanted[kind] = next((found for found in prints if found is not None), None)
     return wanted
 
 
@@ -138,7 +139,11 @@ async def sync_profile_art(bot: Any, now: Optional[datetime] = None) -> str:
 
     used = None
     for choice, label in ((0, "animated"), (1, "still")):
-        pictures = {kind: _read_choice(kind, holiday, choice) for kind in changed}
+        # A picture without an animated file goes out still beside an animated other one.
+        pictures = {
+            kind: _read_choice(kind, holiday, choice) or _read_choice(kind, holiday, 1)
+            for kind in changed
+        }
         pictures = {kind: data for kind, data in pictures.items() if data is not None}
         if len(pictures) != len(changed):
             continue  # this choice is missing a file: try the next one

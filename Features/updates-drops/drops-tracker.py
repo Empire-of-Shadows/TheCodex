@@ -259,7 +259,8 @@ class DropsStatsCog(commands.Cog):
 			)
 			year = event_dt.year
 			month = event_dt.month
-			week = event_dt.isocalendar().week
+			# The ISO year belongs to the week: January 1 can be in week 53 of last year.
+			iso_year, week, _ = event_dt.isocalendar()
 			now = datetime.now(tz=timezone.utc)
 
 			# Get collection managers
@@ -269,7 +270,7 @@ class DropsStatsCog(commands.Cog):
 
 			# Build _id fields based on scope
 			monthly_id = {"coll": coll_name, "year": year, "month": month}
-			weekly_id = {"coll": coll_name, "year": year, "week": week}
+			weekly_id = {"coll": coll_name, "year": iso_year, "week": week}
 			totals_id = {"coll": coll_name}
 
 			if guild_id is not None:

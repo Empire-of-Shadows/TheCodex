@@ -179,43 +179,6 @@ class SetupGatekeeper:
         """
         return await self._wyr_gate.is_complete(guild_id)
 
-    async def check_wyr_or_notify(self, interaction: discord.Interaction) -> bool:
-        """Guard for WYR settings other than the channel selector.
-
-        If the WYR channel has not been configured yet, sends an ephemeral
-        embed directing the admin to set the channel first and returns False.
-        Otherwise returns True.
-        """
-        guild_id = interaction.guild.id if interaction.guild else None
-        if not guild_id:
-            return True
-
-        if await self.is_wyr_setup_complete(guild_id):
-            return True
-
-        embed = discord.Embed(
-            title="WYR Channel Required",
-            description=(
-                "A **WYR Channel** must be configured before these settings "
-                "can be changed.\n\n"
-                "**How to fix:**\n"
-                "Select **WYR Channel** and choose the channel where questions "
-                "will be posted. All other WYR settings will unlock immediately."
-            ),
-            color=discord.Color.orange(),
-        )
-        embed.set_footer(text="Once a channel is set, all WYR settings will become available.")
-
-        try:
-            if interaction.response.is_done():
-                await interaction.followup.send(embed=embed, ephemeral=True)
-            else:
-                await interaction.response.send_message(embed=embed, ephemeral=True)
-        except Exception as e:
-            logger.warning(f"Failed to send WYR-setup-required notice: {e}")
-
-        return False
-
     def invalidate_wyr(self, guild_id: int) -> None:
         """Remove a guild's WYR setup cache entry so the next check re-queries."""
         self._wyr_gate.invalidate(guild_id)
@@ -233,43 +196,6 @@ class SetupGatekeeper:
         by transient DB issues.
         """
         return await self._new_members_gate.is_complete(guild_id)
-
-    async def check_new_members_or_notify(self, interaction: discord.Interaction) -> bool:
-        """Guard for New Members settings that require greeting_channel_id.
-
-        If the greeting channel has not been configured yet, sends an ephemeral
-        embed directing the admin to set the channel first and returns False.
-        Otherwise returns True.
-        """
-        guild_id = interaction.guild.id if interaction.guild else None
-        if not guild_id:
-            return True
-
-        if await self.is_new_members_setup_complete(guild_id):
-            return True
-
-        embed = discord.Embed(
-            title="Greeting Channel Required",
-            description=(
-                "A **Greeting Channel** must be configured before these settings "
-                "can be changed.\n\n"
-                "**How to fix:**\n"
-                "Select **Greeting Channel** and choose the channel where greeting "
-                "messages will be sent. All other New Member settings will unlock immediately."
-            ),
-            color=discord.Color.orange(),
-        )
-        embed.set_footer(text="Once a channel is set, all New Member settings will become available.")
-
-        try:
-            if interaction.response.is_done():
-                await interaction.followup.send(embed=embed, ephemeral=True)
-            else:
-                await interaction.response.send_message(embed=embed, ephemeral=True)
-        except Exception as e:
-            logger.warning(f"Failed to send New Members setup-required notice: {e}")
-
-        return False
 
     # ------------------------------------------------------------------
     # Per-tier gate (requires specific tier to have roles assigned)

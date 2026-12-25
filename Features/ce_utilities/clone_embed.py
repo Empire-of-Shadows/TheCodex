@@ -58,10 +58,11 @@ class _CloneDestinationView(SupportAwareViewMixin, discord.ui.View):
             )
             self.stop()
             return
-        # ...and the person cloning must be able to see the destination.
-        if not channel.permissions_for(interaction.user).view_channel:
+        # ...and the person cloning must be able to write there themselves.
+        own_perms = channel.permissions_for(interaction.user)
+        if not (own_perms.view_channel and own_perms.send_messages):
             await interaction.response.edit_message(
-                content="You don't have access to that channel.", view=None,
+                content="You can only clone into a channel you can write in yourself.", view=None,
             )
             self.stop()
             return

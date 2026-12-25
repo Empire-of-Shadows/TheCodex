@@ -97,11 +97,13 @@ class CodexHelpView(SupportAwareViewMixin, ui.LayoutView):
     def _populate(self) -> None:
         category = CATEGORIES[self.current_key]
 
-        if category.thumbnail and self.can_attach:
+        # The holiday version when there is one (same file name), else the standard
+        # crest. A missing file only costs the page its picture.
+        crest = art_path(category.thumbnail, self.holiday) if category.thumbnail else None
+        if crest is None and category.thumbnail and (ASSETS_DIR / category.thumbnail).is_file():
+            crest = ASSETS_DIR / category.thumbnail
+        if crest is not None and self.can_attach:
             media = f"attachment://{category.thumbnail}"
-            # The holiday version when there is one (same file name), else the
-            # standard crest at the path this always used.
-            crest = art_path(category.thumbnail, self.holiday) or ASSETS_DIR / category.thumbnail
             self.files = [discord.File(crest, filename=category.thumbnail)]
         else:
             media = str(self.bot.user.display_avatar.url)

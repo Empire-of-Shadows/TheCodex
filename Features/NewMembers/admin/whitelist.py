@@ -953,6 +953,7 @@ class WhitelistGroup(commands.Cog):
                 {'guild_id': str(guild.id), 'user_id': str(member.id)},
                 {'$set': {
                     'role_assigned': True,
+                    'assigned_role_id': str(role.id),
                     'role_assigned_at': datetime.now(timezone.utc),
                     'account_age_at_whitelist': account_age
                 }}

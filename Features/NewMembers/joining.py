@@ -345,10 +345,12 @@ class GuildEventHandler:
                 # incrementally (seeded once by initialize_guild_cache) so a join
                 # burst never triggers an O(members) rescan on the event loop.
                 cache_data['member_count'] = guild.member_count
+                # The seeding scan already holds the member who triggered it.
+                one = 0 if kwargs.get('counted') else 1
                 if member and member.bot:
-                    cache_data['bot_count'] = cache_data.get('bot_count', 0) + 1
+                    cache_data['bot_count'] = cache_data.get('bot_count', 0) + one
                 elif member:
-                    cache_data['human_count'] = cache_data.get('human_count', 0) + 1
+                    cache_data['human_count'] = cache_data.get('human_count', 0) + one
                     cache_data['new_member_joins_today'] += 1
 
                     # Track join patterns only for humans
@@ -415,8 +417,11 @@ class GuildEventHandler:
 
         return analytics
 
-    async def can_send_dm(self, member: discord.Member) -> tuple[bool, str]:
+    async def can_send_dm(self, member: discord.Member, requirement_days: int = 0) -> tuple[bool, str]:
         """Whether this new account may be DMed about the age gate, per server.
+
+        ``requirement_days`` is the server's own age requirement: every account it
+        kicks is under the limit, not only one younger than 30 days.
 
         For a new account this is check-and-count in one: a True answer has
         already taken the slot (see ``DmRateLimitStore.claim``), so two joins
@@ -432,7 +437,7 @@ class GuildEventHandler:
         account_age = now - member.created_at
 
         # Only apply rate limits to new accounts
-        if account_age.days >= self.rate_limits['new_account_days']:
+        if account_age.days >= max(self.rate_limits['new_account_days'], requirement_days):
             return True, "Account old enough"
 
         # The DM is best-effort and the kick must never wait on it, so the stored
@@ -534,6 +539,92 @@ class GuildEventHandler:
         async with self._join_sem:
             await self._process_member_join(member)
 
+    async def _find_whitelist_entry(self, guild_id, user_id, whitelist_collection):
+        """The member's active whitelist entry, or None. A failed read is tried again
+        twice before it counts: the answer decides whether an approved member is kicked."""
+        for attempt in range(3):
+            try:
+                return await whitelist_collection.find_one({
+                    'guild_id': str(guild_id),
+                    'user_id': str(user_id),
+                    'is_active': True
+                })
+            except Exception as e:
+                if attempt == 2:
+                    raise
+                self.logger.warning(f"Whitelist read failed ({type(e).__name__}), trying again")
+                await asyncio.sleep(0.5)
+
+    async def _give_whitelist_role(self, member: discord.Member, guild_config, whitelist_collection) -> None:
+        """Give a whitelisted new account the Whitelist Role. Never raises."""
+        guild = member.guild
+        account_age = datetime.now(timezone.utc) - member.created_at
+        # Assign the whitelist role on every join. The stored
+        # role_assigned flag is NOT consulted: it describes an
+        # earlier stay, Discord takes every role off a member who
+        # leaves, and nothing clears the flag for a member who left
+        # and came back within the hour or who was taken off the
+        # whitelist while away. Trusting it let a whitelisted member
+        # back in without the role.
+        try:
+            whitelist_role_name = guild_config.new_members["whitelist_role_name"]
+            role = None
+            if guild_config.new_members["whitelist_role_id"]:
+                role = guild.get_role(guild_config.new_members["whitelist_role_id"])
+            if not role:
+                # A blank name (an admin cleared the role) finds nothing
+                # (2026-12-21, B5).
+                role = find_whitelist_role_by_name(guild, whitelist_role_name)
+                if role and not guild_config.new_members["whitelist_role_id"]:
+                    # Found by name with no id stored (a role the bot
+                    # created before 2026-12-21): store its id once, so it
+                    # is an ordinary picked role from now on. Never fails
+                    # the join (owner ruling 2026-12-21).
+                    await remember_found_whitelist_role(guild.id, role)
+            if not role:
+                # The set role is not in the server (deleted, or no role
+                # has the stored name): the bot never creates one (owner
+                # ruling 2026-12-21, "Admin picks or creates"). The member
+                # still bypasses the kick and is greeted; no role is given
+                # and nothing is recorded as assigned.
+                raise RuntimeError(
+                    "the set whitelist role is not in this server "
+                    "(pick one under New Members -> Whitelist Role)"
+                )
+            if is_blocked(role, where="whitelist on join"):
+                # The admin gets the same refusal as a permission
+                # incident (the manifest's verdict, 2026-12-21).
+                await note_refusal(guild, "new_members_whitelist", role=role,
+                                   where="whitelist role on join")
+                raise RuntimeError(
+                    f"whitelist role {role.name} carries moderator permissions"
+                )
+            # Under the permission guard: a skip or Discord's refusal is
+            # recorded for the admin and logged below, as Forbidden was.
+            given = await guarded(
+                guild, "new_members_whitelist",
+                lambda: member.add_roles(role, reason="Whitelisted new member"),
+                role=role, role_use="assign", where="whitelist role on join",
+            )
+            if given.refused:
+                raise GuardRefused(given)
+
+            # Update database
+            await whitelist_collection.update_one(
+                {'guild_id': str(guild.id), 'user_id': str(member.id)},
+                {'$set': {
+                    'role_assigned': True,
+                    # The role itself, so it is this one that is taken back
+                    # after the admin picks another Whitelist Role.
+                    'assigned_role_id': str(role.id),
+                    'role_assigned_at': datetime.now(timezone.utc),
+                    'account_age_at_join': account_age.days
+                }}
+            )
+            self.logger.info(f"\n{s}Assigned whitelist role to {member}\n")
+        except Exception as role_error:
+            self.logger.error(f"\n{s}Failed to assign whitelist role to {member}: {role_error}\n")
+
     async def _process_member_join(self, member: discord.Member):
         """Handle member join with bot filtering and comprehensive tracking"""
         self.logger.info(f"\n{s}New member joined: {member} ({member.id}) in {member.guild.name}\n")
@@ -552,11 +643,12 @@ class GuildEventHandler:
         # (Previously this ran after update_guild_metrics, which vivified the
         # defaultdict key first, so this branch never fired.)
         cache_data = self.guild_cache[guild.id]
-        if not cache_data.get('_initialized'):
+        seeded_now = not cache_data.get('_initialized')
+        if seeded_now:
             await self.initialize_guild_cache(guild)
 
         # Update guild metrics (will only count humans due to our update_guild_metrics changes)
-        await self.update_guild_metrics(guild, "member_join", member=member)
+        await self.update_guild_metrics(guild, "member_join", member=member, counted=seeded_now)
 
         # Default avatar fallback
         avatar_url = member.display_avatar.url if member.display_avatar else "https://cdn.discordapp.com/embed/avatars/0.png"
@@ -574,78 +666,14 @@ class GuildEventHandler:
                 from storage.settings.collections import db_manager
                 try:
                     whitelist_collection = db_manager.get_collection_manager('serverdata_whitelist')
-                    whitelist_entry = await whitelist_collection.find_one({
-                        'guild_id': str(guild.id),
-                        'user_id': str(member.id),
-                        'is_active': True
-                    })
+                    whitelist_entry = await self._find_whitelist_entry(
+                        guild.id, member.id, whitelist_collection)
 
                     if whitelist_entry:
                         # User is whitelisted - allow them to join and assign role
                         self.logger.info(f"\n{s}Member {member} is whitelisted, bypassing age restriction (account age: {account_age.days} days)\n")
 
-                        # Assign the whitelist role on every join. The stored
-                        # role_assigned flag is NOT consulted: it describes an
-                        # earlier stay, Discord takes every role off a member who
-                        # leaves, and nothing clears the flag for a member who left
-                        # and came back within the hour or who was taken off the
-                        # whitelist while away. Trusting it let a whitelisted member
-                        # back in without the role.
-                        try:
-                            whitelist_role_name = guild_config.new_members["whitelist_role_name"]
-                            role = None
-                            if guild_config.new_members["whitelist_role_id"]:
-                                role = guild.get_role(guild_config.new_members["whitelist_role_id"])
-                            if not role:
-                                # A blank name (an admin cleared the role) finds nothing
-                                # (2026-12-21, B5).
-                                role = find_whitelist_role_by_name(guild, whitelist_role_name)
-                                if role and not guild_config.new_members["whitelist_role_id"]:
-                                    # Found by name with no id stored (a role the bot
-                                    # created before 2026-12-21): store its id once, so it
-                                    # is an ordinary picked role from now on. Never fails
-                                    # the join (owner ruling 2026-12-21).
-                                    await remember_found_whitelist_role(guild.id, role)
-                            if not role:
-                                # The set role is not in the server (deleted, or no role
-                                # has the stored name): the bot never creates one (owner
-                                # ruling 2026-12-21, "Admin picks or creates"). The member
-                                # still bypasses the kick and is greeted; no role is given
-                                # and nothing is recorded as assigned.
-                                raise RuntimeError(
-                                    "the set whitelist role is not in this server "
-                                    "(pick one under New Members -> Whitelist Role)"
-                                )
-                            if is_blocked(role, where="whitelist on join"):
-                                # The admin gets the same refusal as a permission
-                                # incident (the manifest's verdict, 2026-12-21).
-                                await note_refusal(guild, "new_members_whitelist", role=role,
-                                                   where="whitelist role on join")
-                                raise RuntimeError(
-                                    f"whitelist role {role.name} carries moderator permissions"
-                                )
-                            # Under the permission guard: a skip or Discord's refusal is
-                            # recorded for the admin and logged below, as Forbidden was.
-                            given = await guarded(
-                                guild, "new_members_whitelist",
-                                lambda: member.add_roles(role, reason="Whitelisted new member"),
-                                role=role, role_use="assign", where="whitelist role on join",
-                            )
-                            if given.refused:
-                                raise GuardRefused(given)
-
-                            # Update database
-                            await whitelist_collection.update_one(
-                                {'guild_id': str(guild.id), 'user_id': str(member.id)},
-                                {'$set': {
-                                    'role_assigned': True,
-                                    'role_assigned_at': datetime.now(timezone.utc),
-                                    'account_age_at_join': account_age.days
-                                }}
-                            )
-                            self.logger.info(f"\n{s}Assigned whitelist role to {member}\n")
-                        except Exception as role_error:
-                            self.logger.error(f"\n{s}Failed to assign whitelist role to {member}: {role_error}\n")
+                        await self._give_whitelist_role(member, guild_config, whitelist_collection)
 
                         # Continue with normal greeting flow (skip the kick)
                         channel = member.guild.get_channel(guild_config.new_members["greeting_channel_id"]) if guild_config.new_members["greeting_channel_id"] else None
@@ -675,7 +703,8 @@ class GuildEventHandler:
             # but never block the kick on it.) For hard gatekeeping, gate channel
             # access behind a verification role - an age-kick is a backstop, not
             # a true gate, since it runs after the member is already in.
-            can_dm, reason = await self.can_send_dm(member)
+            can_dm, reason = await self.can_send_dm(
+                member, guild_config.new_members["account_age_requirement_days"])
             if can_dm:
                 try:
                     await member.send(
@@ -720,6 +749,20 @@ class GuildEventHandler:
             except Exception as e:
                 self.logger.error(f"\n{s}Failed to kick {member}: {e}\n")
             return
+
+        # Auto-kick is off: a whitelisted new account still gets its role, as the
+        # /whitelist card says.
+        if (
+            account_age.days < guild_config.new_members["account_age_requirement_days"]
+            and whitelist_is_on(guild_config.new_members)
+        ):
+            from storage.settings.collections import db_manager
+            try:
+                whitelist_collection = db_manager.get_collection_manager('serverdata_whitelist')
+                if await self._find_whitelist_entry(guild.id, member.id, whitelist_collection):
+                    await self._give_whitelist_role(member, guild_config, whitelist_collection)
+            except Exception as whitelist_error:
+                self.logger.error(f"Error checking whitelist: {whitelist_error}", exc_info=True)
 
         # Account is old enough (or auto-kick disabled) - proceed with the greeting, which
         # runs while a Greeting Channel is set (owner ruling 2026-12-22, no switch)
@@ -768,7 +811,12 @@ class GuildEventHandler:
 
         try:
             # Get guild analytics for a personalized greeting
+            if not self.guild_cache[member.guild.id].get('_initialized'):
+                await self.initialize_guild_cache(member.guild)     # a test before any join
             analytics = await self.get_guild_analytics(member.guild.id)
+            # Counted now: the cached number is from the first join after a start.
+            analytics['activity_stats']['active_voice_channels'] = sum(
+                1 for vc in member.guild.voice_channels if vc.members)
             member_number = analytics['basic_stats']['human_members']  # This now uses accurate human count
 
             # Render greeting message from JSON builder config

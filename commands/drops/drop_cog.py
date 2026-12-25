@@ -132,7 +132,24 @@ class DropCog(commands.Cog):
                 )
                 return
 
-            sent_count = await prime_cog.send_drops_for_guild(guild_id, guild_config)
+            if not guild_config.drops.get("enabled", False):
+                await btn_interaction.followup.send(
+                    "**Updates & Drops** is switched off in this server, so nothing was posted. "
+                    "Switch it on in `/admin panel` first.",
+                    ephemeral=True,
+                )
+                return
+
+            try:
+                sent_count = await prime_cog.send_drops_for_guild(guild_id, guild_config)
+            except Exception as e:
+                logger.warning(f"Test Drops failed in guild {guild_id}: {e}")
+                await btn_interaction.followup.send(
+                    "The drops could not be posted. Check that the bot can see the drops channel "
+                    "and send messages and embeds there.",
+                    ephemeral=True,
+                )
+                return
             if sent_count:
                 await btn_interaction.followup.send(
                     f"Posted {sent_count} drop(s) to the drops channel.",

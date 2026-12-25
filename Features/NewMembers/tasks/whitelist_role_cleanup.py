@@ -118,8 +118,12 @@ class WhitelistRoleCleanupTask(commands.Cog):
                     # If account is now old enough, remove the role
                     if account_age_days >= guild_config.new_members["account_age_requirement_days"]:
                         # Get the role (prefer ID, fallback to name)
+                        # First the role that was really given (stored since 2026-12-25):
+                        # the admin may have picked another Whitelist Role since.
                         role = None
-                        if guild_config.new_members["whitelist_role_id"]:
+                        if str(entry.get("assigned_role_id") or "").isdigit():
+                            role = guild.get_role(int(entry["assigned_role_id"]))
+                        if role is None and guild_config.new_members["whitelist_role_id"]:
                             role = guild.get_role(guild_config.new_members["whitelist_role_id"])
                         if not role:
                             # A blank name (an admin cleared the role) finds nothing
@@ -131,7 +135,8 @@ class WhitelistRoleCleanupTask(commands.Cog):
                                 # Found by name with no id stored: store its id once
                                 # (owner ruling 2026-12-21); never fails the sweep.
                                 await remember_found_whitelist_role(guild.id, role)
-                        if role and role in member.roles:
+                        held = bool(role and role in member.roles)
+                        if held:
                             # Under the permission guard (feature
                             # "new_members_whitelist"): a skip or Discord's refusal is
                             # recorded for the admin and counted as an error below, as
@@ -173,6 +178,10 @@ class WhitelistRoleCleanupTask(commands.Cog):
                                 'account_age_at_removal': account_age_days
                             }}
                         )
+
+                        if not held:
+                            # Nothing was taken away, so there is nothing to tell them.
+                            continue
 
                         total_removed += 1
                         logger.info(f"Updated database for {username} ({user_id}) - role removed due to age")

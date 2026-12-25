@@ -19,11 +19,20 @@ def _sent_key(guild_id: int) -> str:
     return f"sent_by_guild.{guild_id}"
 
 
+#: How long a guild waits after a post where every send failed.
+POST_RETRY = timedelta(minutes=30)
+
+
+class DropsNotPosted(Exception):
+    """There were drops to post and none could be sent."""
+
+
 class PrimeDrops(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.collection_manager = None
         self._posted_today: set[tuple[int, str]] = set()
+        self._retry_at: Dict[int, datetime] = {}
 
     async def cog_load(self):
         logger.info("Loading PrimeDrops cog...")
@@ -181,7 +190,10 @@ class PrimeDrops(commands.Cog):
         return posted
 
     async def send_drops_for_guild(self, guild_id: int, guild_config) -> int:
-        """Post drops this guild has not yet received, and mark them sent to this guild."""
+        """Post drops this guild has not yet received, and mark them sent to this guild.
+
+        Returns how many were posted, 0 when there is nothing to post. Raises
+        ``DropsNotPosted`` when there were drops and every send failed."""
         if not self.collection_manager:
             logger.warning("Collection manager not initialized, skipping drops send")
             return 0
@@ -198,9 +210,10 @@ class PrimeDrops(commands.Cog):
         logger.info(f"Posting {len(drops)} drops to guild {guild_id}")
         posted = await self._post_drops_to_guild(guild_id, channel_id, drops)
 
-        if posted:
-            await self._mark_sent_for_guild(guild_id, posted)
-            logger.info(f"Marked {len(posted)} drops as sent for guild {guild_id}")
+        if not posted:
+            raise DropsNotPosted(f"none of {len(drops)} drops could be posted")
+        await self._mark_sent_for_guild(guild_id, posted)
+        logger.info(f"Marked {len(posted)} drops as sent for guild {guild_id}")
 
         return len(posted)
 
@@ -253,6 +266,8 @@ class PrimeDrops(commands.Cog):
 
                     if today_key in self._posted_today:
                         continue
+                    if self._retry_at.get(guild_id, now_utc) > now_utc:
+                        continue
 
                     if (now_local.hour, now_local.minute) < (hour, minute):
                         continue  # today's time has not come yet
@@ -283,7 +298,15 @@ class PrimeDrops(commands.Cog):
                         )
                     # Mark as posted only AFTER a successful send, so a send that raises
                     # isn't recorded as done (which would skip the guild for the day).
-                    await self.send_drops_for_guild(guild_id, guild_config)
+                    # A failed one is tried again later the same day.
+                    try:
+                        await self.send_drops_for_guild(guild_id, guild_config)
+                    except DropsNotPosted as e:
+                        self._retry_at[guild_id] = now_utc + POST_RETRY
+                        logger.warning(f"Drops for guild {guild_id}: {e}; trying again in "
+                                       f"{POST_RETRY.seconds // 60} minutes")
+                        continue
+                    self._retry_at.pop(guild_id, None)
                     self._posted_today.add(today_key)
 
                 except Exception as e:

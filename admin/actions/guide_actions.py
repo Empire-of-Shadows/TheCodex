@@ -102,30 +102,6 @@ class GuideActions:
 			guide_manager.invalidate_cache(guild_id)
 		return deleted
 
-	@staticmethod
-	async def get_guide_status(guild_id: int) -> Dict[str, Any]:
-		"""Get guide status for the admin panel."""
-		config = await get_config(guild_id)
-		doc = await guide_store.get_raw_document(guild_id)
-
-		status = {
-			"enabled": config.guide.get("enabled", False),
-			"channel_id": config.guide.get("channel_id"),
-			"has_custom_guide": doc is not None,
-			"updated_at": doc.get("updated_at") if doc else None,
-			"updated_by": doc.get("updated_by") if doc else None,
-		}
-
-		# Count pages
-		if doc and doc.get("guide_data"):
-			pages = doc["guide_data"].get("pages", [])
-			total = _count_pages(pages)
-			status["page_count"] = total
-		else:
-			status["page_count"] = 0
-
-		return status
-
 
 def _count_pages(pages: list) -> int:
 	"""Recursively count pages in a tree."""

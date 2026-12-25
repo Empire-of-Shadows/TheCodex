@@ -39,8 +39,8 @@ STATUS_APPROVED = "approved"
 STATUS_REJECTED = "rejected"
 
 #: A claim older than this is treated as abandoned - the moderator's client died
-#: between claiming and deciding. The queue shows it again with a warning rather
-#: than stranding the submission forever.
+#: between claiming and deciding. Another reviewer can then take it over
+#: (``claim_for_review``), so the submission is never stranded.
 STALE_CLAIM = timedelta(minutes=10)
 
 #: Statuses still awaiting a decision.
@@ -138,18 +138,6 @@ class WYRSubmissionStore:
             logger.error(f"Duplicate submission check failed: {e}", exc_info=True)
             return None
 
-    @staticmethod
-    def is_claim_stale(submission: Dict[str, Any]) -> bool:
-        """Whether a ``reviewing`` claim has been abandoned."""
-        if submission.get("status") != STATUS_REVIEWING:
-            return False
-        claimed = submission.get("reviewed_at")
-        if not claimed:
-            return True
-        if claimed.tzinfo is None:
-            claimed = claimed.replace(tzinfo=timezone.utc)
-        return datetime.now(timezone.utc) - claimed > STALE_CLAIM
-
     # ── Writes ───────────────────────────────────────────────────────────
 
     async def create_submission(self, *, guild_id: int, user_id: int,
@@ -244,20 +232,26 @@ class WYRSubmissionStore:
             return False
 
     async def claim_for_review(self, submission_id: str, reviewer_id: int) -> bool:
-        """Atomically take a pending submission for a decision.
+        """Atomically take a pending submission, or one whose claim went stale, for a
+        decision.
 
         Returns False when nothing matched, which means another moderator (or
         this one's second click) already has it. The conditional filter on
-        ``status: pending`` is the whole safety mechanism - without it a
+        the status is the whole safety mechanism - without it a
         double-click inserts the same question into the bank twice.
         """
         try:
+            now = datetime.now(timezone.utc)
             return await self._col.update_one(
-                {"submission_id": str(submission_id), "status": STATUS_PENDING},
+                {"submission_id": str(submission_id), "$or": [
+                    {"status": STATUS_PENDING},
+                    {"status": STATUS_REVIEWING, "reviewed_at": {"$lt": now - STALE_CLAIM}},
+                    {"status": STATUS_REVIEWING, "reviewed_at": None},
+                ]},
                 {"$set": {
                     "status": STATUS_REVIEWING,
                     "reviewed_by": str(reviewer_id),
-                    "reviewed_at": datetime.now(timezone.utc),
+                    "reviewed_at": now,
                 }},
             )
         except Exception as e:

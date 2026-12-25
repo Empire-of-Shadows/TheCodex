@@ -241,8 +241,9 @@ async def _handle_browse_drops(interaction, params: dict):
         now = datetime.now(timezone.utc)
         drops = await cog.collection_manager.find_many(
             {"$or": [
-                {"expires": {"$gte": now}},
-                {"expires": {"$exists": False}},
+                # ``expires`` is text for people; ``expires_at`` is the date.
+                {"expires_at": {"$gt": now}},
+                {"expires_at": {"$exists": False}},
             ]},
             sort=[("expires", 1)],
         )

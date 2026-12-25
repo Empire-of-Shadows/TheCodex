@@ -112,6 +112,9 @@ class SetStatusModal(SupportAwareModalMixin, discord.ui.Modal, title="Set Bot St
             return
 
         name = self.status_text.value.strip()
+        if not name:
+            await interaction.response.send_message("❌ The status text is blank.", ephemeral=True)
+            return
         url = self.url.value.strip() or None
 
         try:
@@ -119,7 +122,7 @@ class SetStatusModal(SupportAwareModalMixin, discord.ui.Modal, title="Set Bot St
         except Exception as e:
             logger.error(f"Failed to set status: {e}", exc_info=True)
             await interaction.response.send_message(
-                f"❌ Failed to set status: {e}", ephemeral=True
+                "❌ The status could not be set. The log has the reason.", ephemeral=True
             )
             return
 
@@ -168,8 +171,14 @@ class SavePresetModal(SupportAwareModalMixin, discord.ui.Modal, title="Save Stat
             return
 
         name = self.status_text.value.strip()
+        if not name:
+            await interaction.response.send_message("❌ The status text is blank.", ephemeral=True)
+            return
         url = self.url.value.strip() or None
         pname = self.preset_name.value.strip()
+        if not pname:
+            await interaction.response.send_message("❌ The preset name is blank.", ephemeral=True)
+            return
 
         doc = {"preset_name": pname, "activity_type": atype, "name": name, "url": url}
 
@@ -182,7 +191,7 @@ class SavePresetModal(SupportAwareModalMixin, discord.ui.Modal, title="Save Stat
         except Exception as e:
             logger.error(f"Failed to save preset {pname!r}: {e}", exc_info=True)
             await interaction.response.send_message(
-                f"❌ Failed to save preset: {e}", ephemeral=True
+                "❌ The preset could not be saved. The log has the reason.", ephemeral=True
             )
             return
 
@@ -194,7 +203,8 @@ class SavePresetModal(SupportAwareModalMixin, discord.ui.Modal, title="Save Stat
                 await _apply_preset(doc)
                 msg += "\n✅ Applied as current status."
             except Exception as e:
-                msg += f"\n⚠️ Saved but failed to apply: {e}"
+                logger.error(f"Failed to apply preset {pname!r}: {e}", exc_info=True)
+                msg += "\n⚠️ Saved, but it could not be applied. The log has the reason."
 
         logger.info(f"{interaction.user} saved preset {pname!r}")
         await interaction.response.send_message(msg, ephemeral=True)
@@ -231,8 +241,9 @@ class PresetSelect(discord.ui.Select):
         try:
             await _apply_preset(preset)
         except Exception as e:
+            logger.error(f"Failed to apply preset {pname!r}: {e}", exc_info=True)
             await interaction.response.send_message(
-                f"❌ Failed to apply: {e}", ephemeral=True
+                "❌ The preset could not be applied. The log has the reason.", ephemeral=True
             )
             return
         await interaction.response.send_message(
@@ -242,7 +253,8 @@ class PresetSelect(discord.ui.Select):
 
 
 class DeletePresetSelect(discord.ui.Select):
-    def __init__(self, presets: list[dict]):
+    def __init__(self, presets: list[dict], page: int = 1):
+        self.page = page
         options = [
             discord.SelectOption(label=p["preset_name"][:100], value=p["preset_name"])
             for p in presets[:MAX_PRESETS_IN_SELECT]
@@ -258,16 +270,27 @@ class DeletePresetSelect(discord.ui.Select):
         pname = self.values[0]
         deleted = await _presets_collection().delete_one({"preset_name": pname})
         if deleted:
-            await interaction.response.send_message(
-                f"🗑️ Deleted preset **{pname}**.", ephemeral=True
+            # The list is drawn again without it.
+            await interaction.response.edit_message(
+                view=build_preset_layout(await _load_presets(), self.page)
             )
+            await interaction.followup.send(f"🗑️ Deleted preset **{pname}**.", ephemeral=True)
         else:
             await interaction.response.send_message(
                 f"❌ Preset `{pname}` not found.", ephemeral=True
             )
 
 
-def build_preset_layout(presets: list[dict]) -> discord.ui.LayoutView:
+async def _load_presets() -> list[dict]:
+    return await _presets_collection().find_many({}, sort=[("preset_name", 1)], limit=1000)
+
+
+def build_preset_layout(presets: list[dict], page: int = 1) -> discord.ui.LayoutView:
+    """One page of presets, as many as a menu can offer."""
+    total = len(presets)
+    pages = max(1, -(-total // MAX_PRESETS_IN_SELECT))
+    page = min(max(1, page), pages)
+    presets = presets[(page - 1) * MAX_PRESETS_IN_SELECT:page * MAX_PRESETS_IN_SELECT]
     # Support-aware: the preset selects below carry callbacks that can raise.
     layout = SupportAwareLayoutView(timeout=300.0)
     layout.add_item(discord.ui.TextDisplay("## Bot Status Presets"))
@@ -288,12 +311,12 @@ def build_preset_layout(presets: list[dict]) -> discord.ui.LayoutView:
     layout.add_item(apply_row)
 
     delete_row = discord.ui.ActionRow()
-    delete_row.add_item(DeletePresetSelect(presets))
+    delete_row.add_item(DeletePresetSelect(presets, page))
     layout.add_item(delete_row)
 
-    if len(presets) > MAX_PRESETS_IN_SELECT:
+    if pages > 1:
         layout.add_item(discord.ui.TextDisplay(
-            f"_Showing first {MAX_PRESETS_IN_SELECT} of {len(presets)} presets._"
+            f"_Page {page} of {pages}, {total} presets. Use `/status list page` for another._"
         ))
     return layout
 
@@ -335,12 +358,11 @@ class StatusAdmin(commands.Cog):
 
     @status_group.command(name="list", description="List saved status presets")
     @_is_bot_owner()
-    async def list_cmd(self, interaction: discord.Interaction):
-        presets = await _presets_collection().find_many(
-            {}, sort=[("preset_name", 1)], limit=100
-        )
+    @app_commands.describe(page="Which page to show, 25 presets each")
+    async def list_cmd(self, interaction: discord.Interaction,
+                       page: app_commands.Range[int, 1] = 1):
         await interaction.response.send_message(
-            view=build_preset_layout(presets), ephemeral=True
+            view=build_preset_layout(await _load_presets(), page), ephemeral=True
         )
 
     @status_group.command(name="clear", description="Clear the bot's current activity")

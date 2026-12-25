@@ -154,7 +154,9 @@ function normalizePages(pages: GuidePage[]): GuidePage[] {
   let counter = 0;
 
   function normalize(list: GuidePage[], orderOffset: number): GuidePage[] {
-    return list.map((page, i) => {
+    // Shown in the order Discord shows it: by `order`, a page without one last.
+    const sorted = [...list].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+    return sorted.map((page, i) => {
       const result = { ...page };
 
       // Auto-generate ID from label if missing
@@ -170,7 +172,7 @@ function normalizePages(pages: GuidePage[]): GuidePage[] {
       seenIds.add(result.id);
 
       // Auto-generate order if missing
-      if (result.order === undefined) {
+      if (result.order === undefined || result.order === null) {
         result.order = orderOffset + i + 1;
       }
 
@@ -220,7 +222,8 @@ function movePageInTree(pages: GuidePage[], id: string, dir: -1 | 1): GuidePage[
     if (newIdx < 0 || newIdx >= pages.length) return pages;
     const copy = [...pages];
     [copy[idx], copy[newIdx]] = [copy[newIdx], copy[idx]];
-    return copy;
+    // The bot sorts by `order`, so the list position has to be written into it.
+    return copy.map((p, i) => ({ ...p, order: i + 1 }));
   }
   return pages.map((p) =>
     p.children ? { ...p, children: movePageInTree(p.children, id, dir) } : p

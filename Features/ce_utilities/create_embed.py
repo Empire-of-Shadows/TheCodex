@@ -122,7 +122,13 @@ async def _build_colors_embed(guild_id: int, user_roles: Set[int]) -> discord.Em
     )
     for set_name, colors in grouped.items():
         lines = [f"`{name}`: #{code:06X}" for name, code in colors.items()]
-        embed.add_field(name=set_name, value="\n".join(lines), inline=False)
+        # Discord takes 1024 characters a field: say how many are left out.
+        shown = len(lines)
+        while len(value := "\n".join(lines[:shown] + (
+                [f"and {len(lines) - shown} more in the embed builder"] if shown < len(lines) else [])
+        )) > 1024:
+            shown -= 1
+        embed.add_field(name=set_name, value=value, inline=False)
     embed.set_footer(text="Note: Color usage is restricted by your roles.")
 
     return embed

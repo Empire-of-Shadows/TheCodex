@@ -64,7 +64,7 @@ export default function PrivacyPolicyPage() {
               you fill in, not from reading your messages.
             </li>
             <li>
-              <strong>Would-You-Rather votes:</strong> which of the two options you picked, when
+              <strong>Would-You-Rather votes:</strong> which option you picked, when
               you picked it, and the running totals. Questions come from a question bank we write
               and from members: a question you submit is{" "}
               <strong>stored</strong> with your Discord ID so staff can review it and so you can
@@ -76,8 +76,8 @@ export default function PrivacyPolicyPage() {
             </li>
             <li><strong>Server-boost records</strong> for the servers you boost.</li>
             <li>
-              <strong>Member whitelist entries</strong> used to control who may use certain
-              features. These are written by server staff, not by you.
+              <strong>Member whitelist entries:</strong> who may join a server although their account
+              is newer than it asks for. These are written by server staff, not by you.
             </li>
             <li>
               <strong>An audit log</strong> of admin actions, recording who changed a setting and

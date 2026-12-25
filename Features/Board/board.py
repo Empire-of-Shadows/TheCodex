@@ -13,7 +13,7 @@ working across restarts with nothing to re-register.
 **There are no board slash commands.** `/board post`, `/board refresh` and
 `/board info` were retired: all three were admin-only, and the admin panel already
 did the same work through **Info Board -> Post / Update Board** and **Info Board ->
-Board Status**. Because they gated on a runtime check rather than
+View Status**. Because they gated on a runtime check rather than
 ``default_permissions``, Discord could not hide them, so every member saw three
 commands they were never allowed to run.
 

@@ -124,6 +124,10 @@ class AnnouncementThreadCog(commands.Cog):
         # Normalize whitespace
         content = ' '.join(content.split())
 
+        # A picture, or a message of mentions only, has no words to name the thread by.
+        if not content:
+            content = "Discussion"
+
         # Truncate to keep titles reasonable
         if len(content) > 50:
             content = content[:47] + "..."

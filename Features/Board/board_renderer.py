@@ -105,8 +105,12 @@ class BoardRenderer:
         placeholders = cls._build_placeholders(guild, member)
 
         def resolve_media(media: str) -> str:
-            if media == "member_avatar" and member is not None:
-                return cls._resolve_avatar(member)
+            if media == "member_avatar":
+                if member is not None:
+                    return cls._resolve_avatar(member)
+                # The public board has no one member to show: the server's icon stands in.
+                icon = getattr(guild, "icon", None)
+                return icon.url if icon else _FALLBACK_AVATAR
             return media
 
         for comp in components:

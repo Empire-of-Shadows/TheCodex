@@ -59,6 +59,12 @@ _ACTION_ENCODERS = {
 }
 
 
+def _page_order(page: Dict[str, Any]) -> int:
+	"""A page's place among its siblings; one without an order (or a null) goes last."""
+	order = page.get("order")
+	return 999 if order is None else order
+
+
 class GuideRenderer:
 	"""Renders a guide page into a discord.ui.LayoutView with navigation chrome."""
 
@@ -85,8 +91,6 @@ class GuideRenderer:
 			member: Member context (alternative to interaction).
 		"""
 		layout = discord.ui.LayoutView(timeout=600.0)
-
-		accent_color = resolve_color(guide_data.get("accent_color", "#4D0EB3"))
 
 		# ── Page content ────────────────────────────────────────────────
 		# Components are added directly to the layout - containers as
@@ -379,13 +383,13 @@ class GuideRenderer:
 	) -> discord.ui.ActionRow:
 		"""Build a select dropdown for child pages (or top-level sections)."""
 		# Sort by order
-		sorted_children = sorted(children, key=lambda p: p.get("order", 999))
+		sorted_children = sorted(children, key=_page_order)
 
 		options = []
 		for child in sorted_children[:25]:  # Discord max 25 options
 			page_id = child.get("id", "")
 			label = child.get("label", "Page")[:100]
-			desc = child.get("description", "")[:100] or None
+			desc = (child.get("description") or "")[:100] or None
 			emoji = child.get("icon")
 
 			options.append(discord.SelectOption(

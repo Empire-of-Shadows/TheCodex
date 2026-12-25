@@ -571,7 +571,8 @@ class WYRCommandGroup(app_commands.Group):
 
         try:
             # Get question ID from mapping
-            question_id = await self.cog.get_question_id_from_message(int(message_id))
+            question_id = await self.cog.get_question_id_from_message(
+                int(message_id), guild_id=interaction.guild_id)
             if not question_id:
                 logger.warning(f"No question mapping found for message ID {message_id} by {interaction.user}")
                 await interaction.response.send_message(
@@ -847,14 +848,20 @@ class WYR(commands.Cog):
         except Exception as e:
             logger.error(f"Error storing message-question mapping for message {message_id}: {e}", exc_info=True)
 
-    async def get_question_id_from_message(self, message_id):
+    async def get_question_id_from_message(self, message_id, guild_id=None):
         """
         Get question ID from message ID using the stored mapping.
+
+        ``guild_id`` is given when the id was typed by a member: a post of another
+        server is then not found (a mapping stored without a server still is).
         """
         try:
             with PerformanceLogger(logger, f"get_question_id_{message_id}"):
                 # Use the new database manager to find the mapping
-                mapping = await db_manager.daily_wyr_mappings.find_one({"message_id": str(message_id)})
+                query = {"message_id": str(message_id)}
+                if guild_id is not None:
+                    query["guild_id"] = {"$in": [str(guild_id), None]}
+                mapping = await db_manager.daily_wyr_mappings.find_one(query)
 
                 if mapping:
                     question_id = mapping.get("question_id")
@@ -1361,12 +1368,15 @@ class WYR(commands.Cog):
                 now = datetime.now(tz)
 
                 thread_name = _format_wyr_string(thread_name_fmt, question, now)[:100]
-                thread = await message.create_thread(
-                    name=thread_name,
-                    auto_archive_duration=archive_dur
-                )
-
-                await thread.send(_format_wyr_string(starter_msg, question, now))
+                try:
+                    thread = await message.create_thread(
+                        name=thread_name,
+                        auto_archive_duration=archive_dur
+                    )
+                    await thread.send(_format_wyr_string(starter_msg, question, now))
+                except discord.HTTPException as e:
+                    # The question is up, so it still counts as used below.
+                    logger.warning(f"Posted the daily WYR in guild {guild_id} but could not open its thread: {e}")
 
                 await self.increment_used_count(question["_id"], guild_id)
                 from Features.usage_tracking import record_feature
@@ -2561,7 +2571,7 @@ class WYR(commands.Cog):
                     inline=False
                 )
 
-            embed.set_footer(text="Click a button to vote! • Results update in real-time")
+            embed.set_footer(text="Click a button to vote! • Show Results has the votes so far")
             logger.debug(f"Created embed for question {question.get('_id', 'unknown')}")
             return embed
 
