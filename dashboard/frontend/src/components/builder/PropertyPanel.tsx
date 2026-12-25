@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import type { ComponentDef, BuilderMode, GuidePage, Channel, Role, BoardResponse } from "../../api/types";
 import { VALID_ACTIONS } from "../../api/types";
+import { ColorControl } from "../../_engine/components/settings/color";
 
 let _childId = 1;
 function childUid(): string {
@@ -747,11 +748,11 @@ function ContainerProps({ comp, mode, pages, channels, roles, boardResponses, up
           Accent Color
         </label>
         {comp.accent_color != null && (
-          <input
-            type="color"
-            aria-label="Accent Color"
+          <ColorControl
+            hex
+            ariaLabel="Accent Color"
             value={typeof comp.accent_color === "string" ? comp.accent_color : "#4e5058"}
-            onChange={(e) => update({ accent_color: e.target.value })}
+            onChange={(v) => update({ accent_color: v })}
           />
         )}
       </div>

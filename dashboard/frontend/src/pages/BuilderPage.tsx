@@ -49,6 +49,7 @@ import { useRefusedSave } from "../_engine/hooks/useRefusedSave";
 import { PermissionProblem } from "../_engine/components/permissions/PermissionProblem";
 import { useToast, ToastStack } from "../_engine/components/ToastStack";
 import { useUnsavedGuard } from "../_engine/components/overview/GuildContext";
+import { ColorControl } from "../_engine/components/settings/color";
 
 // Import file-size ceilings - mirror the backend byte limits
 // (guide_schema.py _MAX_GUIDE_BYTES / greeting_schema.py _MAX_GREETING_BYTES).
@@ -1604,10 +1605,10 @@ export default function BuilderPage() {
           {!lockedText && (
             <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--dc-text-muted)" }}>
               Accent
-              <input
-                type="color"
+              <ColorControl
+                hex
                 value={accentColor || (mode === "greeting" ? "#5865f2" : BOARD_DEFAULT_ACCENT)}
-                onChange={(e) => setAccentColor(e.target.value)}
+                onChange={(v) => setAccentColor(v)}
                 style={{ width: 28, height: 28, border: "none", background: "none", cursor: "pointer" }}
               />
             </label>
