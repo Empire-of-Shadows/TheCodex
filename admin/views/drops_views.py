@@ -12,6 +12,7 @@ from typing import Callable, Awaitable, Dict, Any, Optional, Sequence, Tuple
 
 from .base import AdminLayoutBuilder, cid, notice_blocks, readonly_container, editable_container
 from .tracker_views import CLEAR_STILL_WORKS
+from storage.settings.layout import describe
 
 
 TRACKER_CATEGORIES = ("Updates", "Free", "Prime")
@@ -69,7 +70,7 @@ def build_drops_channel_view(
     builder.add_header("## Drops Channel")
     builder.add_item(readonly_container(discord.ui.TextDisplay(
         DROPS_CHANNEL_HIDDEN_TEXT if channel_hidden
-        else "Select a channel below for daily Prime Gaming drops posts."
+        else describe("updates_drops/drops_channel")
     )))
 
     if channel_hidden:
@@ -199,7 +200,7 @@ def build_drops_tracker_view(
     if hidden:
         builder.add_header("## Tracked Channels")
         builder.add_item(readonly_container(discord.ui.TextDisplay(
-            "Configure which channels to track for drops statistics."
+            describe("updates_drops/drops_tracker")
         )))
         if locked:
             builder.add_item(editable_container(discord.ui.TextDisplay(locked)))
@@ -224,7 +225,7 @@ def build_drops_tracker_view(
 
     builder.add_header("## Tracked Channels")
     builder.add_item(readonly_container(discord.ui.TextDisplay(
-        "Configure which channels to track for drops statistics."
+        describe("updates_drops/drops_tracker")
     )))
 
     listing = "\n".join(lines)

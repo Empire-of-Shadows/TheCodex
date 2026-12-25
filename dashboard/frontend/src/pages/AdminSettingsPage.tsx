@@ -37,9 +37,10 @@ import {
 } from "../_engine/api/layout";
 import { LayoutForm } from "../_engine/components/settings/LayoutForm";
 import { LayoutRail, type RailBadge } from "../_engine/components/settings/LayoutRail";
+import { LayoutText, joinLayoutText } from "../_engine/components/settings/LayoutText";
 import { sectionErrors, sectionNotes, sectionProblems } from "../components/settings/requirements";
 import ContextColumn from "../components/settings/ContextColumn";
-import { SEARCH_TEXT, settingsRenderers } from "../components/settings/sections";
+import { SEARCH_WORDS, settingsRenderers } from "../components/settings/sections";
 import { refusedDraft, refusedShapeOf } from "../components/settings/refusedDraft";
 import { SAVE_COLOR_SETS, useColorSets } from "../components/settings/ColorSetsEditor";
 import { COLOR_SET_PATHS } from "../components/settings/colorSetsDraft";
@@ -58,8 +59,10 @@ import { COLOR_SET_PATHS } from "../components/settings/colorSetsDraft";
  * entry's groups and fields, their order and their names come from the settings layout
  * the settings answer carries (storage/settings/layout.py through the dashboard engine's
  * `layout_payload`), drawn by the engine's `LayoutRail` and `LayoutForm`. What stays here
- * is each entry's description (`ENTRY_BLURBS`), its permission features
- * (`SECTION_FEATURES`), its rail badge and the save.
+ * is each entry's permission features (`SECTION_FEATURES`), its rail badge and the save.
+ * Each entry's description is the layout's too since round J1 (2026-12-24, owner ruling
+ * 2026-12-23: the same descriptions on the panel and here), drawn under its name; the
+ * rail's search reads every description in the layout (`searchDescriptions`).
  *
  * The save model is unchanged and deliberately uniform: nothing autosaves,
  * every config section an entry edits has its own Save button, and saving one leaves
@@ -73,33 +76,6 @@ import { COLOR_SET_PATHS } from "../components/settings/colorSetsDraft";
 
 /** A settings layout feature key (the panel's front-screen key). */
 type Slug = string;
-
-/** Plain-language description of what each entry does for members (the dashboard's own). */
-const ENTRY_BLURBS: Record<Slug, string> = {
-  admin_roles:
-    "Members holding any of these roles get the same access to the admin panel and this dashboard as someone with Manage Server. Everyone else sees nothing here.",
-  holiday_art:
-    "TheCodex's pictures get a seasonal look for Halloween, Christmas and New Year. Switch it off to keep the standard pictures all year.",
-  new_members:
-    "Checks how old an account is before it can settle in, welcomes people who join, and can hand out a starter role automatically.",
-  guide_settings: "The guide is a set of pages members browse with a command.",
-  board_settings:
-    "The info board is a message you post once, with buttons that show each member a private answer.",
-  announcements:
-    "Watches your announcement channel and opens a discussion thread under each post, so replies stay together instead of burying the announcement itself.",
-  updates_drops:
-    "Posts the day's free games and loot drops in your chosen channel, and can keep a separate running list for each kind so members can scroll back through one without the others in the way.",
-  suggestions:
-    "Members send an idea with a command, it gets posted where everyone can vote on it, and a thread opens underneath for discussion. Staff can get their own copy in a private channel.",
-  trackers:
-    "Two small watchers. One gives a role to members who wear your server tag and takes it back when they stop. The other posts a note whenever someone boosts the server.",
-  wyr_settings:
-    "Posts a question in your chosen channel on a schedule and opens a thread underneath it. Members vote with buttons, argue about it in the thread, and can opt in to a ping whenever a new one goes up.",
-  embed_settings:
-    "Decides who can build messages with /embed create: which roles unlock each tier, how long a description each tier may write, and which parts of the builder each tier may use.",
-  delete_server_data:
-    "Delete all of this server's stored data and put every setting back to its default.",
-};
 
 /**
  * The permission manifest's features each entry edits (storage/settings/permissions.py):
@@ -702,7 +678,8 @@ export default function AdminSettingsPage() {
               active={slug}
               onSelect={requestSlug}
               query={query}
-              searchText={SEARCH_TEXT}
+              searchText={SEARCH_WORDS}
+              searchDescriptions
               badge={(key) => {
                 const feature = features.find((f) => f.key === key);
                 const dirty = feature ? entryDirty(feature) : false;
@@ -726,7 +703,9 @@ export default function AdminSettingsPage() {
             <div className="set-main">
               <div className="set-head">
                 <h1>{active.label}</h1>
-                <p>{ENTRY_BLURBS[active.key] ?? ""}</p>
+                <p>
+                  <LayoutText text={joinLayoutText(active.description, active.extra)} />
+                </p>
               </div>
 
               {/* What the bot was refused while running, for this entry's features. */}

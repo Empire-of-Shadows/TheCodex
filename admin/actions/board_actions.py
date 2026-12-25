@@ -23,7 +23,7 @@ from Features.Board.board_publisher import fetch_posted_message, publish
 from Features.Board.board_schema import validate_board_schema
 from Features.Board.board_store import board_store
 from storage.log import get_logger
-from storage.settings.layout import label as layout_label
+from storage.settings.layout import describe, label as layout_label
 
 from ..views.panel_engine import PanelNode, ActionContext
 from ..views.base import AdminLayoutBuilder, build_notice_layout, cid, readonly_container
@@ -250,7 +250,7 @@ def build_board_publish_node() -> PanelNode:
         key="board_publish",
         label=layout_label("board_settings/board_publish"),
         kind="action",
-        description="Push the saved board layout live, or choose which channel it lives in.",
+        description=describe("board_settings/board_publish"),
         on_run=_on_run,
     )
 
@@ -301,5 +301,5 @@ def build_board_status_node() -> PanelNode:
         "board_status",
         label=layout_label("board_settings/board_status"),
         render=_render,
-        description="Board layout and where it is posted.",
+        description=describe("board_settings/board_status"),
     )

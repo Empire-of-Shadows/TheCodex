@@ -24,6 +24,7 @@ import {
   MINUTE_OPTIONS,
 } from "../../_engine/components/settings/options";
 import { TimezoneField } from "../../_engine/components/settings/timezone";
+import { LayoutText, joinLayoutText } from "../../_engine/components/settings/LayoutText";
 import { ReadySwitch } from "../../_engine/components/permissions/SwitchReadiness";
 import type { LockedReduction } from "../../_engine/components/permissions/SwitchReadiness";
 import type { ChannelNames } from "../../_engine/components/permissions/PermissionProblem";
@@ -68,6 +69,18 @@ import {
  * text, notes and the switch readiness. Master switches read "Enabled" (owner ruling
  * 2026-12-23). `test_settings_layout.py` fails on an entry with no renderer and on a
  * renderer with no entry.
+ *
+ * Round J1 (2026-12-24, owner ruling 2026-12-23: the same descriptions on the panel and
+ * the dashboard, declared once): every description the layout holds comes with the entry
+ * (`t.description`, and `t.extra`, how to use it here) and is drawn by `described(t)` or
+ * `intro(t)`, never written here. A group's description is its intro; a feature's is the
+ * page's header (`AdminSettingsPage.tsx`). What stays written here is what is no
+ * description of an entry: text that depends on the state (a tier limit with or without
+ * roles, the server tag's readout, the pending and error notes), the switches' and the
+ * parts' own notes (the layout has no description for a switch or a part), the builder
+ * links, Feature Access's note (its panel text does not fit beside a shared one) and the
+ * Danger Zone's explanation. `test_settings_layout.py` fails on a literal description of
+ * an entry the layout describes.
  *
  * Round E1 (2026-12-22, owner rulings): every switch the permission manifest knows is a
  * `SettingSwitch`, greyed out BEFORE anyone presses it when the bot could not honour it
@@ -157,6 +170,7 @@ function SettingSwitch({
   description?: string;
   disabled?: boolean;
 }) {
+  // A string: the engine's `ReadySwitch` takes only text (`describedText`).
   if (!ready) {
     return (
       <ToggleField
@@ -215,58 +229,57 @@ const unit = (pieces: LayoutPiece[], reductions?: LockedReduction[]): LayoutUnit
 /** The master switch's label on every feature and group (owner ruling 2026-12-23). */
 const ENABLED = "Enabled";
 
+/** An entry's layout text for this side, the description then the extra (round J1), as
+ *  React elements for a field's `description`; undefined when the layout has none. */
+function described(t: LayoutTarget): ReactNode | undefined {
+  const text = joinLayoutText(t.description, t.extra);
+  return text ? <LayoutText text={text} /> : undefined;
+}
+
+/** The same as plain text, for a field that takes only a string (the switches and the
+ *  time zone picker); these descriptions hold no marks. */
+function describedText(t: LayoutTarget): string | undefined {
+  return joinLayoutText(t.description, t.extra) || undefined;
+}
+
+/** A group's description as its intro block (round J1); nothing when it has none. */
+function intro(t: LayoutTarget): LayoutPiece | null {
+  const text = joinLayoutText(t.description, t.extra);
+  if (!text) return null;
+  return block(
+    <div className="muted" style={{ margin: 0 }}>
+      <LayoutText text={text} />
+    </div>,
+  );
+}
+
 /**
- * Help texts per settings entry, for the rail search beside the layout's own labels (the
- * descriptions below; a stale one costs findability, not data).
+ * The rail search's own words per settings entry, beside the layout's labels and
+ * descriptions (the page passes `searchDescriptions`, round J1): words that name an entry
+ * without being in its texts, and the notes still written below (a switch's or a part's,
+ * Feature Access's). A stale one costs findability, not data.
  */
-export const SEARCH_TEXT: Record<string, readonly string[]> = {
-  admin_roles: ["Full admin access (acts like Manage Server).", "Who can manage"],
-  new_members: [
-    "Master toggle for new-member processing.",
-    "Kicks accounts younger than the Account Age Requirement.",
-    "Setting a channel turns greetings on. Clear it to stop them.",
-    "Setting a role turns the whitelist on: whitelisted accounts get past Auto-Kick and get this role until they meet the age requirement. Clear it to stop the whitelist.",
-    "Only used when no Whitelist Role is picked above: the bot gives an existing role with exactly this name. It never creates one.",
-    "Greeting",
-  ],
-  guide_settings: ["Optional - restrict /guide invocation to this channel.", "Builder"],
+export const SEARCH_WORDS: Record<string, readonly string[]> = {
+  admin_roles: ["Who can manage"],
+  new_members: ["Master toggle for new-member processing.", "Greeting"],
+  guide_settings: ["Builder"],
   board_settings: ["Info board", "Builder"],
-  announcements: [
-    "Delete the discussion thread when the announcement is deleted.",
-    "Placeholders",
-  ],
-  updates_drops: ["Role allowed to manage drops via /drop.", "Updates", "Free", "Prime"],
-  suggestions: ["Staff get a copy of each new suggestion here. Leave it empty to send no copy."],
-  holiday_art: [
-    "Seasonal pictures for Halloween, Christmas and New Year. Switch it off to keep the standard pictures all year.",
-    "Halloween",
-    "Christmas",
-    "New Year",
-  ],
+  announcements: ["Placeholders"],
+  updates_drops: ["Updates", "Free", "Prime"],
+  holiday_art: ["Halloween", "Christmas", "New Year"],
   trackers: [
     "Filled in by TheCodex from members wearing your tag. Members are matched by your server, so another server's tag with the same letters never counts.",
     "Role granted to members wearing the tag.",
   ],
   wyr_settings: [
     "Would You Rather",
-    "Pinged on each post, and self-assignable by members. Leave blank for no ping.",
-    "Offer the ping role to members who vote or check results without it.",
-    "Shared questions are the pool every server draws from. Questions you add yourself stay private to this server.",
-    "A question of a type you have not ticked stays in the bank and is never posted. At least one type has to stay ticked.",
     "Suggestions go to a review channel first. Nothing reaches the daily post until someone approves it.",
-    "Where member suggestions land to be approved or rejected.",
-    "Members with this role can approve or reject suggestions.",
-    "Once a member has this many suggestions awaiting review, they wait for one to be handled before sending another.",
-    "NSFW questions are only posted in age-restricted channels. If the WYR channel is not age-restricted, SFW questions are posted instead.",
-    "Days before old message-question mappings are pruned.",
   ],
   embed_settings: [
     "/embed create",
     "Embed builder",
     "Components messages",
-    "Tiers do not include each other, so add a role to every tier it should unlock.",
     "Character limit",
-    "Used only when no tier limit applies to the member.",
     "Only members in the chosen tiers can use this.",
     "Color sets",
     "Palette",
@@ -277,9 +290,6 @@ export const SEARCH_TEXT: Record<string, readonly string[]> = {
   ],
   delete_server_data: ["Reset", "Delete", "Wipe"],
 };
-
-/** The panel's note on every tier's role picker (`_TIER_ROLES_NOTE`). */
-const TIER_ROLES_NOTE = "Tiers do not include each other, so add a role to every tier it should unlock.";
 
 /** The most roles one tier holds: the panel's tier picker (`embed_rules.TIER_ROLE_MAX`). */
 const TIER_ROLE_MAX = 25;
@@ -363,6 +373,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           max={TIER_ROLE_MAX}
           allowCreate={false}
           onChange={(ids) => setTierRoles(tier, ids)}
+          description={described(t)}
         />,
       );
     }
@@ -413,11 +424,11 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
 
   return {
     // -- Panel Access Roles ----------------------------------------------------------------
+    // Its description is the feature's, drawn in the page's header (round J1).
     "roles.admin_role_ids": (t) =>
       full(
         <MultiRoleField
           label={t.label}
-          description="Full admin access (acts like Manage Server)."
           value={draft.roles.admin_role_ids ?? []}
           roles={roles}
           max={PANEL_ACCESS_ROLE_MAX}
@@ -429,14 +440,14 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
     // The feature's own value (round G2, 2026-12-23: it was panel only). On when never set,
     // the same meaning as the panel's On / Off (admin/actions/artwork_actions.py); no
     // permission need and no lock. Its save sends only this value, never the Admin Channel
-    // that shares the `server` section.
+    // that shares the `server` section. Its description is the feature's, drawn in the
+    // page's header (round J1).
     "server.holiday_art_enabled": (t) =>
       field(
         <ToggleField
           label={t.label}
           value={draft.server.holiday_art_enabled !== false}
           onChange={(v) => update("server", { ...draft.server, holiday_art_enabled: v })}
-          description="Seasonal pictures for Halloween, Christmas and New Year. Switch it off to keep the standard pictures all year."
         />,
       ),
 
@@ -467,7 +478,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
             channels={channels}
             channelTypes={POSTING_CHANNEL_TYPES}
             onChange={(v) => setNm({ greeting_channel_id: v })}
-            description="Setting a channel turns greetings on. Clear it to stop them."
+            description={described(t)}
           />,
         )],
         waysOut([t.label, "clear", nm.greeting_channel_id, () => setNm({ greeting_channel_id: null })]),
@@ -479,6 +490,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           <Link to={adminHref(`/settings/guilds/${guildId}/builder?mode=greeting`)}>{t.label}</Link>.
         </p>,
       ),
+    nm_settings: intro,
     nm_account_age: (t) =>
       field(
         <OptionSelect<number>
@@ -486,6 +498,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           value={nm.account_age_requirement_days}
           options={ACCOUNT_AGE_OPTIONS}
           onChange={(v) => setNm({ account_age_requirement_days: v })}
+          description={described(t)}
         />,
       ),
     nm_auto_kick: (t) =>
@@ -497,7 +510,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
             label={t.label}
             value={nm.auto_kick}
             onChange={(v) => setNm({ auto_kick: v })}
-            description="Kicks accounts younger than the Account Age Requirement."
+            description={describedText(t)}
             disabled={!nm.enabled}
           />,
         )],
@@ -511,7 +524,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
             value={nm.whitelist_role_id}
             roles={roles}
             onChange={(v) => setNm({ whitelist_role_id: v })}
-            description="Setting a role turns the whitelist on: whitelisted accounts get past Auto-Kick and get this role until they meet the age requirement. Clear it to stop the whitelist."
+            description={described(t)}
           />,
         )],
         waysOut([t.label, "clear", nm.whitelist_role_id, () => setNm({ whitelist_role_id: null })]),
@@ -524,7 +537,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
             value={nm.whitelist_role_name}
             maxLength={100}
             onChange={(v) => setNm({ whitelist_role_name: v })}
-            description="Only used when no Whitelist Role is picked above: the bot gives an existing role with exactly this name. It never creates one. A name also turns the whitelist on. Clearing the Whitelist Role also clears this name, so a blank name finds no role."
+            description={described(t)}
           />,
         )],
         waysOut([t.label, "clear", nm.whitelist_role_name, () => setNm({ whitelist_role_name: "" })]),
@@ -550,7 +563,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
             channels={channels}
             filterType={0}
             onChange={(v) => setGuide({ channel_id: v })}
-            description="Optional - restrict /guide invocation to this channel."
+            description={described(t)}
           />,
         )],
         waysOut([t.label, "clear", guide.channel_id, () => setGuide({ channel_id: null })]),
@@ -584,8 +597,10 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           channelTypes={POSTING_CHANNEL_TYPES}
           onChange={(v) => setAnn({ channel_id: v })}
           error={annErrors.channel_id}
+          description={described(t)}
         />,
       ),
+    ann_settings: intro,
     ann_thread_auto_create: (t) =>
       field(
         <SettingSwitch
@@ -603,7 +618,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           value={ann.thread_name_format}
           maxLength={100}
           onChange={(v) => setAnn({ thread_name_format: v })}
-          description="Placeholders: {message_content} {author_name} {channel_name}"
+          description={described(t)}
         />,
       ),
     ann_thread_archive: (t) =>
@@ -613,6 +628,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           value={ann.thread_auto_archive_duration}
           options={ARCHIVE_OPTIONS}
           onChange={(v) => setAnn({ thread_auto_archive_duration: v })}
+          description={described(t)}
         />,
       ),
     ann_thread_welcome: (t) =>
@@ -622,6 +638,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           value={ann.thread_welcome_message}
           maxLength={500}
           onChange={(v) => setAnn({ thread_welcome_message: v })}
+          description={described(t)}
         />,
       ),
     ann_auto_delete: (t) =>
@@ -632,7 +649,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           label={t.label}
           value={ann.auto_delete_threads}
           onChange={(v) => setAnn({ auto_delete_threads: v })}
-          description="Delete the discussion thread when the announcement is deleted."
+          description={describedText(t)}
         />,
       ),
 
@@ -658,10 +675,12 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
             channels={channels}
             channelTypes={POSTING_CHANNEL_TYPES}
             onChange={(v) => setDrops({ channel_id: v })}
+            description={described(t)}
           />,
         )],
         waysOut([t.label, "clear", drops.channel_id, () => setDrops({ channel_id: null })]),
       ),
+    drops_schedule: intro,
     drops_hour: (t) =>
       field(
         <OptionSelect<number>
@@ -669,6 +688,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           value={drops.post_hour}
           options={HOUR_OPTIONS}
           onChange={(v) => setDrops({ post_hour: v })}
+          description={described(t)}
         />,
       ),
     drops_minute: (t) =>
@@ -686,6 +706,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           label={t.label}
           value={drops.timezone}
           onChange={(v) => setDrops({ timezone: v })}
+          description={describedText(t)}
         />,
       ),
     // One block: the setting's name over its explanation and one picker per kind of drop.
@@ -701,11 +722,9 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
             aria-describedby="codex-drops-tracker-desc"
           >
             <label id="codex-drops-tracker-label">{t.label}</label>
-            <p id="codex-drops-tracker-desc" className="muted" style={{ margin: "0 0 10px" }}>
-              Each of these keeps its own running list in the channel you pick, so
-              members can scroll back through one kind of drop without the others in
-              the way. Leave one blank to skip it.
-            </p>
+            <div id="codex-drops-tracker-desc" className="muted" style={{ margin: "0 0 10px" }}>
+              <LayoutText text={joinLayoutText(t.description, t.extra)} />
+            </div>
             <FRow>
               {DROPS_TRACKER_BUCKETS.map((bucket) => (
                 <ChannelField
@@ -737,7 +756,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
             value={drops.manager_role_id}
             roles={roles}
             onChange={(v) => setDrops({ manager_role_id: v })}
-            description="Role allowed to manage drops via /drop."
+            description={described(t)}
           />,
         )],
         waysOut([t.label, "clear", drops.manager_role_id, () => setDrops({ manager_role_id: null })]),
@@ -752,6 +771,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           channels={channels}
           channelTypes={POSTING_CHANNEL_TYPES}
           onChange={(v) => update("suggestions", { ...draft.suggestions, channel_id: v })}
+          description={described(t)}
         />,
       ),
     sug_admin_channel: (t) =>
@@ -762,18 +782,13 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           channels={channels}
           channelTypes={POSTING_CHANNEL_TYPES}
           onChange={(v) => update("server", { ...draft.server, admin_channel_id: v })}
-          description="Staff get a copy of each new suggestion here. Leave it empty to send no copy."
+          description={described(t)}
         />,
       ),
 
     // -- Trackers --------------------------------------------------------------------------
-    tag_tracker: () => [
-      block(
-        <p className="muted" style={{ margin: 0 }}>
-          Gives a role to every member who is wearing your server tag, and takes
-          it back when they stop.
-        </p>,
-      ),
+    tag_tracker: (t) => [
+      ...[intro(t)].filter((piece): piece is LayoutPiece => piece !== null),
       block(
         tagAvailable === false ? (
           <p className="eos-field__error" style={{ margin: 0 }}>
@@ -837,12 +852,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           </p>
         </div>,
       ),
-    boost_tracker: () =>
-      block(
-        <p className="muted" style={{ margin: 0 }}>
-          Posts a note in the channel you pick whenever someone boosts the server.
-        </p>,
-      ),
+    boost_tracker: intro,
     "boost.enabled": () => [
       field(
         <SettingSwitch
@@ -903,7 +913,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           options={WYR_FORMAT_OPTIONS}
           onChange={(v) => setWyr({ question_formats: v })}
           requireOne
-          description="A question of a type you have not ticked stays in the bank and is never posted. At least one type has to stay ticked."
+          description={described(t)}
         />,
       ),
     wyr_question_source: (t) =>
@@ -913,11 +923,12 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           value={wyr.question_source}
           options={WYR_SOURCE_OPTIONS}
           onChange={(v) => setWyr({ question_source: v })}
-          description="Shared questions are the pool every server draws from. Questions you add yourself stay private to this server."
+          description={described(t)}
         />,
       ),
     // Member Suggestions sit inside the Question Bank (owner ruling 2026-12-23, as on the
     // panel), so they are hidden while WYR is off, and their settings while they are off.
+    wyr_submissions: intro,
     "wyr.submissions_enabled": () => [
       field(
         <SettingSwitch
@@ -940,7 +951,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
             channels={channels}
             channelTypes={POSTING_CHANNEL_TYPES}
             onChange={(v) => setWyr({ submission_review_channel_id: v })}
-            description="Where member suggestions land to be approved or rejected."
+            description={described(t)}
           />,
         )],
         waysOut([t.label, "clear", wyr.submission_review_channel_id,
@@ -954,7 +965,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
             value={wyr.submission_moderator_role_id}
             roles={roles}
             onChange={(v) => setWyr({ submission_moderator_role_id: v })}
-            description="Members with this role can approve or reject suggestions."
+            description={described(t)}
           />,
         )],
         waysOut([t.label, "clear", wyr.submission_moderator_role_id,
@@ -967,7 +978,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           value={wyr.submission_max_pending}
           options={WYR_MAX_PENDING_OPTIONS}
           onChange={(v) => setWyr({ submission_max_pending: v })}
-          description="Once a member has this many suggestions awaiting review, they wait for one to be handled before sending another."
+          description={described(t)}
         />,
       ),
     wyr_ping_role: (t) =>
@@ -978,7 +989,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
             value={wyr.ping_role_id}
             roles={roles}
             onChange={(v) => setWyr({ ping_role_id: v })}
-            description="Pinged on each post, and self-assignable by members. Leave blank for no ping."
+            description={described(t)}
           />,
         )],
         waysOut([t.label, "clear", wyr.ping_role_id, () => setWyr({ ping_role_id: null })]),
@@ -990,12 +1001,13 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
             label={t.label}
             value={wyr.subscribe_prompt_enabled}
             onChange={(v) => setWyr({ subscribe_prompt_enabled: v })}
-            description="Offer the ping role to members who vote or check results without it."
+            description={described(t)}
           />,
         )],
         waysOut([t.label, "switch_off", wyr.subscribe_prompt_enabled,
           () => setWyr({ subscribe_prompt_enabled: false })]),
       ),
+    wyr_schedule: intro,
     wyr_hour: (t) =>
       field(
         <OptionSelect<number>
@@ -1003,6 +1015,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           value={wyr.post_hour}
           options={HOUR_OPTIONS}
           onChange={(v) => setWyr({ post_hour: v })}
+          description={described(t)}
         />,
       ),
     wyr_minute: (t) =>
@@ -1020,6 +1033,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           label={t.label}
           value={wyr.timezone}
           onChange={(v) => setWyr({ timezone: v })}
+          description={describedText(t)}
         />,
       ),
     wyr_category: (t) =>
@@ -1029,17 +1043,10 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           value={wyr.default_category}
           options={WYR_CATEGORY_OPTIONS}
           onChange={(v) => setWyr({ default_category: v })}
-          description="NSFW questions are only posted in age-restricted channels. If the WYR channel is not age-restricted, SFW questions are posted instead."
+          description={described(t)}
         />,
       ),
-    wyr_thread: () =>
-      block(
-        <p className="muted" style={{ margin: 0 }}>
-          Each question type gets its own thread wording, because a Would You Rather
-          template lists its options and would leave empty numbering behind on a
-          question that has different options or none.
-        </p>,
-      ),
+    wyr_thread: intro,
     wyr_thread_format: (t) => [
       full(
         <TextField
@@ -1047,7 +1054,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           value={wyr.thread_name_format}
           maxLength={100}
           onChange={(v) => setWyr({ thread_name_format: v })}
-          description="Placeholders: {date} {question_num} {category} {option_1} {option_2} {option_3} {question}"
+          description={described(t)}
         />,
       ),
       full(
@@ -1066,7 +1073,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           value={wyr.thread_name_format_poll}
           maxLength={100}
           onChange={(v) => setWyr({ thread_name_format_poll: v })}
-          description="Placeholders: {date} {question_num} {category} {option_1} to {option_5} {question}"
+          description={described(t)}
         />,
       ),
       full(
@@ -1085,7 +1092,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           value={wyr.thread_name_format_open}
           maxLength={100}
           onChange={(v) => setWyr({ thread_name_format_open: v })}
-          description="Placeholders: {date} {question_num} {category} {question} - an open-ended question has no options."
+          description={described(t)}
         />,
       ),
       full(
@@ -1104,6 +1111,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           value={wyr.thread_auto_archive}
           options={ARCHIVE_OPTIONS}
           onChange={(v) => setWyr({ thread_auto_archive: v })}
+          description={described(t)}
         />,
       ),
     wyr_cleanup: (t) =>
@@ -1113,7 +1121,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           value={wyr.mapping_cleanup_days}
           options={WYR_CLEANUP_OPTIONS}
           onChange={(v) => setWyr({ mapping_cleanup_days: v })}
-          description="Days before old message-question mappings are pruned."
+          description={described(t)}
         />,
       ),
 
@@ -1133,18 +1141,16 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
         />,
       ),
     ],
-    "embed.role_tier": () =>
-      block(
-        <p className="muted" style={{ margin: 0 }}>
-          {TIER_ROLES_NOTE} A member's tiers are all the tiers their roles are in. Only
-          admins and members holding a role from a tier can use the embed commands.
-        </p>,
-      ),
+    // Role Tier Mapping's description is its intro; each tier's note is on its picker
+    // (round J1). The group's own value, the role map, is drawn by the tier pickers.
+    role_tiers: intro,
+    "embed.role_tier": () => null,
     tier_1: tierEntry,
     tier_2: tierEntry,
     tier_3: tierEntry,
     tier_4: tierEntry,
     tier_5: tierEntry,
+    description_limits: intro,
     default_limit: (t) =>
       field(
         <TextField
@@ -1153,15 +1159,17 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           maxLength={LIMIT_DIGITS}
           placeholder="e.g., 500  (1-4000)"
           onChange={(v) => setEmbed({ description_limits: { ...limits, default_limit: typedLimit(v) } })}
-          description="Used only when no tier limit applies to the member."
+          description={described(t)}
         />,
       ),
     // -- Color Sets (round G3b, 2026-12-23, owner ruling: a draft and a Save of their own)
     // Drawn in the panel's order: the default color, Free colors, then the sets, Create a
-    // set and Save Color Sets as the trailing pieces of the Free colors renderer (the group
-    // has no intro). While no default color is stored, the panel's setup text and the
+    // set and Save Color Sets as the trailing pieces of the Free colors renderer (the group's
+    // intro is its description, round J1). While no default color is stored, the panel's
+    // setup text and the
     // default color box are all there is, with the Save. These values are never part of
     // the Embed Settings save (`COLOR_SET_PATHS`, left out by `entrySaves`).
+    color_tiers: intro,
     "embed.default_color": (t) => {
       const cs = ctx.colorSets;
       if (!cs.state || !cs.draft) return cs.unreadable ? block(<ColorSetsUnavailable />) : null;
@@ -1178,6 +1186,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
         block(<ColorSetsEditor c={cs} tiers={ctx.embedTiers} roles={roles} />),
       ];
     },
+    feature_access: intro,
     basic_embed: featureEntry,
     title_link: featureEntry,
     author_line: featureEntry,

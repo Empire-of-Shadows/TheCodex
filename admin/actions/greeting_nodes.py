@@ -37,7 +37,7 @@ import discord
 
 from storage.log import get_logger
 from storage.settings.config_manager import get_config, greeting_is_on
-from storage.settings.layout import label
+from storage.settings.layout import describe, label
 
 from Features.NewMembers.greeting_schema import validate_greeting_schema
 
@@ -386,10 +386,7 @@ def build_greeting_test_node() -> PanelNode:
         key=NODE_KEY,
         label=NODE_LABEL,
         kind="action",
-        description=(
-            "Post this server's greeting into the greeting channel to see how it "
-            "looks, without waiting for somebody to join."
-        ),
+        description=describe(f"new_members/{NODE_KEY}"),
         on_run=_on_run,
         permission_feature=_GREETING_FEATURE,
     )

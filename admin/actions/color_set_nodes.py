@@ -40,7 +40,7 @@ from typing import List, Optional
 import discord
 
 from storage.log import get_logger
-from storage.settings.layout import label
+from storage.settings.layout import describe, label
 from ..views.panel_engine import PanelNode, ActionContext
 from ..views.base import (
     AdminLayoutBuilder,
@@ -121,7 +121,7 @@ logger = get_logger("ColorTiersNode")
 
 NODE_KEY = "color_tiers"
 NODE_LABEL = label(f"embed_settings/{NODE_KEY}")
-NODE_DESCRIPTION = "Manage per-guild color palettes."
+NODE_DESCRIPTION = describe(f"embed_settings/{NODE_KEY}")
 
 _INTRO = f"**{NODE_LABEL}**\nPick a setting or a set to manage it, or create a new set."
 

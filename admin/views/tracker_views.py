@@ -11,6 +11,7 @@ from typing import Callable, Awaitable, Dict, Any, List, Optional, Sequence, Tup
 from Features.trackers.boosts.boost_tracker import as_utc, boost_level_label, format_duration
 
 from .base import AdminLayoutBuilder, cid, notice_blocks, readonly_container, editable_container
+from storage.settings.layout import describe
 
 # TextDisplay caps at 4000 characters and the panel header eats some of that, so the
 # boosters display stops adding rows once the body reaches this length.
@@ -105,10 +106,8 @@ def build_tag_tracker_settings_view(
 
     builder.add_header("## Tag Tracker Settings")
 
-    intro = (
-        "Gives a role to members wearing this server's tag, and takes it back when "
-        "they stop. Tags from other servers never count, even with the same letters."
-    )
+    # The Tag Tracker's description is the layout's (round J1), shared with the dashboard.
+    intro = describe("trackers/tag_tracker")
     if not available:
         intro += f"\n\n{NO_TAGS_TEXT}"
     builder.add_item(readonly_container(discord.ui.TextDisplay(intro)))
@@ -248,7 +247,7 @@ def build_boost_tracker_settings_view(
 
     builder.add_header("## Boost Tracker Settings")
     builder.add_item(readonly_container(discord.ui.TextDisplay(
-        BOOST_HIDDEN_TEXT if channel_hidden else "Select a channel below to log boost events."
+        BOOST_HIDDEN_TEXT if channel_hidden else describe("trackers/boost_tracker")
     )))
 
     toggle_btn = discord.ui.Button(

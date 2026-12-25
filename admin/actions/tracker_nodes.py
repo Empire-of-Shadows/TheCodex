@@ -45,7 +45,7 @@ from __future__ import annotations
 import discord
 
 from storage.log import get_logger
-from storage.settings.layout import label as layout_label
+from storage.settings.layout import describe, label as layout_label
 from ..flow import PanelFlow
 from ..permission_checks import LOCKED_TITLE, feature_save_refusal
 from ..views.panel_engine import ActionContext, PanelNode
@@ -253,7 +253,7 @@ def build_tag_tracker_node() -> PanelNode:
         key="tag_tracker",
         label=layout_label("trackers/tag_tracker"),
         kind="action",
-        description="Track members using the server tag and give them a role.",
+        description=describe("trackers/tag_tracker"),
         on_run=_on_run,
         get_values=tag_tracker_summary_values,
         summary_builder=tag_tracker_summary_text,
@@ -398,7 +398,7 @@ def build_boost_tracker_node() -> PanelNode:
         key="boost_tracker",
         label=layout_label("trackers/boost_tracker"),
         kind="action",
-        description="Log server boosts to a channel.",
+        description=describe("trackers/boost_tracker"),
         on_run=_on_run,
         get_values=boost_tracker_summary_values,
         summary_builder=boost_tracker_summary_text,

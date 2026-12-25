@@ -23,7 +23,7 @@ from __future__ import annotations
 import discord
 
 from storage.log import get_logger
-from storage.settings.layout import label as layout_label
+from storage.settings.layout import describe, label as layout_label
 
 from Features.daily.wyr_bank import FORMAT_LABELS
 from Features.daily.wyr_question_form import QuestionFormModal
@@ -211,7 +211,7 @@ def build_wyr_add_question_node() -> PanelNode:
         key=ADD_NODE_KEY,
         label=layout_label(f"{_BANK_PATH}/{ADD_NODE_KEY}"),
         kind="action",
-        description="Write a question and add it to this server's own bank.",
+        description=describe(f"{_BANK_PATH}/{ADD_NODE_KEY}"),
         on_run=_run_add_question,
     )
 
@@ -227,16 +227,7 @@ def build_wyr_import_node() -> PanelNode:
         key=IMPORT_NODE_KEY,
         label=layout_label(f"{_BANK_PATH}/{IMPORT_NODE_KEY}"),
         kind="file_upload",
-        description=(
-            "Upload a JSON file to add many questions at once - the fastest way to "
-            "fill a new bank.\n\n"
-            "**To upload:** Click **Upload JSON** below and attach a `.json` file.\n"
-            "**To get the template:** Click **Download Template** for a ready-to-edit "
-            "example of all three question types.\n\n"
-            "Questions already in your bank are skipped rather than duplicated. "
-            "The type of each question is worked out from its shape, so you only need "
-            "to set `format` when you want to override that."
-        ),
+        description=describe(f"{_BANK_PATH}/{IMPORT_NODE_KEY}"),
         get_values=WYRQuestionActions.get_import_placeholder,
         set_values=WYRQuestionActions.import_questions,
         schema_validator=validate_wyr_import_schema,
@@ -257,10 +248,7 @@ def build_wyr_question_bank_node() -> PanelNode:
         key=BANK_NODE_KEY,
         label=layout_label(f"{_BANK_PATH}/{BANK_NODE_KEY}"),
         kind="paginated_list",
-        description=(
-            "Every question this server has added. Deleting one removes it from "
-            "your rotation; it does not touch the shared bank."
-        ),
+        description=describe(f"{_BANK_PATH}/{BANK_NODE_KEY}"),
         list_get_items=WYRQuestionActions.list_bank_items,
         list_count=WYRQuestionActions.count_bank_items,
         list_format_line=WYRQuestionActions.format_bank_line,
@@ -282,7 +270,7 @@ WYR_QUESTION_FORMATS_CONFIG = PanelNode(
     kind="option_select",
     # The scheduler only draws from the enabled formats (Features/daily/WYR.py
     # _build_formats_clause), so a question of a type that is off is never posted.
-    description="Questions of a type that is off stay in your bank unused.",
+    description=describe(f"{_BANK_PATH}/wyr_question_formats"),
     options=QUESTION_FORMAT_OPTIONS,
     get_values=WYRQuestionActions.get_question_formats,
     set_values=WYRQuestionActions.set_question_formats,
@@ -294,7 +282,7 @@ WYR_QUESTION_SOURCE_CONFIG = PanelNode(
     key="wyr_question_source",
     label=layout_label(f"{_BANK_PATH}/wyr_question_source"),
     kind="option_select",
-    description="**Only my own** posts nothing until this server has added questions.",
+    description=describe(f"{_BANK_PATH}/wyr_question_source"),
     options=QUESTION_SOURCE_OPTIONS,
     get_values=WYRQuestionActions.get_question_source_as_list,
     set_values=WYRQuestionActions.set_question_source_from_list,
@@ -326,7 +314,7 @@ WYR_REVIEW_CHANNEL_CONFIG = PanelNode(
     key="wyr_review_channel",
     label=layout_label(f"{_SUBMISSIONS_PATH}/wyr_review_channel"),
     kind="channel_select",
-    description="Use a staff-only channel: anyone who can see it can read suggestions.",
+    description=describe(f"{_SUBMISSIONS_PATH}/wyr_review_channel"),
     get_values=WYRQuestionActions.get_review_channel_as_list,
     set_values=WYRQuestionActions.set_review_channel,
     clear_values=WYRQuestionActions.clear_review_channel,
@@ -351,7 +339,7 @@ WYR_REVIEWER_ROLE_CONFIG = PanelNode(
     key="wyr_reviewer_role",
     label=layout_label(f"{_SUBMISSIONS_PATH}/wyr_reviewer_role"),
     kind="role_select",
-    description="Manage Server and Panel Access roles can always review without it.",
+    description=describe(f"{_SUBMISSIONS_PATH}/wyr_reviewer_role"),
     get_values=WYRQuestionActions.get_reviewer_role_as_list,
     set_values=WYRQuestionActions.set_reviewer_role,
     clear_values=WYRQuestionActions.clear_reviewer_role,
@@ -363,7 +351,7 @@ WYR_MAX_PENDING_CONFIG = PanelNode(
     key="wyr_max_pending",
     label=layout_label(f"{_SUBMISSIONS_PATH}/wyr_max_pending"),
     kind="option_select",
-    description="Counts only suggestions still waiting for review.",
+    description=describe(f"{_SUBMISSIONS_PATH}/wyr_max_pending"),
     options=_MAX_PENDING_OPTIONS,
     get_values=WYRQuestionActions.get_max_pending_as_list,
     set_values=WYRQuestionActions.set_max_pending_from_list,
@@ -537,10 +525,7 @@ def build_wyr_review_queue_node() -> PanelNode:
         key=QUEUE_NODE_KEY,
         label=layout_label(f"{_SUBMISSIONS_PATH}/{QUEUE_NODE_KEY}"),
         kind="action",
-        description=(
-            "Work through the question suggestions waiting for a decision. "
-            "Approving one puts it straight into this server's rotation."
-        ),
+        description=describe(f"{_SUBMISSIONS_PATH}/{QUEUE_NODE_KEY}"),
         summary_builder=_queue_summary,
         on_run=_run_review_queue,
     )
@@ -628,7 +613,7 @@ def build_wyr_post_now_node() -> PanelNode:
         key="wyr_post_now",
         label=layout_label(f"{_BANK_PATH}/wyr_post_now"),
         kind="action",
-        description="Post the next question to a channel right away, off-schedule.",
+        description=describe(f"{_BANK_PATH}/wyr_post_now"),
         on_run=_run_post_now,
     )
 
@@ -642,11 +627,7 @@ def build_wyr_reset_stats_node() -> PanelNode:
     return member_action(
         key="wyr_reset_stats",
         label=layout_label(f"{_BANK_PATH}/wyr_reset_stats"),
-        description=(
-            "Clear one member's Would You Rather voting record in this server. "
-            "Their record in other servers is untouched, and the questions "
-            "themselves are unaffected."
-        ),
+        description=describe(f"{_BANK_PATH}/wyr_reset_stats"),
         placeholder="Select a member to reset...",
         run=WYRQuestionActions.reset_member_stats,
         confirm_text=lambda member: (
@@ -677,14 +658,7 @@ def build_wyr_submissions_group() -> PanelNode:
         label=layout_label(_SUBMISSIONS_PATH),
         kind="menu",
         inline_pickers=True,
-        description=(
-            "Let members suggest questions with `/wyr submit`. Each one waits for a "
-            "moderator to approve it before it can be posted, and the member gets a "
-            "DM either way.\n\n"
-            "Turn this on, then set a review channel or a reviewer role - "
-            "without at least one of them, suggestions are refused rather than "
-            "collected where nobody will see them."
-        ),
+        description=describe(_SUBMISSIONS_PATH),
         toggle_get=WYRQuestionActions.get_submissions_enabled,
         toggle_set=WYRQuestionActions.set_submissions_enabled,
         # Manifest feature ``wyr_submissions`` (2026-12-21, the approved "permission
@@ -715,10 +689,7 @@ def build_wyr_questions_group() -> PanelNode:
         label=layout_label(_BANK_PATH),
         kind="menu",
         inline_pickers=True,
-        description=(
-            "Add your own questions, import them in bulk, and choose which kinds "
-            "this server posts."
-        ),
+        description=describe(_BANK_PATH),
         # Which kinds are posted and where questions come from are WYR settings, locked
         # while WYR is off (round E1); adding, importing and browsing questions are not.
         permission_lock="wyr.enabled",

@@ -1,5 +1,25 @@
 # Changelog
 
+## [Unreleased] - 2026-12-24 (the same descriptions in the admin panel and on the dashboard)
+
+### Changed
+- **Every setting is now explained in the same words in the Discord admin panel and on the
+  dashboard.** Until now each side had its own description of most settings, and some
+  settings were explained on one side only. Now there is one description per setting,
+  shown on both, mostly the admin panel's wording. So a few settings and pages on the
+  dashboard read differently than before, and some settings that had no explanation on one
+  side now have one there. Where you use a setting differently on each side (the admin
+  panel's upload buttons, the dashboard's builder), each side still tells you how it works
+  there.
+
+### Fixed
+- **The dashboard no longer mentions a `/guide` command that does not exist.** The Guide
+  settings now use the admin panel's words, and the Guide Channel setting says that leaving
+  the channel empty lets the guide answer in any channel.
+- **The dashboard's Tracked Channels setting no longer says the wrong thing.** It said each
+  channel keeps a running list of drops. In fact the bot counts the drops posted in those
+  channels for its statistics, which is what the admin panel always said.
+
 ## [Unreleased] - 2026-12-24 (Embed Settings refuses a tier with no roles)
 
 ### Changed

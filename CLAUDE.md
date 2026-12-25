@@ -688,7 +688,8 @@ TheHost's; unset means every house press reads as unavailable.
   state); `ColorSetsEditor.tsx` holds `useColorSets` and the drawing. The renderers draw it in
   the panel's order: `embed.default_color` (the setup text while unset), then
   `embed.free_color_access`, whose trailing pieces are the sets, Create a set and **Save
-  Color Sets** (the group has no intro). One confirm dialog (the engine `ConfirmDialog`)
+  Color Sets** (the group had no intro until round J1; since then its intro is the layout's
+  description, "Manage per-guild color palettes."). One confirm dialog (the engine `ConfirmDialog`)
   lists the server's texts and resends with `confirmed`; a refusal is drawn on its set's
   card. The page's unsaved guard and the rail's "Unsaved" badge count the draft
   (`entryDirty`), and `entrySaves` leaves `COLOR_SET_PATHS` out, so the Embed Settings save
@@ -778,6 +779,36 @@ TheHost's; unset means every house press reads as unavailable.
   `test_settings_layout.py` fails on an entry without a renderer, a renderer without an
   entry, a literal `label="..."` in a renderer, and a dashboard order that differs from
   the panel's.
+- **Every description comes from the settings layout too** (round J1, 2026-12-24, owner
+  ruling 2026-12-23: the same descriptions on the panel and the dashboard, declared once).
+  Each layout entry carries `description` (what it is or does, the one text both sides
+  show; the panel's wording, the dashboard's only where the panel had none), and
+  `panel_extra` / `dashboard_extra` (ONLY how to operate that one surface: the panel's
+  upload instructions and "Each field autosaves independently.", the drops tracker's
+  "Leave one blank to skip it."; never a second description). Panel nodes read
+  `describe("feature/item")` (description, then the panel extra, a blank line between),
+  never a literal: `panel_configs.py` (as `_describe`), the bot-owned `*_nodes.py`, the
+  Panel Access factory's `admin_description`, and the bespoke screens of `drops_views.py`
+  and `tracker_views.py` (their hidden-state texts stay their own). `apply_layout` reports
+  a node whose description differs. The dashboard draws the payload's `description` and
+  `extra`: `sections.tsx` through `described(t)` / `describedText(t)` (the switches and the
+  time zone picker take only a string) and `intro(t)` for every described group;
+  `AdminSettingsPage.tsx` draws the feature's under its name (`ENTRY_BLURBS` is gone) and
+  the rail searches every description (`searchDescriptions`; `SEARCH_WORDS` keeps only the
+  words that are in no text). Still written in `sections.tsx`, by design: state texts (a
+  tier limit with or without roles, the server tag readout, pending and error notes), the
+  switches' and the parts' notes (the layout has no slot for either), the builder links
+  and the Danger Zone's explanation. Two stops: WYR Channel (its "Clearing it turns WYR
+  off." is true only on the panel and a picker note on an inline page is one line) and the
+  Feature Access leaves (shared sentence plus the panel's own is 101 characters, over the
+  100 the section menu's validation allows) keep each side's own text. The Suggestions
+  page's three actions (codex-only engine master) and the Info Board's Post / View Status
+  (`board_actions.py`) keep literals equal to the layout's, pinned by the test.
+  `test_settings_layout.py` fails on a panel description that is not the layout's (or not
+  in `PANEL_OWN_DESCRIPTIONS`), a literal description in a renderer of a described entry
+  (every literal left is in `DASHBOARD_OWN_DESCRIPTIONS`), a described group without an
+  intro and a both-sided entry without a shared description that is not in
+  `NO_SHARED_DESCRIPTION`.
 - **Modal submits: respond with `modal_interaction.response.edit_message(...)`.** UPDATE_MESSAGE
   is legal because every panel modal opens from a component on message 2. Do **not** copy
   `_handle_inline_modal`'s pattern of deferring the modal interaction and then calling

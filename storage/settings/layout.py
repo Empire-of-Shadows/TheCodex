@@ -20,11 +20,21 @@ panel's Enable / Disable button are a feature's or a group's ``switch``, not an 
 Nothing here imports discord or the database, so the dashboard can import it: the
 dashboard's settings answer carries it (``dashboard/routers/settings.py``, the dashboard
 engine's ``layout_payload``) and its overview strip follows it (round G1b).
+
+Descriptions (round J1, 2026-12-24, owner ruling 2026-12-23: the panel and the dashboard
+use the same descriptions, declared once). Each entry's ``description`` is the one text
+both sides show, the panel's own wording (the dashboard's where only the dashboard had
+one); ``panel_extra`` holds only how to operate it on the panel (the upload instructions,
+"Each field autosaves independently.") and ``dashboard_extra`` only how to operate it on
+the dashboard. The panel's node constructors read ``describe("feature/item")`` (the
+description, then the panel extra), which ``apply_layout`` checks; the dashboard's
+renderers draw the payload's ``description`` and ``extra``.
 """
 
 from __future__ import annotations
 
 from storage.layout import BOTH, PANEL, Divider, Feature, Item, Layout, Part
+from storage.settings.text_limits import TEXT_LIMITS
 
 #: The embed tiers, in order: the one declaration of their keys, read through
 #: ``storage/settings/embed_rules.py`` ``TIERS`` by the panel, the bot and the dashboard.
@@ -55,145 +65,344 @@ def _tier_label(tier: str) -> str:
 _PANEL_ONLY = (PANEL,)
 
 
+# -- Descriptions too long for one line (round J1) ------------------------------------------
+
+#: Each tier picker's note in Role Tier Mapping: a member's tiers are just the union of the
+#: tiers their roles map to, so a higher tier never implies a lower one.
+_TIER_ROLES_NOTE = "Tiers do not include each other, so add a role to every tier it should unlock."
+
+#: The Timezone of both schedules.
+_TIMEZONE_TEXT = "Timezone used when interpreting the post hour/minute - choose a region, then a city."
+
+#: The Post Hour of both schedules.
+_POST_HOUR_TEXT = "In the time zone set under Timezone on this page."
+
+#: How the panel's schedule fields save (the dashboard saves with its own Save button).
+_AUTOSAVE_TEXT = "Each field autosaves independently."
+
+#: Counted the same way for announcement and WYR threads.
+_ARCHIVE_TEXT = "Counted from the last message in the thread."
+
+#: The panel's JSON uploads are how the panel operates them (the dashboard builds the same
+#: content in its Builder, and has no question import), so each whole text is the panel's
+#: extra.
+_GREETING_UPLOAD_TEXT = (
+    "Upload a JSON file to define a fully custom greeting message layout.\n\n"
+    "**To upload:** Click **Upload JSON** below and attach a `.json` file.\n"
+    "**To get the template:** Click **Download Template** for a ready-to-edit example.\n\n"
+    "**Placeholders:** `{member}` \u00b7 `{member_name}` \u00b7 `{member_count}` \u00b7 `{guild_name}` \u00b7 `{voice_active}` \u00b7 `{random_greeting}` (random themed greeting)\n\n"
+    "Use **Clear** below to remove the custom layout. "
+    "If no layout is configured, greeting messages will be skipped."
+)
+_GUIDE_UPLOAD_TEXT = (
+    "Upload a JSON file to define a custom guide with pages, navigation, and rich content.\n\n"
+    "**To upload:** Click **Upload JSON** below and attach a `.json` file.\n"
+    "**To get the template:** Click **Download Template** for a ready-to-edit example.\n\n"
+    "Use **Clear** below to remove the custom guide and revert to the default template."
+)
+_BOARD_UPLOAD_TEXT = (
+    "Upload a JSON file to define the info board - a static message that sits in "
+    "a channel and holds information.\n\n"
+    "**To upload:** Click **Upload JSON** below and attach a `.json` file.\n"
+    "**To get the template:** Click **Download Template** for a ready-to-edit example.\n\n"
+    "Buttons and dropdown options point at named **responses** you write in the same "
+    "file. Clicking one sends that response privately, so the channel stays tidy. "
+    "Options can also jump to a channel or hand out a self-assignable role.\n\n"
+    "**Placeholders:** `{guild_name}` everywhere; `{member}` and `{member_name}` "
+    "inside a private response.\n\n"
+    "Uploading only saves the layout - use **Post / Update Board** to push it live."
+)
+_WYR_IMPORT_TEXT = (
+    "Upload a JSON file to add many questions at once - the fastest way to "
+    "fill a new bank.\n\n"
+    "**To upload:** Click **Upload JSON** below and attach a `.json` file.\n"
+    "**To get the template:** Click **Download Template** for a ready-to-edit "
+    "example of all three question types.\n\n"
+    "Questions already in your bank are skipped rather than duplicated. "
+    "The type of each question is worked out from its shape, so you only need "
+    "to set `format` when you want to override that."
+)
+
+
+def _thread_text(name_path: str, placeholders: str) -> str:
+    """A question type's thread name and starter message: the name's cap (``TEXT_LIMITS``,
+    the stored setting's own) and the placeholders it takes."""
+    return (
+        f"Thread name is capped at {TEXT_LIMITS[name_path]} characters after substitution.\n"
+        f"**Placeholders:** {placeholders}"
+    )
+
+
 LAYOUT = Layout(entries=(
     # ── Main configurations ──────────────────────────────────────────────────────
     Feature(
         "admin_roles", "Panel Access Roles",
         parts=(Part("roles.admin_role_ids"),),
+        description=("Grants full admin panel access (same as Manage Server) to members "
+                     "holding any of these roles."),
     ),
     Feature(
         "holiday_art", "Holiday Artwork",
         parts=(Part("server.holiday_art_enabled"),),
+        description=("My pictures change for the holidays: Halloween all of October, Christmas "
+                     "from December 1 to 25, and New Year from December 26 to January 3."),
+        # How each side switches it off: the panel's On / Off options, the dashboard's switch.
+        panel_extra="Choose **Off** to keep the standard pictures all year in this server.",
+        dashboard_extra="Switch it off to keep the standard pictures all year.",
     ),
 
     Divider("feature", "Feature Configurations"),
 
-    Feature("new_members", "New Members", switch="new_members.enabled", items=(
+    Feature("new_members", "New Members", switch="new_members.enabled",
+            description="Configure greeting messages, account age, and whitelist.", items=(
         Item("nm_greeting_channel", "Greeting Channel",
-             parts=(Part("new_members.greeting_channel_id"),)),
+             parts=(Part("new_members.greeting_channel_id"),),
+             description="Setting a channel turns greetings on; Clear stops them."),
         Item("nm_greeting_builder", "Greeting Message Builder", kind="link",
-             parts=(Part("new_members.greeting_components"),)),
-        Item("nm_greeting_test", "Send a Test Greeting", kind="action", sides=_PANEL_ONLY),
-        Item("nm_settings", "General Settings", kind="group", children=(
+             parts=(Part("new_members.greeting_components"),),
+             panel_extra=_GREETING_UPLOAD_TEXT),
+        Item("nm_greeting_test", "Send a Test Greeting", kind="action", sides=_PANEL_ONLY,
+             description=("Post this server's greeting into the greeting channel to see how it "
+                          "looks, without waiting for somebody to join.")),
+        Item("nm_settings", "General Settings", kind="group",
+             description="Account age requirement and auto-kick.", children=(
             Item("nm_account_age", "Account Age Requirement",
-                 parts=(Part("new_members.account_age_requirement_days"),)),
+                 parts=(Part("new_members.account_age_requirement_days"),),
+                 description="Kicks need Auto-Kick on. Also when the Whitelist Role is taken away again."),
             Item("nm_auto_kick", "Auto-Kick New Accounts", kind="switch",
-                 parts=(Part("new_members.auto_kick"),)),
+                 parts=(Part("new_members.auto_kick"),),
+                 description="Kicks accounts younger than the Account Age Requirement."),
         )),
         Item("nm_whitelist_role", "Whitelist Role",
-             parts=(Part("new_members.whitelist_role_id"),)),
+             parts=(Part("new_members.whitelist_role_id"),),
+             description=("Setting a role turns the whitelist on; Clear stops it. Removed once "
+                          "the account is old enough.")),
         Item("nm_whitelist_role_name", "Whitelist Role Name",
-             parts=(Part("new_members.whitelist_role_name"),)),
-        Item("nm_whitelist_browse", "Whitelisted Members", kind="action", sides=_PANEL_ONLY),
-        Item("nm_status", "View Status", kind="status", sides=_PANEL_ONLY),
+             parts=(Part("new_members.whitelist_role_name"),),
+             description=("Only used when no Whitelist Role is picked: the bot gives an existing "
+                          "role with exactly this name, and never creates one. A name turns the "
+                          "whitelist on; Clear stops it.")),
+        Item("nm_whitelist_browse", "Whitelisted Members", kind="action", sides=_PANEL_ONLY,
+             description=(
+                 "Everyone allowed past the account-age check on this server, newest "
+                 "first.\n\n"
+                 "Removing someone takes them off the list and takes the whitelist role "
+                 "back off them; from then on they are screened like anybody else. Use "
+                 "`/whitelist` to look one person up and put them on the list or take "
+                 "them off.")),
+        Item("nm_status", "View Status", kind="status", sides=_PANEL_ONLY,
+             description="View new members system status."),
     )),
 
-    Feature("guide_settings", "Guide", switch="guide.enabled", items=(
-        Item("guide_channel", "Guide Channel", parts=(Part("guide.channel_id"),)),
-        Item("guide_upload", "Guide JSON Builder", kind="link"),
+    Feature("guide_settings", "Guide", switch="guide.enabled",
+            description="Configure the server guide system.", items=(
+        Item("guide_channel", "Guide Channel", parts=(Part("guide.channel_id"),),
+             description="Leave empty to let the guide answer in any channel."),
+        Item("guide_upload", "Guide JSON Builder", kind="link", panel_extra=_GUIDE_UPLOAD_TEXT),
     )),
 
-    Feature("board_settings", "Info Board", items=(
-        Item("board_builder", "Board Builder", kind="link"),
-        Item("board_publish", "Post / Update Board", kind="action", sides=_PANEL_ONLY),
-        Item("board_status", "View Status", kind="status", sides=_PANEL_ONLY),
+    Feature("board_settings", "Info Board",
+            description="A static info message with buttons that reply privately.", items=(
+        Item("board_builder", "Board Builder", kind="link", panel_extra=_BOARD_UPLOAD_TEXT),
+        Item("board_publish", "Post / Update Board", kind="action", sides=_PANEL_ONLY,
+             description="Push the saved board layout live, or choose which channel it lives in."),
+        Item("board_status", "View Status", kind="status", sides=_PANEL_ONLY,
+             description="Board layout and where it is posted."),
     )),
 
-    Feature("announcements", "Announcements", items=(
-        Item("ann_channel", "Announcement Channel", parts=(Part("announcement.channel_id"),)),
-        Item("ann_settings", "Thread Settings", kind="group", children=(
+    Feature("announcements", "Announcements",
+            description="Configure announcement thread auto-creation.", items=(
+        Item("ann_channel", "Announcement Channel", parts=(Part("announcement.channel_id"),),
+             description="New messages here get a discussion thread while Thread Auto-Create is on."),
+        Item("ann_settings", "Thread Settings", kind="group",
+             description="Configure how discussion threads are created on announcements.", children=(
             Item("ann_thread_auto_create", "Thread Auto-Create", kind="switch",
                  parts=(Part("announcement.thread_auto_create"),)),
             Item("ann_thread_name_format", "Thread Name Format",
-                 parts=(Part("announcement.thread_name_format"),)),
+                 parts=(Part("announcement.thread_name_format"),),
+                 description=(
+                     "Format string for auto-created thread names.\n"
+                     "**Placeholders:** `{message_content}` \u00b7 `{author_name}` \u00b7 `{channel_name}`")),
             Item("ann_thread_archive", "Auto-Archive Duration",
-                 parts=(Part("announcement.thread_auto_archive_duration"),)),
+                 parts=(Part("announcement.thread_auto_archive_duration"),),
+                 description=_ARCHIVE_TEXT),
             Item("ann_thread_welcome", "Thread Welcome Message",
-                 parts=(Part("announcement.thread_welcome_message"),)),
+                 parts=(Part("announcement.thread_welcome_message"),),
+                 description="Message posted as the first message in each auto-created thread."),
             Item("ann_auto_delete", "Auto-Delete Threads", kind="switch",
-                 parts=(Part("announcement.auto_delete_threads"),)),
+                 parts=(Part("announcement.auto_delete_threads"),),
+                 description=("Deletes a thread when its announcement is deleted. The bot needs "
+                              "Manage Threads.")),
         )),
-        Item("ann_status", "View Status", kind="status", sides=_PANEL_ONLY),
+        Item("ann_status", "View Status", kind="status", sides=_PANEL_ONLY,
+             description="View announcement thread configuration."),
     )),
 
-    Feature("updates_drops", "Updates & Drops", switch="drops.enabled", items=(
-        Item("drops_channel", "Drops Channel", parts=(Part("drops.channel_id"),)),
-        Item("drops_schedule", "Drops Schedule", kind="group", children=(
-            Item("drops_hour", "Post Hour", parts=(Part("drops.post_hour"),)),
+    Feature("updates_drops", "Updates & Drops", switch="drops.enabled",
+            description="Configure drops channel and tracked channels.", items=(
+        Item("drops_channel", "Drops Channel", parts=(Part("drops.channel_id"),),
+             description="Channel for daily Prime Gaming drops posts."),
+        Item("drops_schedule", "Drops Schedule", kind="group",
+             description="Configure when daily Prime Gaming drops post.",
+             panel_extra=_AUTOSAVE_TEXT, children=(
+            Item("drops_hour", "Post Hour", parts=(Part("drops.post_hour"),),
+                 description=_POST_HOUR_TEXT),
             Item("drops_minute", "Post Minute", parts=(Part("drops.post_minute"),)),
-            Item("drops_timezone", "Timezone", parts=(Part("drops.timezone"),)),
+            Item("drops_timezone", "Timezone", parts=(Part("drops.timezone"),),
+                 description=_TIMEZONE_TEXT),
         )),
-        Item("drops_tracker", "Tracked Channels", parts=(Part("drops.tracker_channels"),)),
-        Item("drops_manager_role", "Manager Role", parts=(Part("drops.manager_role_id"),)),
-        Item("drops_status", "View Status", kind="status", sides=_PANEL_ONLY),
+        # Features/updates-drops/drops-tracker.py counts the posts in each tracked channel
+        # (weekly and monthly counts, a running average): statistics, nothing posted.
+        Item("drops_tracker", "Tracked Channels", parts=(Part("drops.tracker_channels"),),
+             description="Channels watched for drops statistics.",
+             dashboard_extra="Leave one blank to skip it."),
+        Item("drops_manager_role", "Manager Role", parts=(Part("drops.manager_role_id"),),
+             description=("Can manage drops in `/drop`. Panel Access roles and Manage Server "
+                          "always can.")),
+        Item("drops_status", "View Status", kind="status", sides=_PANEL_ONLY,
+             description="View drops configuration and stats."),
     )),
 
-    Feature("suggestions", "Suggestions", items=(
-        Item("sug_channel", "Suggestion Channel", parts=(Part("suggestions.channel_id"),)),
-        Item("sug_admin_channel", "Admin Channel", parts=(Part("server.admin_channel_id"),)),
-        Item("sug_update_status", "Update Status", kind="action", sides=_PANEL_ONLY),
-        Item("sug_export", "Export", kind="action", sides=_PANEL_ONLY),
-        Item("sug_status", "View Status", kind="status", sides=_PANEL_ONLY),
+    Feature("suggestions", "Suggestions",
+            description="Configure suggestion channel and view stats.", items=(
+        Item("sug_channel", "Suggestion Channel", parts=(Part("suggestions.channel_id"),),
+             description="Suggestions come in through `/suggest`, and each one gets its own thread."),
+        Item("sug_admin_channel", "Admin Channel", parts=(Part("server.admin_channel_id"),),
+             description=("Staff get a copy of each new suggestion here. Leave it empty to send "
+                          "no copy.")),
+        # Built by the codex-only engine master (admin/bot_specific/codex/suggestions), which
+        # keeps its own literals; test_settings_layout.py pins them to these.
+        Item("sug_update_status", "Update Status", kind="action", sides=_PANEL_ONLY,
+             description="Pick a suggestion and change its review status."),
+        Item("sug_export", "Export", kind="action", sides=_PANEL_ONLY,
+             description="Export suggestions as CSV or JSON."),
+        Item("sug_status", "View Status", kind="status", sides=_PANEL_ONLY,
+             description="View suggestion system stats."),
     )),
 
-    Feature("trackers", "Trackers", items=(
+    Feature("trackers", "Trackers", description="Configure boost tracker and tag tracker.", items=(
         Item("tag_tracker", "Tag Tracker", kind="group", switch="tag_tracker.enabled",
              parts=(Part("tag_tracker.role_id", "Tracked Role"),
-                    Part("tag_tracker.server_tag", "Server Tag"))),
+                    Part("tag_tracker.server_tag", "Server Tag")),
+             description=("Gives a role to members wearing this server's tag, and takes it back "
+                          "when they stop. Tags from other servers never count, even with the "
+                          "same letters.")),
         Item("boost_tracker", "Boost Tracker", kind="group", switch="boost.enabled",
-             parts=(Part("boost.channel_id", "Boost Log Channel"),)),
-        Item("boosters", "View Boosters", kind="status", sides=_PANEL_ONLY),
-        Item("tracker_status", "View Status", kind="status", sides=_PANEL_ONLY),
+             parts=(Part("boost.channel_id", "Boost Log Channel"),),
+             description="Log server boosts to a channel."),
+        Item("boosters", "View Boosters", kind="status", sides=_PANEL_ONLY,
+             description="See who is boosting and the recent boost activity."),
+        Item("tracker_status", "View Status", kind="status", sides=_PANEL_ONLY,
+             description="View tracker configuration and boost stats."),
     )),
 
-    Feature("wyr_settings", "WYR Settings", switch="wyr.enabled", items=(
+    Feature("wyr_settings", "WYR Settings", switch="wyr.enabled",
+            description="Configure Would You Rather scheduling and behavior.", items=(
+        # No description here (round J1): only the panel's Clear switches WYR off
+        # (WYRConfigActions.clear_wyr_channel), while the dashboard leaves the switch as it
+        # is and flags the missing channel (requirements.ts), so "Clearing it turns WYR off."
+        # is the panel's own; split off as its extra it would join with a blank line, and a
+        # picker's note on an inline page is one line. The panel keeps its own text for now.
         Item("wyr_channel", "WYR Channel", parts=(Part("wyr.channel_id"),)),
-        Item("wyr_questions", "Question Bank", kind="group", children=(
-            Item("wyr_add_question", "Add a Question", kind="action", sides=_PANEL_ONLY),
-            Item("wyr_import_questions", "Import Questions", kind="action", sides=_PANEL_ONLY),
-            Item("wyr_browse_questions", "Browse and Delete", kind="action", sides=_PANEL_ONLY),
+        # On the panel the bank holds Add, Import and Browse, which the dashboard does not
+        # have, so the panel's sentence about it is the panel's own.
+        Item("wyr_questions", "Question Bank", kind="group",
+             panel_extra=("Add your own questions, import them in bulk, and choose which kinds "
+                          "this server posts."), children=(
+            Item("wyr_add_question", "Add a Question", kind="action", sides=_PANEL_ONLY,
+                 description="Write a question and add it to this server's own bank."),
+            Item("wyr_import_questions", "Import Questions", kind="action", sides=_PANEL_ONLY,
+                 panel_extra=_WYR_IMPORT_TEXT),
+            Item("wyr_browse_questions", "Browse and Delete", kind="action", sides=_PANEL_ONLY,
+                 description=("Every question this server has added. Deleting one removes it "
+                              "from your rotation; it does not touch the shared bank.")),
             Item("wyr_question_formats", "Question Types",
-                 parts=(Part("wyr.question_formats"),)),
+                 parts=(Part("wyr.question_formats"),),
+                 description="Questions of a type that is off stay in your bank unused."),
             Item("wyr_question_source", "Where Questions Come From",
-                 parts=(Part("wyr.question_source"),)),
+                 parts=(Part("wyr.question_source"),),
+                 description="**Only my own** posts nothing until this server has added questions."),
             Item("wyr_submissions", "Member Suggestions", kind="group",
-                 switch="wyr.submissions_enabled", children=(
+                 switch="wyr.submissions_enabled",
+                 description=(
+                     "Let members suggest questions with `/wyr submit`. Each one waits for a "
+                     "moderator to approve it before it can be posted, and the member gets a "
+                     "DM either way.\n\n"
+                     "Turn this on, then set a review channel or a reviewer role - "
+                     "without at least one of them, suggestions are refused rather than "
+                     "collected where nobody will see them."), children=(
                      Item("wyr_review_queue", "Review Suggestions", kind="action",
-                          sides=_PANEL_ONLY),
+                          sides=_PANEL_ONLY,
+                          description=("Work through the question suggestions waiting for a "
+                                       "decision. Approving one puts it straight into this "
+                                       "server's rotation.")),
                      Item("wyr_review_channel", "Review Channel",
-                          parts=(Part("wyr.submission_review_channel_id"),)),
+                          parts=(Part("wyr.submission_review_channel_id"),),
+                          description=("Use a staff-only channel: anyone who can see it can read "
+                                       "suggestions.")),
                      Item("wyr_reviewer_role", "Who Can Review",
-                          parts=(Part("wyr.submission_moderator_role_id"),)),
+                          parts=(Part("wyr.submission_moderator_role_id"),),
+                          description=("Manage Server and Panel Access roles can always review "
+                                       "without it.")),
                      Item("wyr_max_pending", "Suggestions Per Member",
-                          parts=(Part("wyr.submission_max_pending"),)),
+                          parts=(Part("wyr.submission_max_pending"),),
+                          description="Counts only suggestions still waiting for review."),
                  )),
-            Item("wyr_post_now", "Post a Question Now", kind="action", sides=_PANEL_ONLY),
-            Item("wyr_reset_stats", "Reset Member Stats", kind="action", sides=_PANEL_ONLY),
+            Item("wyr_post_now", "Post a Question Now", kind="action", sides=_PANEL_ONLY,
+                 description="Post the next question to a channel right away, off-schedule."),
+            Item("wyr_reset_stats", "Reset Member Stats", kind="action", sides=_PANEL_ONLY,
+                 description=("Clear one member's Would You Rather voting record in this server. "
+                              "Their record in other servers is untouched, and the questions "
+                              "themselves are unaffected.")),
         )),
-        Item("wyr_ping_role", "WYR Ping Role", parts=(Part("wyr.ping_role_id"),)),
+        Item("wyr_ping_role", "WYR Ping Role", parts=(Part("wyr.ping_role_id"),),
+             description=("Members get it from a question post or `/wyr notify`. Leave empty for "
+                          "no ping.")),
         Item("wyr_subscribe_prompt", "Notification Offer", kind="switch",
-             parts=(Part("wyr.subscribe_prompt_enabled"),)),
-        Item("wyr_schedule", "WYR Schedule", kind="group", children=(
-            Item("wyr_hour", "Post Hour", parts=(Part("wyr.post_hour"),)),
+             parts=(Part("wyr.subscribe_prompt_enabled"),),
+             description="Offers the ping role to members who vote or check results without it."),
+        Item("wyr_schedule", "WYR Schedule", kind="group",
+             description="Configure when WYR questions post each day.",
+             panel_extra=_AUTOSAVE_TEXT, children=(
+            Item("wyr_hour", "Post Hour", parts=(Part("wyr.post_hour"),),
+                 description=_POST_HOUR_TEXT),
             Item("wyr_minute", "Post Minute", parts=(Part("wyr.post_minute"),)),
-            Item("wyr_timezone", "Timezone", parts=(Part("wyr.timezone"),)),
+            Item("wyr_timezone", "Timezone", parts=(Part("wyr.timezone"),),
+                 description=_TIMEZONE_TEXT),
         )),
-        Item("wyr_category", "WYR Category", parts=(Part("wyr.default_category"),)),
-        Item("wyr_thread", "WYR Thread Settings", kind="group", children=(
+        Item("wyr_category", "WYR Category", parts=(Part("wyr.default_category"),),
+             description=("NSFW questions need an age-restricted WYR channel. Elsewhere SFW ones "
+                          "are posted instead.")),
+        Item("wyr_thread", "WYR Thread Settings", kind="group",
+             description="Configure discussion threads created with each WYR post.", children=(
             Item("wyr_thread_format", "Thread Name & Message",
                  parts=(Part("wyr.thread_name_format", "Thread Name Format"),
-                        Part("wyr.thread_starter_message", "Starter Message"))),
+                        Part("wyr.thread_starter_message", "Starter Message")),
+                 description=_thread_text(
+                     "wyr.thread_name_format",
+                     "`{date}` (MM/DD) \u00b7 `{question_num}` \u00b7 `{category}` \u00b7 "
+                     "`{option_1}` \u00b7 `{option_2}` \u00b7 `{option_3}` \u00b7 `{question}`")),
             Item("wyr_thread_format_poll", "Thread Name & Message (Polls)",
                  parts=(Part("wyr.thread_name_format_poll", "Thread Name Format (Polls)"),
-                        Part("wyr.thread_starter_message_poll", "Starter Message (Polls)"))),
+                        Part("wyr.thread_starter_message_poll", "Starter Message (Polls)")),
+                 description=_thread_text(
+                     "wyr.thread_name_format_poll",
+                     "`{date}` (MM/DD) \u00b7 `{question_num}` \u00b7 `{category}` \u00b7 "
+                     "`{option_1}` to `{option_5}` \u00b7 `{question}`")),
             Item("wyr_thread_format_open", "Thread Name & Message (Open-Ended)",
                  parts=(Part("wyr.thread_name_format_open", "Thread Name Format (Open-Ended)"),
-                        Part("wyr.thread_starter_message_open", "Starter Message (Open-Ended)"))),
+                        Part("wyr.thread_starter_message_open", "Starter Message (Open-Ended)")),
+                 description=_thread_text(
+                     "wyr.thread_name_format_open",
+                     "`{date}` (MM/DD) \u00b7 `{question_num}` \u00b7 `{category}` \u00b7 `{question}` "
+                     "(an open-ended question has no options)")),
             Item("wyr_thread_archive", "Auto-Archive Duration",
-                 parts=(Part("wyr.thread_auto_archive"),)),
+                 parts=(Part("wyr.thread_auto_archive"),), description=_ARCHIVE_TEXT),
         )),
-        Item("wyr_cleanup", "WYR Cleanup", parts=(Part("wyr.mapping_cleanup_days"),)),
-        Item("wyr_status", "View Status", kind="status", sides=_PANEL_ONLY),
+        Item("wyr_cleanup", "WYR Cleanup", parts=(Part("wyr.mapping_cleanup_days"),),
+             description="How long the bot remembers which post held which question."),
+        Item("wyr_status", "View Status", kind="status", sides=_PANEL_ONLY,
+             description="View Would You Rather configuration."),
     )),
 
     # On both sides since round G3a (owner ruling 2026-12-23, "the dashboard gets all of the
@@ -205,20 +414,34 @@ LAYOUT = Layout(entries=(
     # stored leaf each. Color Sets' two values carry the names the panel's Color Sets
     # dropdown gives them (`admin/views/color_views.py`); the sets themselves live in their
     # own collections, not in the config, so no layout path claims them.
-    Feature("embed_settings", "Embed Settings", switch="embed.enabled", items=(
+    Feature("embed_settings", "Embed Settings", switch="embed.enabled",
+            description=("Configure embed colors, tiers, limits, and features. The switch covers "
+                         "`/embed create` only."), items=(
         Item("role_tiers", "Role Tier Mapping", kind="group",
              parts=(Part("embed.role_tier"),),
-             children=tuple(Item(t, _tier_label(t)) for t in _TIERS)),
+             description="Choose which roles unlock each tier.",
+             children=tuple(Item(t, _tier_label(t), description=_TIER_ROLES_NOTE)
+                            for t in _TIERS)),
         Item("description_limits", "Description Limits", kind="group",
+             description="Configure character limits for embed descriptions.",
              children=(Item("default_limit", "Default Limit",
-                            parts=(Part("embed.description_limits.default_limit"),)),) + tuple(
+                            parts=(Part("embed.description_limits.default_limit"),),
+                            description="Used only when no tier limit applies to the member."),) + tuple(
                  Item(t, f"{_tier_label(t)} Limit",
-                      parts=(Part(f"embed.description_limits.tier_limits.{t}"),))
+                      parts=(Part(f"embed.description_limits.tier_limits.{t}"),),
+                      description=(f"Set the character limit for {_tier_label(t)} embed "
+                                   f"descriptions (1-4000)."))
                  for t in _TIERS)),
         Item("color_tiers", "Color Sets", kind="group",
              parts=(Part("embed.default_color", "Default color"),
-                    Part("embed.free_color_access", "Free colors"))),
+                    Part("embed.free_color_access", "Free colors")),
+             description="Manage per-guild color palettes."),
         Item("feature_access", "Feature Access", kind="group",
+             description="Choose which tiers can use each embed feature.",
+             # No description here (round J1): the shared sentence and each side's own
+             # would be joined by a blank line, which puts the panel's text one character
+             # over Discord's 100 for a select option, so each side keeps its own text for
+             # now (listed in test_settings_layout.py).
              children=tuple(Item(key, label, parts=(Part(f"embed.feature_access.{key}"),))
                             for key, label in _EMBED_FEATURES)),
     )),
@@ -227,13 +450,21 @@ LAYOUT = Layout(entries=(
 
     # On the dashboard this is a pointer to the panel (owner ruling 2026-12-23): the
     # delete also clears the bot's memory, which only the bot process can do.
-    Feature("delete_server_data", "Delete Server Data", sides=BOTH),
+    Feature("delete_server_data", "Delete Server Data", sides=BOTH,
+            description=("Delete all of this server's stored data and put every setting back "
+                         "to its default.")),
 ))
 
 
 def label(path: str) -> str:
     """The declared label at ``path`` ("feature/item/..."), for node constructors."""
     return LAYOUT.label(path)
+
+
+def describe(path: str) -> str:
+    """What the panel draws as the description at ``path``: the shared description, then
+    the panel extra (a node constructor's ``description=``, round J1)."""
+    return LAYOUT.described(path, PANEL)
 
 
 def tier_label(tier: str) -> str:

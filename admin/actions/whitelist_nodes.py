@@ -35,7 +35,7 @@ from storage.log import get_logger
 from storage.permissions.guard import GuardRefused, guarded
 from storage.settings.collections import db_manager
 from storage.settings.config_manager import get_config
-from storage.settings.layout import label
+from storage.settings.layout import describe, label
 from Features.NewMembers.whitelist_role import (
     find_whitelist_role_by_name,
     remember_found_whitelist_role,
@@ -352,14 +352,7 @@ def build_whitelist_browse_node() -> PanelNode:
         key=NODE_KEY,
         label=NODE_LABEL,
         kind="paginated_list",
-        description=(
-            "Everyone allowed past the account-age check on this server, newest "
-            "first.\n\n"
-            "Removing someone takes them off the list and takes the whitelist role "
-            "back off them; from then on they are screened like anybody else. Use "
-            "`/whitelist` to look one person up and put them on the list or take "
-            "them off."
-        ),
+        description=describe(f"new_members/{NODE_KEY}"),
         list_get_items=WhitelistPanelActions.list_entries,
         list_count=WhitelistPanelActions.count_entries,
         list_format_line=WhitelistPanelActions.format_line,

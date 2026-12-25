@@ -40,7 +40,7 @@ from typing import Any, Dict
 import discord
 
 from storage.log import get_logger
-from storage.settings.layout import label
+from storage.settings.layout import describe, label
 
 from ..auth import manage_guild_pre_check_saying
 from ..views.panel_engine import PanelNode
@@ -51,8 +51,9 @@ logger = get_logger("ServerDataNodes")
 NODE_KEY = "delete_server_data"
 NODE_LABEL = label(NODE_KEY)
 
-# The option text under the entry on the front-screen select (Discord caps it at 100).
-NODE_DESCRIPTION = "Delete all of this server's stored data and put every setting back to its default."
+# The option text under the entry on the front-screen select (Discord caps it at 100),
+# the layout's description (round J1).
+NODE_DESCRIPTION = describe(NODE_KEY)
 
 CONFIRM_TEXT = (
     "This deletes everything this bot stores for this server: every setting, Would You "
