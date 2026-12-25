@@ -1275,9 +1275,9 @@ apply. Never "drop the collection and start fresh". Once code stops reading a fi
 via migration rather than leaving orphaned data. Prefer migrating documents over carrying
 long-term `from_dict()` legacy handling;
 `TestsAndMigrations/TheCodex/migrations/scripts/_guildconfig_v2.py` keeps the pre-collapse schema
-frozen for reference. Each migration's runbook and run record live in the vault's `TheCodex
-Migrations Ledger` (`04 - Informational/TheCodex Docs/`; `migrations/PENDING.md` was moved
-there on 2026-09-26 and no longer exists).
+frozen for reference. Each migration's runbook and run record are kept outside the vault, in
+`EmpireVault_archived\04 - Informational\TheCodex Docs\TheCodex Migrations Ledger.md`
+(`migrations/PENDING.md` was moved there on 2026-09-26 and no longer exists).
 
 > The `migrations/` tree moved out of this repo to the monorepo-level
 > `TestsAndMigrations/TheCodex/migrations/` on 2026-08-08. Paths above are relative to the
