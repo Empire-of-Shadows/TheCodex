@@ -210,13 +210,14 @@ SETUP_TEXT = (
 #: A set shown by name where it has none.
 UNNAMED_SET = "Unnamed set"
 
-#: Free colors, on and off.
+#: The Free colors switch by its layout label, enabled and disabled (round J4).
+_FREE_LABEL = LAYOUT.part_label("embed_settings/color_tiers", "embed.free_color_access")
 FREE_ON_STATUS = (
-    "**Free colors:** On - every member can use any color, "
+    f"**{_FREE_LABEL}:** Enabled - every member can use any color, "
     "so your color sets are not limiting anyone right now."
 )
 FREE_OFF_STATUS = (
-    "**Free colors:** Off - members only get the default color and the "
+    f"**{_FREE_LABEL}:** Disabled - members only get the default color and the "
     "sets their tiers and roles grant."
 )
 

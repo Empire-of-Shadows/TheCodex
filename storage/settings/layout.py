@@ -29,11 +29,25 @@ one); ``panel_extra`` holds only how to operate it on the panel (the upload inst
 the dashboard. The panel's node constructors read ``describe("feature/item")`` (the
 description, then the panel extra), which ``apply_layout`` checks; the dashboard's
 renderers draw the payload's ``description`` and ``extra``.
+
+Change history (round J3, 2026-12-25): the dashboard's Change History page names each entry
+from this layout too (``Layout.history_match``), whichever side made the change. An entry
+carries ``history`` only where its stored (section, key) pair cannot be derived from its
+place or its stored paths; ``test_round_j3_codex.py`` walks the panel and every writer and
+fails on a pair that is missing here.
+
+Options (round J2, 2026-12-25, owner rulings: the choices of a setting read the same on both
+sides, in neutral words). Every list both sides offer is declared here once, with the stored
+values in their stored type; the panel's nodes take it through ``admin_engine.layout``
+``panel_options``, the dashboard's renderers from the payload, and any other text naming a
+stored value from ``option_labels(path)``. ``default`` is set only where the panel has always
+marked the default (Question Types, Where Questions Come From, Suggestions Per Member): the
+mark changes what the panel shows and counts, so do not add one in passing.
 """
 
 from __future__ import annotations
 
-from storage.layout import BOTH, PANEL, Divider, Feature, Item, Layout, Part
+from storage.layout import BOTH, PANEL, Divider, Feature, Item, Layout, Option, Part
 from storage.settings.text_limits import TEXT_LIMITS
 
 #: The embed tiers, in order: the one declaration of their keys, read through
@@ -85,10 +99,23 @@ _ARCHIVE_TEXT = "Counted from the last message in the thread."
 
 #: The panel's JSON uploads are how the panel operates them (the dashboard builds the same
 #: content in its Builder, and has no question import), so each whole text is the panel's
-#: extra.
+#: extra. The entry's name is written here because its text names the button the panel's
+#: engine draws, "Upload <the entry's name>" (round J5, 2026-12-25).
+_GREETING_BUILDER = "Greeting Message Builder"
+_GUIDE_BUILDER = "Guide JSON Builder"
+_BOARD_BUILDER = "Board Builder"
+_BOARD_PUBLISH = "Post / Update Board"
+_WYR_IMPORT = "Import Questions"
+
+
+def _upload_line(name: str) -> str:
+    """How to upload on the panel, naming the button as it is drawn."""
+    return f"**To upload:** Click **Upload {name}** below and attach a `.json` file.\n"
+
+
 _GREETING_UPLOAD_TEXT = (
     "Upload a JSON file to define a fully custom greeting message layout.\n\n"
-    "**To upload:** Click **Upload JSON** below and attach a `.json` file.\n"
+    + _upload_line(_GREETING_BUILDER) +
     "**To get the template:** Click **Download Template** for a ready-to-edit example.\n\n"
     "**Placeholders:** `{member}` \u00b7 `{member_name}` \u00b7 `{member_count}` \u00b7 `{guild_name}` \u00b7 `{voice_active}` \u00b7 `{random_greeting}` (random themed greeting)\n\n"
     "Use **Clear** below to remove the custom layout. "
@@ -96,26 +123,26 @@ _GREETING_UPLOAD_TEXT = (
 )
 _GUIDE_UPLOAD_TEXT = (
     "Upload a JSON file to define a custom guide with pages, navigation, and rich content.\n\n"
-    "**To upload:** Click **Upload JSON** below and attach a `.json` file.\n"
+    + _upload_line(_GUIDE_BUILDER) +
     "**To get the template:** Click **Download Template** for a ready-to-edit example.\n\n"
     "Use **Clear** below to remove the custom guide and revert to the default template."
 )
 _BOARD_UPLOAD_TEXT = (
     "Upload a JSON file to define the info board - a static message that sits in "
     "a channel and holds information.\n\n"
-    "**To upload:** Click **Upload JSON** below and attach a `.json` file.\n"
+    + _upload_line(_BOARD_BUILDER) +
     "**To get the template:** Click **Download Template** for a ready-to-edit example.\n\n"
     "Buttons and dropdown options point at named **responses** you write in the same "
     "file. Clicking one sends that response privately, so the channel stays tidy. "
     "Options can also jump to a channel or hand out a self-assignable role.\n\n"
     "**Placeholders:** `{guild_name}` everywhere; `{member}` and `{member_name}` "
     "inside a private response.\n\n"
-    "Uploading only saves the layout - use **Post / Update Board** to push it live."
+    f"Uploading only saves the layout - use **{_BOARD_PUBLISH}** to push it live."
 )
 _WYR_IMPORT_TEXT = (
     "Upload a JSON file to add many questions at once - the fastest way to "
     "fill a new bank.\n\n"
-    "**To upload:** Click **Upload JSON** below and attach a `.json` file.\n"
+    + _upload_line(_WYR_IMPORT) +
     "**To get the template:** Click **Download Template** for a ready-to-edit "
     "example of all three question types.\n\n"
     "Questions already in your bank are skipped rather than duplicated. "
@@ -133,6 +160,21 @@ def _thread_text(name_path: str, placeholders: str) -> str:
     )
 
 
+# -- Choices (round J2) ------------------------------------------------------------------------
+
+#: The clock hour and minute of both schedules.
+_HOURS = tuple(Option(h, f"{h:02d}:00") for h in range(24))
+_MINUTES = tuple(Option(m, f":{m:02d}") for m in (0, 15, 30, 45))
+
+#: Discord's own auto-archive durations, in minutes, of both threads.
+_ARCHIVE = (Option(60, "1 Hour"), Option(1440, "1 Day"), Option(4320, "3 Days"),
+            Option(10080, "1 Week"))
+
+
+def _days(*counts: int) -> tuple[Option, ...]:
+    return tuple(Option(n, f"{n} Days") for n in counts)
+
+
 LAYOUT = Layout(entries=(
     # ── Main configurations ──────────────────────────────────────────────────────
     Feature(
@@ -146,8 +188,9 @@ LAYOUT = Layout(entries=(
         parts=(Part("server.holiday_art_enabled"),),
         description=("My pictures change for the holidays: Halloween all of October, Christmas "
                      "from December 1 to 25, and New Year from December 26 to January 3."),
-        # How each side switches it off: the panel's On / Off options, the dashboard's switch.
-        panel_extra="Choose **Off** to keep the standard pictures all year in this server.",
+        # How each side switches it off: the panel's Enabled / Disabled options, the
+        # dashboard's switch.
+        panel_extra="Choose **Disabled** to keep the standard pictures all year in this server.",
         dashboard_extra="Switch it off to keep the standard pictures all year.",
     ),
 
@@ -158,7 +201,7 @@ LAYOUT = Layout(entries=(
         Item("nm_greeting_channel", "Greeting Channel",
              parts=(Part("new_members.greeting_channel_id"),),
              description="Setting a channel turns greetings on; Clear stops them."),
-        Item("nm_greeting_builder", "Greeting Message Builder", kind="link",
+        Item("nm_greeting_builder", _GREETING_BUILDER, kind="link",
              parts=(Part("new_members.greeting_components"),),
              panel_extra=_GREETING_UPLOAD_TEXT),
         Item("nm_greeting_test", "Send a Test Greeting", kind="action", sides=_PANEL_ONLY,
@@ -168,6 +211,7 @@ LAYOUT = Layout(entries=(
              description="Account age requirement and auto-kick.", children=(
             Item("nm_account_age", "Account Age Requirement",
                  parts=(Part("new_members.account_age_requirement_days"),),
+                 options=_days(30, 60, 90, 120, 180),
                  description="Kicks need Auto-Kick on. Also when the Whitelist Role is taken away again."),
             Item("nm_auto_kick", "Auto-Kick New Accounts", kind="switch",
                  parts=(Part("new_members.auto_kick"),),
@@ -198,13 +242,13 @@ LAYOUT = Layout(entries=(
             description="Configure the server guide system.", items=(
         Item("guide_channel", "Guide Channel", parts=(Part("guide.channel_id"),),
              description="Leave empty to let the guide answer in any channel."),
-        Item("guide_upload", "Guide JSON Builder", kind="link", panel_extra=_GUIDE_UPLOAD_TEXT),
+        Item("guide_upload", _GUIDE_BUILDER, kind="link", panel_extra=_GUIDE_UPLOAD_TEXT),
     )),
 
     Feature("board_settings", "Info Board",
             description="A static info message with buttons that reply privately.", items=(
-        Item("board_builder", "Board Builder", kind="link", panel_extra=_BOARD_UPLOAD_TEXT),
-        Item("board_publish", "Post / Update Board", kind="action", sides=_PANEL_ONLY,
+        Item("board_builder", _BOARD_BUILDER, kind="link", panel_extra=_BOARD_UPLOAD_TEXT),
+        Item("board_publish", _BOARD_PUBLISH, kind="action", sides=_PANEL_ONLY,
              description="Push the saved board layout live, or choose which channel it lives in."),
         Item("board_status", "View Status", kind="status", sides=_PANEL_ONLY,
              description="Board layout and where it is posted."),
@@ -225,6 +269,7 @@ LAYOUT = Layout(entries=(
                      "**Placeholders:** `{message_content}` \u00b7 `{author_name}` \u00b7 `{channel_name}`")),
             Item("ann_thread_archive", "Auto-Archive Duration",
                  parts=(Part("announcement.thread_auto_archive_duration"),),
+                 options=_ARCHIVE,
                  description=_ARCHIVE_TEXT),
             Item("ann_thread_welcome", "Thread Welcome Message",
                  parts=(Part("announcement.thread_welcome_message"),),
@@ -245,9 +290,10 @@ LAYOUT = Layout(entries=(
         Item("drops_schedule", "Drops Schedule", kind="group",
              description="Configure when daily Prime Gaming drops post.",
              panel_extra=_AUTOSAVE_TEXT, children=(
-            Item("drops_hour", "Post Hour", parts=(Part("drops.post_hour"),),
+            Item("drops_hour", "Post Hour", parts=(Part("drops.post_hour"),), options=_HOURS,
                  description=_POST_HOUR_TEXT),
-            Item("drops_minute", "Post Minute", parts=(Part("drops.post_minute"),)),
+            Item("drops_minute", "Post Minute", parts=(Part("drops.post_minute"),),
+                 options=_MINUTES),
             Item("drops_timezone", "Timezone", parts=(Part("drops.timezone"),),
                  description=_TIMEZONE_TEXT),
         )),
@@ -289,6 +335,7 @@ LAYOUT = Layout(entries=(
                           "same letters.")),
         Item("boost_tracker", "Boost Tracker", kind="group", switch="boost.enabled",
              parts=(Part("boost.channel_id", "Boost Log Channel"),),
+             history=(("boost", "boost_tracker"),),  # the flow's audit_section
              description="Log server boosts to a channel."),
         Item("boosters", "View Boosters", kind="status", sides=_PANEL_ONLY,
              description="See who is boosting and the recent boost activity."),
@@ -310,18 +357,36 @@ LAYOUT = Layout(entries=(
              panel_extra=("Add your own questions, import them in bulk, and choose which kinds "
                           "this server posts."), children=(
             Item("wyr_add_question", "Add a Question", kind="action", sides=_PANEL_ONLY,
+                 history=(("wyr", "wyr_add_question"),),  # the flow's audit_section
                  description="Write a question and add it to this server's own bank."),
-            Item("wyr_import_questions", "Import Questions", kind="action", sides=_PANEL_ONLY,
+            Item("wyr_import_questions", _WYR_IMPORT, kind="action", sides=_PANEL_ONLY,
                  panel_extra=_WYR_IMPORT_TEXT),
             Item("wyr_browse_questions", "Browse and Delete", kind="action", sides=_PANEL_ONLY,
                  description=("Every question this server has added. Deleting one removes it "
                               "from your rotation; it does not touch the shared bank.")),
             Item("wyr_question_formats", "Question Types",
-                 parts=(Part("wyr.question_formats"),),
+                 parts=(Part("wyr.question_formats"),), multiple=True,
+                 options=(
+                     Option("wyr", "Would You Rather", "Two or three choices to pick between",
+                            default=True),
+                     Option("poll", "Question with answers", "Any question with up to five answers"),
+                     Option("open", "Open-ended question",
+                            "A prompt with no answers - discussion only"),
+                 ),
                  description="Questions of a type that is off stay in your bank unused."),
             Item("wyr_question_source", "Where Questions Come From",
                  parts=(Part("wyr.question_source"),),
-                 description="**Only my own** posts nothing until this server has added questions."),
+                 options=(
+                     Option("both", "Shared bank and this server's own",
+                            "Post from the shared question bank and this server's own questions",
+                            default=True),
+                     Option("guild_only", "This server's own only",
+                            "Post only questions added in this server"),
+                     Option("global_only", "Shared bank only",
+                            "Post only questions from the shared bank"),
+                 ),
+                 description=("**This server's own only** posts nothing until this server has "
+                              "added questions.")),
             Item("wyr_submissions", "Member Suggestions", kind="group",
                  switch="wyr.submissions_enabled",
                  description=(
@@ -333,6 +398,7 @@ LAYOUT = Layout(entries=(
                      "collected where nobody will see them."), children=(
                      Item("wyr_review_queue", "Review Suggestions", kind="action",
                           sides=_PANEL_ONLY,
+                          history=(("wyr", "wyr_review_queue"),),  # the flow's audit_section
                           description=("Work through the question suggestions waiting for a "
                                        "decision. Approving one puts it straight into this "
                                        "server's rotation.")),
@@ -346,6 +412,8 @@ LAYOUT = Layout(entries=(
                                        "without it.")),
                      Item("wyr_max_pending", "Suggestions Per Member",
                           parts=(Part("wyr.submission_max_pending"),),
+                          options=tuple(Option(n, str(n), default=n == 3)
+                                        for n in (1, 2, 3, 5, 10)),
                           description="Counts only suggestions still waiting for review."),
                  )),
             Item("wyr_post_now", "Post a Question Now", kind="action", sides=_PANEL_ONLY,
@@ -364,13 +432,23 @@ LAYOUT = Layout(entries=(
         Item("wyr_schedule", "WYR Schedule", kind="group",
              description="Configure when WYR questions post each day.",
              panel_extra=_AUTOSAVE_TEXT, children=(
-            Item("wyr_hour", "Post Hour", parts=(Part("wyr.post_hour"),),
+            Item("wyr_hour", "Post Hour", parts=(Part("wyr.post_hour"),), options=_HOURS,
                  description=_POST_HOUR_TEXT),
-            Item("wyr_minute", "Post Minute", parts=(Part("wyr.post_minute"),)),
+            Item("wyr_minute", "Post Minute", parts=(Part("wyr.post_minute"),),
+                 options=_MINUTES),
             Item("wyr_timezone", "Timezone", parts=(Part("wyr.timezone"),),
                  description=_TIMEZONE_TEXT),
         )),
         Item("wyr_category", "WYR Category", parts=(Part("wyr.default_category"),),
+             options=(
+                 Option("sfw", "SFW", "Safe-for-work questions only"),
+                 # Features/daily/WYR.py: the daily post draws safe-for-work questions for a
+                 # channel that is not age-restricted.
+                 Option("nsfw", "NSFW", "Not-safe-for-work only. The daily post is safe-for-work "
+                                        "unless the channel is age-restricted."),
+                 Option("mixed", "Mixed", "Both SFW and NSFW. The daily post is safe-for-work unless "
+                                          "the channel is age-restricted."),
+             ),
              description=("NSFW questions need an age-restricted WYR channel. Elsewhere SFW ones "
                           "are posted instead.")),
         Item("wyr_thread", "WYR Thread Settings", kind="group",
@@ -397,9 +475,11 @@ LAYOUT = Layout(entries=(
                      "`{date}` (MM/DD) \u00b7 `{question_num}` \u00b7 `{category}` \u00b7 `{question}` "
                      "(an open-ended question has no options)")),
             Item("wyr_thread_archive", "Auto-Archive Duration",
-                 parts=(Part("wyr.thread_auto_archive"),), description=_ARCHIVE_TEXT),
+                 parts=(Part("wyr.thread_auto_archive"),), options=_ARCHIVE,
+                 description=_ARCHIVE_TEXT),
         )),
         Item("wyr_cleanup", "WYR Cleanup", parts=(Part("wyr.mapping_cleanup_days"),),
+             options=_days(7, 14, 30, 60, 90),
              description="How long the bot remembers which post held which question."),
         Item("wyr_status", "View Status", kind="status", sides=_PANEL_ONLY,
              description="View Would You Rather configuration."),
@@ -424,13 +504,17 @@ LAYOUT = Layout(entries=(
                             for t in _TIERS)),
         Item("description_limits", "Description Limits", kind="group",
              description="Configure character limits for embed descriptions.",
+             # A dashboard save records the whole map as one change (plan_dashboard_save).
+             history=(("embed", "embed.description_limits"),),
              children=(Item("default_limit", "Default Limit",
                             parts=(Part("embed.description_limits.default_limit"),),
                             description="Used only when no tier limit applies to the member."),) + tuple(
                  Item(t, f"{_tier_label(t)} Limit",
                       parts=(Part(f"embed.description_limits.tier_limits.{t}"),),
                       description=(f"Set the character limit for {_tier_label(t)} embed "
-                                   f"descriptions (1-4000)."))
+                                   f"descriptions (1-4000)."),
+                      # The panel's node is named "tier_1_limit", not by its place (tier_1).
+                      history=(("description_limits", f"{t}_limit"),))
                  for t in _TIERS)),
         Item("color_tiers", "Color Sets", kind="group",
              parts=(Part("embed.default_color", "Default color"),
@@ -438,6 +522,8 @@ LAYOUT = Layout(entries=(
              description="Manage per-guild color palettes."),
         Item("feature_access", "Feature Access", kind="group",
              description="Choose which tiers can use each embed feature.",
+             # A dashboard save records the whole map as one change (plan_dashboard_save).
+             history=(("embed", "embed.feature_access"),),
              # No description here (round J1): the shared sentence and each side's own
              # would be joined by a blank line, which puts the panel's text one character
              # over Discord's 100 for a select option, so each side keeps its own text for
@@ -465,6 +551,18 @@ def describe(path: str) -> str:
     """What the panel draws as the description at ``path``: the shared description, then
     the panel extra (a node constructor's ``description=``, round J1)."""
     return LAYOUT.described(path, PANEL)
+
+
+def option_labels(path: str) -> dict:
+    """Stored value -> label of the choices declared at ``path`` (round J2), for any text that
+    names a stored value."""
+    return LAYOUT.option_labels(path)
+
+
+def part_label(path: str, setting: str) -> str:
+    """The declared label of the stored ``setting`` (a dotted config path) the entry at
+    ``path`` edits, for text naming one value of a screen that holds several (round J4)."""
+    return LAYOUT.part_label(path, setting)
 
 
 def tier_label(tier: str) -> str:

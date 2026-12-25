@@ -99,7 +99,7 @@ async def tag_tracker_summary_text(guild_id: int) -> str:
     if not has_role and not s.get("tag_tracker_enabled"):
         return "Not configured"
 
-    state = "On" if s.get("tag_tracker_enabled") else "Off"
+    state = "Enabled" if s.get("tag_tracker_enabled") else "Disabled"
     parts = [state]
     parts.append(f"tag {tag}" if tag else "tag not seen yet")
     parts.append("role set" if has_role else "no role")
@@ -108,7 +108,10 @@ async def tag_tracker_summary_text(guild_id: int) -> str:
 
 class _TagTrackerFlow(PanelFlow):
     node_key = "tag_tracker"
-    audit_section = "trackers"
+    # The stored settings' own section (round J5, 2026-12-25), so a write passing its
+    # setting's path as ``key`` is named in the change history as the dashboard's change of
+    # it. Entries stored under ("trackers", "tag_tracker") before keep their name.
+    audit_section = "tag_tracker"
 
     async def _layout(self) -> discord.ui.LayoutView:
         settings = await TrackerActions.get_tag_tracker_settings(self.guild.id)
@@ -192,7 +195,7 @@ class _TagTrackerFlow(PanelFlow):
             return
         # A CHANGED role clears the tag_tracker incident (2026-12-21, owner ruling).
         await self.forget_changed_setting("tag_tracker.role_id", old, role_id)
-        await self._after_write(interaction, "set", old, role_id)
+        await self._after_write(interaction, "set", old, role_id, key="tag_tracker.role_id")
         await self._render(interaction, await self._layout())
 
     async def _clear_role(self, interaction: discord.Interaction) -> None:
@@ -213,7 +216,7 @@ class _TagTrackerFlow(PanelFlow):
             return
         # A CHANGED role clears the tag_tracker incident, as a pick does (2026-12-21).
         await self.forget_changed_setting("tag_tracker.role_id", old, None)
-        await self._after_write(interaction, "clear", old, None)
+        await self._after_write(interaction, "clear", old, None, key="tag_tracker.role_id")
         await self._render(interaction, await self._layout())
 
     async def _refresh_tag(self, interaction: discord.Interaction) -> None:
@@ -239,7 +242,7 @@ class _TagTrackerFlow(PanelFlow):
             if not await TrackerActions.set_tag_tracker_server_tag(self.guild.id, tag):
                 await self._failure_notice(interaction, "Failed to Save", "Could not save the server tag.")
                 return
-            await self._after_write(interaction, "set", old, tag)
+            await self._after_write(interaction, "set", old, tag, key="tag_tracker.server_tag")
         await self._render(interaction, await self._layout())
 
 
@@ -289,13 +292,13 @@ async def boost_tracker_summary_text(guild_id: int) -> str:
     channel_id = s.get("boost_log_channel_id")
     if not channel_id:
         return "Not configured"
-    state = "On" if s.get("boost_enabled") else "Off"
+    state = "Enabled" if s.get("boost_enabled") else "Disabled"
     return f"{state}, <#{channel_id}>"
 
 
 class _BoostTrackerFlow(PanelFlow):
     node_key = "boost_tracker"
-    audit_section = "trackers"
+    audit_section = "boost"  # the stored settings' own section, as the Tag Tracker's
 
     async def _layout(self) -> discord.ui.LayoutView:
         settings = await TrackerActions.get_boost_tracker_settings(self.guild.id)
@@ -365,7 +368,7 @@ class _BoostTrackerFlow(PanelFlow):
         if not await TrackerActions.set_boost_log_channel(self.guild.id, channel_id):
             await self._failure_notice(interaction, "Failed to Save", "Could not save that channel.")
             return
-        await self._after_write(interaction, "set", old, channel_id)
+        await self._after_write(interaction, "set", old, channel_id, key="boost.channel_id")
         await self._render(interaction, await self._layout())
 
     async def _clear_channel(self, interaction: discord.Interaction) -> None:
@@ -384,7 +387,7 @@ class _BoostTrackerFlow(PanelFlow):
         if not await TrackerActions.set_boost_log_channel(self.guild.id, None):
             await self._failure_notice(interaction, "Failed to Save", "Could not clear that channel.")
             return
-        await self._after_write(interaction, "clear", old, None)
+        await self._after_write(interaction, "clear", old, None, key="boost.channel_id")
         await self._render(interaction, await self._layout())
 
 

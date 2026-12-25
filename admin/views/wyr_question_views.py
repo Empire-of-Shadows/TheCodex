@@ -23,8 +23,15 @@ from Features.daily.wyr_bank import (
 # a question and a member submitting one fill in the same thing, and the member
 # flow must not have to import from admin/ to ask someone a question.
 from Features.daily.wyr_question_form import FORMAT_EMOJI
+from storage.settings.layout import label, option_labels
 
 from .base import AdminLayoutBuilder, readonly_container, editable_container
+
+#: Each screen's title is its entry's name in the layout (round J5, 2026-12-25).
+_BANK_PATH = "wyr_settings/wyr_questions"
+ADD_QUESTION_LABEL = label(f"{_BANK_PATH}/wyr_add_question")
+SUBMISSIONS_LABEL = label(f"{_BANK_PATH}/wyr_submissions")
+REVIEW_QUEUE_LABEL = label(f"{_BANK_PATH}/wyr_submissions/wyr_review_queue")
 
 
 def build_add_question_view(
@@ -44,7 +51,7 @@ def build_add_question_view(
     one-click offer to turn it on.
     """
     builder = AdminLayoutBuilder()
-    builder.add_header("## Add a Question")
+    builder.add_header(f"## {ADD_QUESTION_LABEL}")
     builder.add_item(readonly_container(discord.ui.TextDisplay(
         "Pick the kind of question you want to add. It goes straight into this "
         "server's own bank - nobody else's server will ever post it."
@@ -104,7 +111,7 @@ def build_add_result_view(
     started this feature.
     """
     builder = AdminLayoutBuilder()
-    builder.add_header("## Add a Question")
+    builder.add_header(f"## {ADD_QUESTION_LABEL}")
     builder.add_item(readonly_container(discord.ui.TextDisplay(message)))
     if warning:
         builder.add_item(editable_container(discord.ui.TextDisplay(warning)))
@@ -148,13 +155,13 @@ def build_review_queue_view(
     whole question in front of you - the text, every answer, and who sent it.
     """
     builder = AdminLayoutBuilder()
-    builder.add_header("## Review Suggestions")
+    builder.add_header(f"## {REVIEW_QUEUE_LABEL}")
 
     if not pending:
         builder.add_item(readonly_container(discord.ui.TextDisplay(
             "Nothing is waiting for review.\n\n"
-            "Members send suggestions with `/wyr submit` once **Member "
-            "Suggestions** is turned on."
+            f"Members send suggestions with `/wyr submit` once **{SUBMISSIONS_LABEL}** "
+            "is turned on."
         )))
         row = discord.ui.ActionRow()
         back = discord.ui.Button(label=back_label, style=discord.ButtonStyle.secondary)
@@ -223,16 +230,12 @@ def build_review_queue_view(
 
 def format_question_bank_status(overview: Dict[str, Any]) -> str:
     """Markdown body for the question-content part of the WYR status screen."""
-    source_labels = {
-        "both": "The shared bank plus this server's own questions",
-        "guild_only": "Only this server's own questions",
-        "global_only": "Only the shared bank",
-    }
+    source_labels = option_labels("wyr_settings/wyr_questions/wyr_question_source")
     formats = overview.get("question_formats") or ["wyr"]
     lines = [
-        f"**Question types posted:** "
+        f"**{label('wyr_settings/wyr_questions/wyr_question_formats')}:** "
         f"{', '.join(FORMAT_LABELS.get(f, f) for f in formats)}",
-        f"**Questions come from:** "
+        f"**{label('wyr_settings/wyr_questions/wyr_question_source')}:** "
         f"{source_labels.get(overview.get('question_source'), 'Unknown')}",
         f"**This server's own questions:** {overview.get('bank_total', 0)}",
     ]

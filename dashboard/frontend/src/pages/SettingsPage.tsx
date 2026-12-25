@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { Guild, User } from "../api/types";
 import AppHeader from "../components/AppHeader";
+import { BUILDER_NAMES } from "../components/builder/builderNames";
 import { GuildWebScene } from "../_engine/components/GuildWebScene";
 import { WatchedLink } from "../_engine/components/overview/WatchedLink";
 import { useRefetchOnReturn } from "../_engine/hooks/useRefetchOnReturn";
@@ -187,13 +188,13 @@ function SettingsActionPanel({
               className="btn btn-primary"
               onClick={() => onNavigate(`/settings/guilds/${guild.id}/builder`)}
             >
-              Edit Guide
+              {BUILDER_NAMES.guide}
             </button>
             <button
               className="btn btn-secondary"
               onClick={() => onNavigate(`/settings/guilds/${guild.id}/builder?mode=greeting`)}
             >
-              Edit Greeting
+              {BUILDER_NAMES.greeting}
             </button>
             <button
               className="btn btn-secondary"

@@ -1,4 +1,4 @@
-# Guide Builder - Getting Started
+# Guide JSON Builder - Getting Started
 
 The guide is your server's built-in handbook. Members open it from a button or by
 mentioning the bot, and they get a menu they can click through: rules, channel
@@ -31,8 +31,9 @@ the pages.
 ## A tour of the screen
 
 **Top bar**
-- **Guide / Welcome** - switches between the two builders. Your work in the other
-  one is kept, so you can flip back and forth freely.
+- **Guide JSON Builder / Greeting Message Builder / Board Builder** - switches between
+  the three builders. Your work in the others is kept, so you can flip back and
+  forth freely.
 - **Accent** - the color of the stripe down the left edge of your guide.
 - **Import JSON / Export JSON** - save a backup to your computer, or load one back
   in. Handy for copying a guide between servers.
@@ -41,7 +42,7 @@ the pages.
 
 **Left sidebar**
 - **Components** - the blocks you can drag onto the page.
-- **Pages** - your page tree. Add, rename, duplicate, delete, and drag pages
+- **Page Tree** - your pages. Add, rename, duplicate, delete, and drag pages
   around to reorder or nest them.
 
 **Middle**
@@ -61,7 +62,7 @@ the pages.
 
 ## Building your first guide
 
-1. In the **Pages** list on the left, click add and name your first page, for
+1. In the **Page Tree** on the left, click add and name your first page, for
    example "Server Rules".
 2. Drag a **Text** block onto the canvas.
 3. Click it and type your rules in the right panel. Discord formatting works:

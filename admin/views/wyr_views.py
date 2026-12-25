@@ -10,15 +10,21 @@ from typing import Any, Dict
 
 import discord
 
-# Archive option labels used by the status view
-_ARCHIVE_LABELS = {60: "1 Hour", 1440: "1 Day", 4320: "3 Days", 10080: "1 Week"}
+from storage.settings.layout import label, option_labels, part_label
+
+# The choices of the settings picked from a list, in the settings' own words.
+_ARCHIVE_LABELS = option_labels("wyr_settings/wyr_thread/wyr_thread_archive")
+_CATEGORY_LABELS = option_labels("wyr_settings/wyr_category")
+_CLEANUP_LABELS = option_labels("wyr_settings/wyr_cleanup")
+_THREAD_FORMAT = "wyr_settings/wyr_thread/wyr_thread_format"
 
 
 def format_wyr_status(overview: Dict[str, Any], guild: discord.Guild) -> str:
     """Format a read-only status overview of WYR configuration as markdown.
 
     Consumed by the shared ``info_action`` node (see ``panel_configs.py``), which renders
-    the header and Back button around this body.
+    the header and Back button around this body. Every setting is named by its layout label
+    and a picked value by its option's (round J4, 2026-12-25).
     """
     channel_id = overview.get("wyr_channel_id")
     ping_role_id = overview.get("wyr_ping_role_id")
@@ -54,16 +60,17 @@ def format_wyr_status(overview: Dict[str, Any], guild: discord.Guild) -> str:
 
     body = (
         f"**Server:** {guild.name}\n"
-        f"**WYR:** {'Enabled' if enabled else 'Disabled'}\n"
-        f"**Channel:** {channel_display}\n"
-        f"**Ping Role:** {ping_display}\n"
-        f"**Notification Offer:** {'Enabled' if prompt_enabled else 'Disabled'}\n"
-        f"**Post Time:** {hour:02d}:{minute:02d} ({tz})\n"
-        f"**Default Category:** {category}\n"
-        f"**Thread Name Format:** `{name_fmt}`\n"
-        f"**Starter Message:** {starter_display}\n"
-        f"**Auto-Archive:** {archive_label}\n"
-        f"**Mapping Cleanup:** {cleanup} days"
+        f"**{label('wyr_settings')}:** {'Enabled' if enabled else 'Disabled'}\n"
+        f"**{label('wyr_settings/wyr_channel')}:** {channel_display}\n"
+        f"**{label('wyr_settings/wyr_ping_role')}:** {ping_display}\n"
+        f"**{label('wyr_settings/wyr_subscribe_prompt')}:** "
+        f"{'Enabled' if prompt_enabled else 'Disabled'}\n"
+        f"**{label('wyr_settings/wyr_schedule')}:** {hour:02d}:{minute:02d} ({tz})\n"
+        f"**{label('wyr_settings/wyr_category')}:** {_CATEGORY_LABELS.get(category, category)}\n"
+        f"**{part_label(_THREAD_FORMAT, 'wyr.thread_name_format')}:** `{name_fmt}`\n"
+        f"**{part_label(_THREAD_FORMAT, 'wyr.thread_starter_message')}:** {starter_display}\n"
+        f"**{label('wyr_settings/wyr_thread/wyr_thread_archive')}:** {archive_label}\n"
+        f"**{label('wyr_settings/wyr_cleanup')}:** {_CLEANUP_LABELS.get(cleanup, f'{cleanup} Days')}"
     )
 
     # The question-content block, when the overview carries it. Without this,

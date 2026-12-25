@@ -97,7 +97,7 @@ async def drops_channel_summary_text(guild_id: int) -> str:
     channel_id = s.get("drops_channel_id")
     if not channel_id:
         return "Not configured"
-    state = "On" if s.get("drops_enabled") else "Off"
+    state = "Enabled" if s.get("drops_enabled") else "Disabled"
     return f"{state}, <#{channel_id}>"
 
 
@@ -195,7 +195,9 @@ class _DropsChannelFlow(PanelFlow):
                 interaction, "Failed to Save", "Could not change the Updates & Drops setting.",
             )
             return
-        await self._after_write(interaction, "toggle", enabled, not enabled)
+        # The switch belongs to the feature, not to the Drops Channel this screen is for, so
+        # the change history names it as the dashboard's change of it (round J4).
+        await self._after_write(interaction, "toggle", enabled, not enabled, key="updates_drops")
         await self._render(interaction, await self._layout())
 
 

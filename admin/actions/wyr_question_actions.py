@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from storage.log import get_logger
+from storage.settings.layout import LAYOUT
 
 from commands.help.help_content import SUPPORT_LINE
 from Features.daily.wyr_bank import (
@@ -27,24 +28,18 @@ from Features.daily.wyr_bank import (
 )
 from Features.daily.wyr_schema import parse_wyr_import
 
+from ..layout import panel_options
+
 logger = get_logger("WYRQuestionActions")
 
-#: Where a guild's daily questions come from.
-QUESTION_SOURCE_OPTIONS = [
-    ("both", "Shared + my own (Default)",
-     "Post from the shared question bank and this server's own questions"),
-    ("guild_only", "Only my own",
-     "Post only questions added in this server"),
-    ("global_only", "Only the shared bank",
-     "Post only questions from the shared bank"),
-]
+#: Where a guild's daily questions come from: the settings layout's choices, which the
+#: dashboard offers too (round J2, 2026-12-25).
+QUESTION_SOURCE_OPTIONS = panel_options(
+    LAYOUT.find("wyr_settings/wyr_questions/wyr_question_source"))
 
-#: The formats a guild posts. Multi-select - a server can run any mix.
-QUESTION_FORMAT_OPTIONS = [
-    ("wyr", "Would You Rather (Default)", "Two or three choices to pick between"),
-    ("poll", "Question with answers", "Any question with up to five answers"),
-    ("open", "Open-ended question", "A prompt with no answers - discussion only"),
-]
+#: The formats a guild posts, from the layout too. Multi-select - a server can run any mix.
+QUESTION_FORMAT_OPTIONS = panel_options(
+    LAYOUT.find("wyr_settings/wyr_questions/wyr_question_formats"))
 
 
 async def _get_gcm():
@@ -272,14 +267,14 @@ class WYRQuestionActions:
         if not settings["enabled"]:
             return "Not configured"
         if not settings["review_channel_id"] and not settings["moderator_role_id"]:
-            return "On, but nobody can review"
+            return "Enabled, but nobody can review"
         try:
             from Features.daily.wyr_submissions import wyr_submissions
             waiting = await wyr_submissions.count_open(guild_id)
         except Exception:
             logger.debug("submission count failed", exc_info=True)
             waiting = 0
-        return f"On, {waiting} waiting" if waiting else "On"
+        return f"Enabled, {waiting} waiting" if waiting else "Enabled"
 
     @staticmethod
     async def reset_member_stats(guild_id: int, user_id: int) -> bool:

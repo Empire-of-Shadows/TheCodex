@@ -3,6 +3,12 @@
 The bot writes audit entries to Settings.AuditLog via the engine AuditLog service
 on every successful admin-driven config mutation. This router exposes those
 entries to admins (admin tier only; mods are excluded).
+
+The panel and the dashboard store one setting under different section and key pairs. Every
+entry is named here, when it is read, from the settings layout both sides share
+(``storage/settings/layout.py`` through the dashboard engine's ``ChangeHistory``, round J3,
+2026-12-25, owner ruling 2026-12-23): the stored entries never change, and one the layout
+does not know keeps its stored section and key.
 """
 
 from datetime import datetime
@@ -11,9 +17,11 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from dashboard import db
+from dashboard._engine.history import ChangeHistory, json_safe
 from dashboard.auth.dependencies import get_current_user
 from dashboard.auth.panel_role import require_panel_access
 from storage.log import get_logger
+from storage.settings.layout import LAYOUT
 
 logger = get_logger("dashboard.routers.audit_log")
 
@@ -26,8 +34,14 @@ router = APIRouter(tags=["audit_log"])
 AUDIT_RETENTION_SECONDS = 31_536_000
 AUDIT_RETENTION_DAYS = AUDIT_RETENTION_SECONDS // 86_400
 
+#: What the history calls each entry. "discord" is no settings feature: the roles and
+#: channels made with a settings picker's Create button (``routers/discord_objects.py``).
+HISTORY = ChangeHistory(LAYOUT, sections={"discord": "Roles and channels created"})
+
 
 def _serialize(doc: dict) -> dict:
+    """One entry as the page reads it: named from the layout, with ids as text (the panel's
+    pickers store them as integers, which a browser would round)."""
     out: dict[str, Any] = {}
     for k, v in doc.items():
         if k == "_id":
@@ -37,8 +51,8 @@ def _serialize(doc: dict) -> dict:
         elif k in ("guild_id", "actor_id") and isinstance(v, int):
             out[k] = str(v)
         else:
-            out[k] = v
-    return out
+            out[k] = json_safe(v)
+    return {**out, **HISTORY.name(doc.get("section"), doc.get("key"))}
 
 
 @router.get("/guilds/{guild_id}/audit-log")
@@ -46,7 +60,7 @@ async def list_audit_log(
     guild_id: str,
     limit: int = Query(50, ge=1, le=200),
     before: str | None = Query(None, description="ISO timestamp cursor"),
-    section: str | None = Query(None),
+    feature: str | None = Query(None, description="A key of the answer's features"),
     session: dict = Depends(get_current_user),
 ):
     role = await require_panel_access(session, guild_id)
@@ -65,8 +79,10 @@ async def list_audit_log(
             query["created_at"] = {"$lt": datetime.fromisoformat(before)}
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid 'before' timestamp")
-    if section:
-        query["section"] = section
+    if feature:
+        # Every change of that feature, whichever side made it. guild_id and created_at
+        # stay the index's (guild_created_desc); this is tested on the rows it finds.
+        query.update(HISTORY.filter(feature))
 
     cursor = (
         db.audit_log()
@@ -85,6 +101,7 @@ async def list_audit_log(
     return {
         "entries": [_serialize(d) for d in docs],
         "next_cursor": next_cursor,
+        "features": HISTORY.features(),
     }
 
 
@@ -97,7 +114,7 @@ async def audit_log_summary(
 
     Same gate as the listing route above - admin tier only. One aggregation, so
     the tile costs a single round trip: how many entries are held, where they came
-    from, which settings section they touched, how many distinct people are
+    from, which settings feature they touched, how many distinct people are
     represented, and the oldest entry still kept.
     """
     role = await require_panel_access(session, guild_id)
@@ -116,7 +133,8 @@ async def audit_log_summary(
             "$facet": {
                 "total": [{"$count": "n"}],
                 "by_source": [{"$group": {"_id": "$source", "n": {"$sum": 1}}}],
-                "by_section": [{"$group": {"_id": "$section", "n": {"$sum": 1}}}],
+                "by_pair": [{"$group": {
+                    "_id": {"section": "$section", "key": "$key"}, "n": {"$sum": 1}}}],
                 "actors": [{"$group": {"_id": "$actor_id"}}, {"$count": "n"}],
                 "oldest": [{"$group": {"_id": None, "at": {"$min": "$created_at"}}}],
             }
@@ -144,7 +162,10 @@ async def audit_log_summary(
     return {
         "total": int(total_rows[0].get("n") or 0) if total_rows else 0,
         "by_source": _counts("by_source"),
-        "by_section": _counts("by_section"),
+        # One row per feature, the layout's order; a change the layout does not know is
+        # counted under its stored section.
+        "by_feature": HISTORY.counts(
+            {**(row.get("_id") or {}), "n": row.get("n")} for row in facets.get("by_pair") or []),
         "distinct_actors": int(actor_rows[0].get("n") or 0) if actor_rows else 0,
         "oldest_at": oldest_at.isoformat() if isinstance(oldest_at, datetime) else None,
         "retention_days": AUDIT_RETENTION_DAYS,

@@ -7,11 +7,13 @@
  * formats and its suggestion statuses.
  */
 
-/** Human name for a question format key. */
+/** Human name for a question format key: the Question Types choices of the settings layout.
+ *  The overview has no layout in its answer (a member's page included), so the words are
+ *  written here and `test_settings_layout.py` pins them to the layout's. */
 export function formatQuestionKind(kind: string): string {
   if (kind === "wyr") return "Would You Rather";
   if (kind === "poll") return "Question with answers";
-  if (kind === "open") return "Open-ended";
+  if (kind === "open") return "Open-ended question";
   return kind;
 }
 

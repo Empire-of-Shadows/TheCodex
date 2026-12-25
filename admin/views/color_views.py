@@ -42,6 +42,7 @@ from storage.settings.color_rules import (
     free_status_text,
 )
 from storage.settings.embed_rules import TIERS, tier_label
+from storage.settings.layout import part_label
 
 
 # -- Constants -----------------------------------------------------------------
@@ -49,6 +50,13 @@ from storage.settings.embed_rules import TIERS, tier_label
 # Tier targets, declared once (storage/settings/embed_rules.py, the layout's labels)
 TIER_NAMES = list(TIERS)
 TIER_LABELS = {t: tier_label(t) for t in TIER_NAMES}
+
+# The two values of the section that are settings, by their layout labels (round J4).
+DEFAULT_COLOR_LABEL = part_label("embed_settings/color_tiers", "embed.default_color")
+#: The default color form's title, the first time (its button too) and once one is set.
+SET_DEFAULT_COLOR = f"Set {DEFAULT_COLOR_LABEL}"
+CHANGE_DEFAULT_COLOR = f"Change {DEFAULT_COLOR_LABEL}"
+FREE_COLORS_LABEL = part_label("embed_settings/color_tiers", "embed.free_color_access")
 
 # Discord's ceiling on a dropdown's options and on a select's picks.
 SELECT_OPTION_LIMIT = 25
@@ -121,7 +129,7 @@ class DefaultColorModal(SupportAwareModal):
     """Modal to set or change the server default color (one color, always available to all members)."""
 
     color_input = discord.ui.TextInput(
-        label="Default Color",
+        label=DEFAULT_COLOR_LABEL,
         # Only what color_normalizer reads: a hex code (6 or 3 digits, # optional)
         # or rgb(). Color names are not accepted.
         placeholder="A hex code like #FF0000 or #F00, or rgb(255, 0, 0)",
@@ -133,7 +141,7 @@ class DefaultColorModal(SupportAwareModal):
         self,
         callback: Callable[[discord.Interaction, str], Awaitable[None]],
         *,
-        title: str = "Set Default Color",
+        title: str = SET_DEFAULT_COLOR,
         current_hex: str = "",
     ):
         super().__init__(title=title)
@@ -233,10 +241,10 @@ class ColorAddModal(SupportAwareModal, title="Add Colors"):
 
 
 def build_setup_items(on_set_default: Callback) -> List[discord.ui.Item]:
-    """First run: the setup text and Set Default Color, and nothing else."""
+    """First run: the setup text and the set default color button, and nothing else."""
     return [
         discord.ui.TextDisplay(SETUP_TEXT),
-        _row(_button("Set Default Color", "set_default", on_set_default,
+        _row(_button(SET_DEFAULT_COLOR, "set_default", on_set_default,
                      style=discord.ButtonStyle.green)),
     ]
 
@@ -257,10 +265,11 @@ def build_main_select_row(
     set) is marked; the two forms stay unmarked so they can be picked again."""
     options = [
         discord.SelectOption(
-            label="Default color", value=OPT_DEFAULT, description=default_hex or "Not set",
+            label=DEFAULT_COLOR_LABEL, value=OPT_DEFAULT, description=default_hex or "Not set",
         ),
         discord.SelectOption(
-            label="Free colors", value=OPT_FREE, description="On" if free_on else "Off",
+            label=FREE_COLORS_LABEL, value=OPT_FREE,
+            description="Enabled" if free_on else "Disabled",
             default=open_value == OPT_FREE,
         ),
     ]
@@ -303,10 +312,10 @@ def build_free_color_items(free_on: bool, on_on: Callback, on_off: Callback) -> 
     return [
         discord.ui.TextDisplay(free_status_text(free_on)),
         _row(
-            _button("On", "free_on", on_on,
+            _button("Enable", "free_on", on_on,
                     style=discord.ButtonStyle.success if free_on else discord.ButtonStyle.secondary,
                     disabled=free_on),
-            _button("Off", "free_off", on_off, disabled=not free_on),
+            _button("Disable", "free_off", on_off, disabled=not free_on),
         ),
     ]
 

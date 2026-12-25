@@ -1,6 +1,7 @@
 import type { GuildOverview, UserActivity } from "../../api/types";
 import type { Signal } from "../../_engine/components/overview/SignalStrip";
 import { formatCount } from "../../_engine/format";
+import { DISABLED } from "../settings/stateWords";
 
 /*
  * The command-row numbers.
@@ -37,8 +38,9 @@ export function adminSignals(overview: GuildOverview): Signal[] {
     key: "tag",
     value: wearing === null ? "-" : formatCount(wearing),
     label:
-      !trackers || !trackers.tag.enabled
-        ? "Wearing the tag · off"
+      // A section that could not be read is "not known", never a switch state.
+      trackers && !trackers.tag.enabled
+        ? `Wearing the tag · ${DISABLED}`
         : wearing === null
           ? "Wearing the tag · not known"
           : "Wearing the tag",

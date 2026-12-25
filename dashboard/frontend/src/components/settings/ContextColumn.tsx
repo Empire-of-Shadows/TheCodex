@@ -5,15 +5,11 @@ import type {
   GuildSettings,
   Role,
 } from "../../api/types";
-import { optionLabel } from "../../_engine/components/settings/options";
+import { optionText, optionsOf, walkNodes, type LayoutFeature } from "../../_engine/api/layout";
 import { timezoneLabel } from "../../_engine/components/settings/timezone";
-import {
-  PANEL_ACCESS_ROLE_MAX,
-  WYR_CATEGORY_OPTIONS,
-  WYR_FORMAT_OPTIONS,
-  WYR_SOURCE_OPTIONS,
-} from "./options";
+import { PANEL_ACCESS_ROLE_MAX } from "./options";
 import { greetingOn, whitelistOn } from "./requirements";
+import { stateWord } from "./stateWords";
 
 /*
  * The right-hand column: what the selected feature is doing right now.
@@ -22,6 +18,11 @@ import { greetingOn, whitelistOn } from "./requirements";
  * configured" rows always render. The guild overview endpoint is optional - it
  * can fail or come back with null sections, and when it does those rows are
  * simply left out. Nothing here may throw when `overview` is null.
+ *
+ * Round J4 (2026-12-25, owner ruling: the panel and the dashboard use the same names for
+ * everything): a row about a setting is named by the settings layout's label
+ * (`settingName` / `itemName`), a switch reads Enabled or Disabled (`stateWord`), and a
+ * picked value reads in its option's words (`choice`).
  */
 
 function KvCard({
@@ -56,10 +57,6 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-function onOff(v: boolean): string {
-  return v ? "On" : "Off";
-}
-
 function whenText(iso: string | null): string {
   if (!iso) return "Not yet";
   const d = new Date(iso);
@@ -69,6 +66,9 @@ function whenText(iso: string | null): string {
 
 interface ContextProps {
   slug: string;
+  /** The open entry of the settings layout: its labels name the rows, its choices the
+   *  stored values. */
+  feature: LayoutFeature;
   draft: GuildSettings;
   channels: Channel[];
   roles: Role[];
@@ -112,7 +112,7 @@ export default function ContextColumn(props: ContextProps) {
   );
 }
 
-function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
+function ContextBody({ slug, feature, draft, channels, roles, overview }: ContextProps) {
   const channelName = (id: string | null | undefined): string => {
     if (!id) return "Not set";
     const hit = channels.find((c) => c.id === id);
@@ -124,23 +124,44 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
     return hit ? hit.name : "Already set";
   };
 
+  /** A stored choice in the words its setting offers it in (round J2, 2026-12-25). */
+  const choice = (key: string, value: string): string => optionText(optionsOf(feature, key), value);
+  /** The same for a number, with its unit when no choice holds it (a value typed in long ago). */
+  const numberChoice = (key: string, value: number, unit: string): string => {
+    const options = optionsOf(feature, key);
+    return options.some((o) => o.value === value) ? optionText(options, value) : `${value} ${unit}`;
+  };
+
+  const nodes = walkNodes(feature);
+  /** The layout's name for a stored value: a switch is named by what it switches. */
+  const settingName = (path: string): string => {
+    for (const node of nodes) {
+      if (node.switch?.path === path) return node.label;
+      const part = node.parts.find((p) => p.path === path);
+      if (part) return part.label || node.label;
+    }
+    return path;
+  };
+  /** The layout's name for an entry of its own (a group such as the schedule). */
+  const itemName = (key: string): string => nodes.find((n) => n.key === key)?.label ?? key;
+
   // `slug` is the settings layout's feature key (round G1b, 2026-12-23).
   if (slug === "wyr_settings") {
     const w = draft.wyr;
     const formats = (w.question_formats ?? [])
-      .map((f) => optionLabel(WYR_FORMAT_OPTIONS, f))
+      .map((f) => choice("wyr_question_formats", f))
       .join(", ");
     const rows: [string, string][] = [
-      ["Posting", onOff(w.enabled)],
-      ["Channel", channelName(w.channel_id)],
+      [settingName("wyr.enabled"), stateWord(w.enabled)],
+      [settingName("wyr.channel_id"), channelName(w.channel_id)],
       [
-        "Posts at",
+        itemName("wyr_schedule"),
         `${pad2(w.post_hour)}:${pad2(w.post_minute)} ${timezoneLabel(w.timezone)}`,
       ],
-      ["Question types", formats || "None ticked"],
-      ["Draws from", optionLabel(WYR_SOURCE_OPTIONS, w.question_source)],
-      ["Content", optionLabel(WYR_CATEGORY_OPTIONS, w.default_category)],
-      ["Member suggestions", onOff(w.submissions_enabled)],
+      [settingName("wyr.question_formats"), formats || "None ticked"],
+      [settingName("wyr.question_source"), choice("wyr_question_source", w.question_source)],
+      [settingName("wyr.default_category"), choice("wyr_category", w.default_category)],
+      [settingName("wyr.submissions_enabled"), stateWord(w.submissions_enabled)],
     ];
     const ov = overview?.wyr ?? null;
     const liveRows: [string, string][] = [];
@@ -177,19 +198,23 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
   if (slug === "new_members") {
     const n = draft.new_members;
     const rows: [string, string][] = [
-      ["Screening", onOff(n.enabled)],
-      ["Minimum account age", `${n.account_age_requirement_days} days`],
-      ["Kicks accounts that are too new", n.auto_kick ? "Yes" : "No"],
-      // Round E2 (owner ruling 2026-12-22): on while the channel or role is set.
-      ["Greeting", onOff(greetingOn(n))],
-      ["Greeting channel", channelName(n.greeting_channel_id)],
+      [settingName("new_members.enabled"), stateWord(n.enabled)],
       [
-        "Starter role",
-        !whitelistOn(n)
-          ? "Off"
-          : n.whitelist_role_id
-            ? roleName(n.whitelist_role_id)
-            : n.whitelist_role_name.trim(),
+        settingName("new_members.account_age_requirement_days"),
+        numberChoice("nm_account_age", n.account_age_requirement_days, "Days"),
+      ],
+      [settingName("new_members.auto_kick"), stateWord(n.auto_kick)],
+      // Round E2 (owner ruling 2026-12-22): on while the channel or role is set. Neither has
+      // a switch, so the names are the panel's View Status's (test_settings_layout.py).
+      ["Greeting Messages", stateWord(greetingOn(n))],
+      [settingName("new_members.greeting_channel_id"), channelName(n.greeting_channel_id)],
+      ["Whitelist", stateWord(whitelistOn(n))],
+      [
+        settingName("new_members.whitelist_role_id"),
+        // A name with no role picked is the role the bot looks for, as the panel says it.
+        !n.whitelist_role_id && (n.whitelist_role_name ?? "").trim()
+          ? `Any role named ${n.whitelist_role_name.trim()}`
+          : roleName(n.whitelist_role_id),
       ],
     ];
     const ov = overview?.members ?? null;
@@ -198,7 +223,9 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
       if (ov.total !== null) liveRows.push(["Members", String(ov.total)]);
       liveRows.push(["Joined (30d)", String(ov.joined_30d)]);
       liveRows.push(["Left (30d)", String(ov.left_30d)]);
-      liveRows.push(["Have the starter role", String(ov.whitelisted)]);
+      // The panel's Whitelisted Members list, counted: who is on it, not who holds the role.
+      // That entry is not in the dashboard's layout, so test_settings_layout.py pins the name.
+      liveRows.push(["Whitelisted Members", String(ov.whitelisted)]);
     }
     return (
       <>
@@ -218,14 +245,14 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
 
   if (slug === "suggestions") {
     const rows: [string, string][] = [
-      ["Suggestion channel", channelName(draft.suggestions.channel_id)],
-      ["Staff copy channel", channelName(draft.server.admin_channel_id)],
+      [settingName("suggestions.channel_id"), channelName(draft.suggestions.channel_id)],
+      [settingName("server.admin_channel_id"), channelName(draft.server.admin_channel_id)],
     ];
     const ov = overview?.suggestions ?? null;
     const liveRows: [string, string][] = [];
     if (ov) {
       liveRows.push(["Suggestions received", String(ov.total)]);
-      liveRows.push(["Waiting on a decision", String(ov.pending.length)]);
+      liveRows.push(["Waiting on a decision", String(ov.pending_total)]);
       Object.entries(ov.by_status).forEach(([status, count]) => {
         liveRows.push([status.charAt(0).toUpperCase() + status.slice(1), String(count)]);
       });
@@ -241,23 +268,25 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
   if (slug === "updates_drops") {
     const d = draft.drops;
     const tracker = d.tracker_channels ?? {};
+    const tracked = settingName("drops.tracker_channels");
     const rows: [string, string][] = [
-      ["Posting", onOff(d.enabled)],
-      ["Channel", channelName(d.channel_id)],
+      [settingName("drops.enabled"), stateWord(d.enabled)],
+      [settingName("drops.channel_id"), channelName(d.channel_id)],
       [
-        "Posts at",
+        itemName("drops_schedule"),
         `${pad2(d.post_hour)}:${pad2(d.post_minute)} ${timezoneLabel(d.timezone)}`,
       ],
-      ["Can manage drops", roleName(d.manager_role_id)],
-      ["Updates list", channelName(tracker.Updates ?? null)],
-      ["Free list", channelName(tracker.Free ?? null)],
-      ["Prime list", channelName(tracker.Prime ?? null)],
+      [settingName("drops.manager_role_id"), roleName(d.manager_role_id)],
+      [`${tracked} (Updates)`, channelName(tracker.Updates ?? null)],
+      [`${tracked} (Free)`, channelName(tracker.Free ?? null)],
+      [`${tracked} (Prime)`, channelName(tracker.Prime ?? null)],
     ];
     const ov = overview?.drops ?? null;
     const liveRows: [string, string][] = [];
     if (ov) {
-      liveRows.push(["Posted this month", String(ov.this_month)]);
-      liveRows.push(["Posted all time", String(ov.all_time)]);
+      // Every message in a tracked channel is counted, not only drops.
+      liveRows.push(["Posts in tracked channels this month", String(ov.this_month)]);
+      liveRows.push(["Posts in tracked channels all time", String(ov.all_time)]);
     }
     return (
       <>
@@ -270,10 +299,13 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
   if (slug === "announcements") {
     const a = draft.announcement;
     const rows: [string, string][] = [
-      ["Threads open automatically", onOff(a.thread_auto_create)],
-      ["Channel watched", channelName(a.channel_id)],
-      ["Thread goes quiet after", `${Math.round(a.thread_auto_archive_duration / 60)} hours`],
-      ["Thread removed with the post", a.auto_delete_threads ? "Yes" : "No"],
+      [settingName("announcement.thread_auto_create"), stateWord(a.thread_auto_create)],
+      [settingName("announcement.channel_id"), channelName(a.channel_id)],
+      [
+        settingName("announcement.thread_auto_archive_duration"),
+        numberChoice("ann_thread_archive", a.thread_auto_archive_duration, "min"),
+      ],
+      [settingName("announcement.auto_delete_threads"), stateWord(a.auto_delete_threads)],
     ];
     return <KvCard title="Set up" rows={rows} />;
   }
@@ -283,8 +315,8 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
   if (slug === "guide_settings") {
     const g = draft.guide;
     const rows: [string, string][] = [
-      ["Guide available", onOff(g.enabled)],
-      ["Restricted to", channelName(g.channel_id)],
+      [settingName("guide.enabled"), stateWord(g.enabled)],
+      [settingName("guide.channel_id"), channelName(g.channel_id)],
     ];
     const ov = overview?.content ?? null;
     const liveRows: [string, string][] = [];
@@ -308,7 +340,7 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
     const liveRows: [string, string][] = [];
     if (ov) {
       liveRows.push([
-        "Board answers",
+        "Private responses",
         ov.board.exists ? String(ov.board.count) : "Nothing written yet",
       ]);
       liveRows.push(["Board posted in", channelName(ov.board.posted_channel_id)]);
@@ -320,17 +352,19 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
     const t = draft.tag_tracker;
     const b = draft.boost;
     const rows: [string, string][] = [
-      ["Tag tracking", onOff(t.enabled)],
-      ["Your server's tag", t.server_tag ? t.server_tag : "Not seen yet"],
-      ["Role it grants", roleName(t.role_id)],
-      ["Boost log", onOff(b.enabled)],
-      ["Boost log channel", channelName(b.channel_id)],
+      [settingName("tag_tracker.enabled"), stateWord(t.enabled)],
+      [settingName("tag_tracker.server_tag"), t.server_tag ? t.server_tag : "Not seen yet"],
+      [settingName("tag_tracker.role_id"), roleName(t.role_id)],
+      [settingName("boost.enabled"), stateWord(b.enabled)],
+      [settingName("boost.channel_id"), channelName(b.channel_id)],
     ];
     const ov = overview?.trackers ?? null;
     const liveRows: [string, string][] = [];
     if (ov) {
       if (ov.tag.wearing !== null) liveRows.push(["Wearing the tag", String(ov.tag.wearing)]);
-      liveRows.push(["Boosts", String(ov.boost.count)]);
+      // Members boosting now, one each however many boosts they gave ("Boosts" is the
+      // panel's word for the server's boost count).
+      liveRows.push(["Boosters", String(ov.boost.count)]);
       if (ov.boost.tier !== null) liveRows.push(["Boost level", String(ov.boost.tier)]);
     }
     return (
@@ -344,7 +378,7 @@ function ContextBody({ slug, draft, channels, roles, overview }: ContextProps) {
   if (slug === "admin_roles") {
     const ids = draft.roles.admin_role_ids ?? [];
     const rows: [string, string][] = [
-      ["Roles with access", `${ids.length} of ${PANEL_ACCESS_ROLE_MAX}`],
+      [settingName("roles.admin_role_ids"), `${ids.length} of ${PANEL_ACCESS_ROLE_MAX}`],
     ];
     ids.forEach((id, i) => {
       rows.push([`Role ${i + 1}`, roleName(id)]);

@@ -34,6 +34,7 @@ import { validateGreetingSchema } from "../validators/greetingValidator";
 import { validateBoardSchema } from "../validators/boardValidator";
 import { checkNoDangerousContent } from "../validators/safeContent";
 import { useRefetchOnReturn } from "../_engine/hooks/useRefetchOnReturn";
+import { BUILDER_NAMES } from "../components/builder/builderNames";
 import ComponentPalette, { paletteLabel } from "../components/builder/ComponentPalette";
 import PageTreeEditor from "../components/builder/PageTreeEditor";
 import ResponseListEditor, { BOARD_MAIN_ID } from "../components/builder/ResponseListEditor";
@@ -1590,18 +1591,18 @@ export default function BuilderPage() {
               <span>{guild.name}</span>
             </div>
           )}
-          <h1>Component Builder</h1>
+          <h1>{BUILDER_NAMES[mode]}</h1>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <div className="mode-toggle">
             <button className={mode === "guide" ? "active" : ""} onClick={() => switchMode("guide")}>
-              Guide
+              {BUILDER_NAMES.guide}
             </button>
             <button className={mode === "greeting" ? "active" : ""} onClick={() => switchMode("greeting")}>
-              Greeting
+              {BUILDER_NAMES.greeting}
             </button>
             <button className={mode === "board" ? "active" : ""} onClick={() => switchMode("board")}>
-              Board
+              {BUILDER_NAMES.board}
             </button>
           </div>
           {/* Round F2 (2026-12-23): nothing to edit is drawn while the feature is off. */}

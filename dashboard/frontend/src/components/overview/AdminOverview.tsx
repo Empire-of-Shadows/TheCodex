@@ -34,6 +34,8 @@ import {
 } from "../../_engine/format";
 import { fromOverview } from "../AdminNav";
 import { featureGroupLabel } from "../staff/featureLabels";
+import { DISABLED, ENABLED } from "../settings/stateWords";
+import { BUILDER_NAMES } from "../builder/builderNames";
 import { formatQuestionKind, orderedStatuses, statusColour } from "./format";
 
 /*
@@ -68,19 +70,37 @@ function builderHref(guildId: string, mode?: "board" | "greeting"): string {
   return fromOverview(mode ? `${base}?mode=${mode}` : base);
 }
 
+/**
+ * A feature's name, as the backend answers it from the settings layout with the feature
+ * strip (round J4, 2026-12-25), so a link or a sentence here never names one its own way.
+ * `other` is a neutral word for an answer whose strip could not be built.
+ */
+function featureLabel(overview: GuildOverview, key: string, other: string): string {
+  return overview.features.find((f) => f.key === key)?.label ?? other;
+}
+
 /** The admin home. Every section of the payload can be null on its own. */
 export default function AdminOverview({ overview }: { overview: GuildOverview }) {
   const guildId = overview.guild_id;
+  const wyrLabel = featureLabel(overview, "wyr_settings", "Settings");
   return (
     <div className="ov-grid">
       <IsItWorking overview={overview} />
-      <TodaysQuestion guildId={guildId} wyr={overview.wyr} />
+      <TodaysQuestion guildId={guildId} wyr={overview.wyr} settingsLabel={wyrLabel} />
       <WaitingOnYou guildId={guildId} suggestions={overview.suggestions} wyr={overview.wyr} />
       <ServerContent guildId={guildId} content={overview.content} />
-      <QuestionHealth guildId={guildId} wyr={overview.wyr} />
+      <QuestionHealth guildId={guildId} wyr={overview.wyr} settingsLabel={wyrLabel} />
       <Suggestions suggestions={overview.suggestions} />
-      <NewMembers guildId={guildId} members={overview.members} />
-      <Drops guildId={guildId} drops={overview.drops} />
+      <NewMembers
+        guildId={guildId}
+        members={overview.members}
+        settingsLabel={featureLabel(overview, "new_members", "Settings")}
+      />
+      <Drops
+        guildId={guildId}
+        drops={overview.drops}
+        featureName={featureLabel(overview, "updates_drops", "This feature")}
+      />
       <FeatureUsage usage={overview.feature_usage} />
       <RecentChanges activity={overview.activity} />
     </div>
@@ -92,17 +112,22 @@ export default function AdminOverview({ overview }: { overview: GuildOverview })
 function IsItWorking({ overview }: { overview: GuildOverview }) {
   const guildId = overview.guild_id;
   const counts = featureCounts(overview.features);
+  // A feature with no switch of its own carries its own word once it is ready: set up, never
+  // enabled.
+  const setUp = overview.features.filter((f) => f.state_word).length;
+  const enabled = counts.on - setUp;
   return (
     <Tile
       span={12}
       title="Is it working"
       chips={
         <>
-          {counts.on > 0 && <span className="ov-chip ov-chip--good">{counts.on} running</span>}
+          {enabled > 0 && <span className="ov-chip ov-chip--good">{enabled} enabled</span>}
+          {setUp > 0 && <span className="ov-chip ov-chip--good">{setUp} set up</span>}
           {counts.needsSetup > 0 && (
             <span className="ov-chip ov-chip--warn">{counts.needsSetup} need setting up</span>
           )}
-          {counts.off > 0 && <span className="ov-chip">{counts.off} off</span>}
+          {counts.off > 0 && <span className="ov-chip">{counts.off} disabled</span>}
         </>
       }
       action={
@@ -120,6 +145,7 @@ function IsItWorking({ overview }: { overview: GuildOverview }) {
         guildId={guildId}
         features={overview.features}
         settingsHref={(key) => settingsHref(guildId, key)}
+        stateWords={{ on: ENABLED, off: DISABLED }}
       />
     </Tile>
   );
@@ -127,7 +153,15 @@ function IsItWorking({ overview }: { overview: GuildOverview }) {
 
 /* ── Today's question ──────────────────────────────────────────────── */
 
-function TodaysQuestion({ guildId, wyr }: { guildId: string; wyr: WyrOverview | null }) {
+function TodaysQuestion({
+  guildId,
+  wyr,
+  settingsLabel,
+}: {
+  guildId: string;
+  wyr: WyrOverview | null;
+  settingsLabel: string;
+}) {
   if (!wyr) {
     return (
       <Tile span={7} title="Today's question">
@@ -141,7 +175,7 @@ function TodaysQuestion({ guildId, wyr }: { guildId: string; wyr: WyrOverview | 
       <Tile
         span={7}
         title="Today's question"
-        chips={<span className="ov-chip">Off</span>}
+        chips={<span className="ov-chip">{DISABLED}</span>}
         action={
           <Link className="ov-link" to={settingsHref(guildId, "wyr_settings")}>
             Turn it on
@@ -164,7 +198,7 @@ function TodaysQuestion({ guildId, wyr }: { guildId: string; wyr: WyrOverview | 
         chips={<span className="ov-chip ov-chip--warn">Nothing posted yet</span>}
         action={
           <Link className="ov-link" to={settingsHref(guildId, "wyr_settings")}>
-            Posting schedule
+            {settingsLabel}
           </Link>
         }
       >
@@ -232,7 +266,9 @@ function WaitingOnYou({
 }) {
   const pending = suggestions?.pending ?? [];
   const reviews = wyr?.submissions_pending ?? 0;
-  const waiting = pending.length + reviews;
+  // The list is short; the count is the backend's (round J4, 2026-12-25).
+  const pendingTotal = suggestions?.pending_total ?? 0;
+  const waiting = pendingTotal + reviews;
   const shown = pending.slice(0, 5);
 
   return (
@@ -277,8 +313,8 @@ function WaitingOnYou({
               </span>
             </a>
           ))}
-          {pending.length > shown.length && (
-            <p className="ov-muted">and {pending.length - shown.length} more waiting</p>
+          {pendingTotal > shown.length && (
+            <p className="ov-muted">and {pendingTotal - shown.length} more waiting</p>
           )}
           {reviews > 0 && (
             <a
@@ -343,7 +379,7 @@ function ServerContent({ guildId, content }: { guildId: string; content: Content
           <EditedLine doc={content.guide} missing="No guide written yet" />
         </div>
         <div>
-          <Stat small value={formatCount(content.board.count)} label="Board responses" />
+          <Stat small value={formatCount(content.board.count)} label="Private responses" />
           {content.board.posted_at ? (
             <p className="ov-muted">Posted {formatShortDate(content.board.posted_at)}</p>
           ) : (
@@ -362,13 +398,13 @@ function ServerContent({ guildId, content }: { guildId: string; content: Content
       </p>
       <div className="admin-actions">
         <Link className="btn btn-secondary" to={builderHref(guildId)}>
-          Edit guide
+          {BUILDER_NAMES.guide}
         </Link>
         <Link className="btn btn-secondary" to={builderHref(guildId, "board")}>
-          Edit board
+          {BUILDER_NAMES.board}
         </Link>
         <Link className="btn btn-secondary" to={builderHref(guildId, "greeting")}>
-          Edit greeting
+          {BUILDER_NAMES.greeting}
         </Link>
       </div>
     </Tile>
@@ -377,7 +413,15 @@ function ServerContent({ guildId, content }: { guildId: string; content: Content
 
 /* ── Daily question health ─────────────────────────────────────────── */
 
-function QuestionHealth({ guildId, wyr }: { guildId: string; wyr: WyrOverview | null }) {
+function QuestionHealth({
+  guildId,
+  wyr,
+  settingsLabel,
+}: {
+  guildId: string;
+  wyr: WyrOverview | null;
+  settingsLabel: string;
+}) {
   if (!wyr) {
     return (
       <Tile span={5} title="Daily question health">
@@ -401,7 +445,7 @@ function QuestionHealth({ guildId, wyr }: { guildId: string; wyr: WyrOverview | 
       title="Daily question health"
       action={
         <Link className="ov-link" to={settingsHref(guildId, "wyr_settings")}>
-          Question settings
+          {settingsLabel}
         </Link>
       }
     >
@@ -618,7 +662,15 @@ function RecentChanges({ activity }: { activity: ActivityOverview | null }) {
 
 /* ── New members ───────────────────────────────────────────────────── */
 
-function NewMembers({ guildId, members }: { guildId: string; members: MembersOverview | null }) {
+function NewMembers({
+  guildId,
+  members,
+  settingsLabel,
+}: {
+  guildId: string;
+  members: MembersOverview | null;
+  settingsLabel: string;
+}) {
   if (!members) {
     return (
       <Tile span={4} title="New members">
@@ -638,7 +690,7 @@ function NewMembers({ guildId, members }: { guildId: string; members: MembersOve
       title="New members, 30 days"
       action={
         <Link className="ov-link" to={settingsHref(guildId, "new_members")}>
-          Screening
+          {settingsLabel}
         </Link>
       }
     >
@@ -669,11 +721,23 @@ function NewMembers({ guildId, members }: { guildId: string; members: MembersOve
 
 /* ── Drops ─────────────────────────────────────────────────────────── */
 
-function Drops({ guildId, drops }: { guildId: string; drops: DropsOverview | null }) {
+/** The counts are every message in the tracked channels (`DropsOverview`), so the tile is
+ *  named for that, not for drops posted (round J4, 2026-12-25). */
+const TRACKED_POSTS_TITLE = "Posts in tracked channels";
+
+function Drops({
+  guildId,
+  drops,
+  featureName,
+}: {
+  guildId: string;
+  drops: DropsOverview | null;
+  featureName: string;
+}) {
   if (!drops) {
     return (
-      <Tile span={4} title="Drops posted">
-        <SectionUnavailable what="Drops" />
+      <Tile span={4} title={TRACKED_POSTS_TITLE}>
+        <SectionUnavailable what="These counts" />
       </Tile>
     );
   }
@@ -682,15 +746,17 @@ function Drops({ guildId, drops }: { guildId: string; drops: DropsOverview | nul
     return (
       <Tile
         span={4}
-        title="Drops posted"
-        chips={<span className="ov-chip">Off</span>}
+        title={TRACKED_POSTS_TITLE}
+        chips={<span className="ov-chip">{DISABLED}</span>}
         action={
           <Link className="ov-link" to={settingsHref(guildId, "updates_drops")}>
             Turn it on
           </Link>
         }
       >
-        <p className="ov-body">Drops are switched off, so nothing is being posted.</p>
+        <p className="ov-body">
+          {featureName} is switched off, so no drops are posted and nothing is counted.
+        </p>
       </Tile>
     );
   }
@@ -705,7 +771,7 @@ function Drops({ guildId, drops }: { guildId: string; drops: DropsOverview | nul
   return (
     <Tile
       span={4}
-      title="Drops posted"
+      title={TRACKED_POSTS_TITLE}
       action={
         <Link className="ov-link" to={settingsHref(guildId, "updates_drops")}>
           Configure
@@ -714,14 +780,14 @@ function Drops({ guildId, drops }: { guildId: string; drops: DropsOverview | nul
     >
       <div>
         <Stat value={formatCount(drops.this_month)} label="This month" />
-        <p className="ov-muted">{formatCount(drops.all_time)} posted all time</p>
+        <p className="ov-muted">{formatCount(drops.all_time)} all time</p>
       </div>
       <BarChart
         groups={groups}
         series={series}
-        ariaLabel="Drops posted each month, split by category"
-        unit="drops"
-        emptyLabel="No drops posted yet."
+        ariaLabel="Posts in tracked channels each month, split by category"
+        unit="posts"
+        emptyLabel="No posts counted yet."
       />
     </Tile>
   );

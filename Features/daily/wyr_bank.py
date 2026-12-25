@@ -64,6 +64,7 @@ from pymongo.errors import BulkWriteError, DuplicateKeyError
 
 from storage.log import get_logger
 from storage.settings.collections import db_manager
+from storage.settings.layout import option_labels
 
 logger = get_logger("WYRBank")
 
@@ -77,12 +78,9 @@ FORMAT_OPEN = "open"
 #: Every format the bank accepts, in display order.
 FORMATS: Tuple[str, ...] = (FORMAT_WYR, FORMAT_POLL, FORMAT_OPEN)
 
-#: Human labels, used by the panel, the submission builder and every warning.
-FORMAT_LABELS: Dict[str, str] = {
-    FORMAT_WYR: "Would You Rather",
-    FORMAT_POLL: "Question with answers",
-    FORMAT_OPEN: "Open-ended question",
-}
+#: Human labels, used by the panel, the submission builder and every warning: the choices of
+#: the Question Types setting, as the settings layout declares them (round J2, 2026-12-25).
+FORMAT_LABELS: Dict[str, str] = option_labels("wyr_settings/wyr_questions/wyr_question_formats")
 
 #: (minimum, maximum) options each format may carry. Would You Rather stays at
 #: 3 because a fourth "would you rather" branch is a different kind of question -

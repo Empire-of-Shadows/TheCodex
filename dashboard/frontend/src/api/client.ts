@@ -26,6 +26,7 @@ import type {
   UsageWindowDays,
 } from "./types";
 import { apiFetch, apiUrl } from "../_engine/api/http";
+import { asHistoryCounts, asHistoryFeatures, asHistoryName } from "../_engine/api/history";
 import { fetchGuildsPreferring, refreshSessionGuilds } from "../_engine/api/freshnessRoutes";
 import type { CreateAbilities } from "../_engine/components/settings/create";
 import type { CreatableKind } from "../_engine/components/settings/names";
@@ -202,20 +203,25 @@ export const api = {
   auditLog: (
     guildId: string,
     before?: string | null,
-    section?: string | null,
+    feature?: string | null,
     limit = 50,
   ) => {
     const params = new URLSearchParams({ limit: String(limit) });
     if (before) params.set("before", before);
-    if (section) params.set("section", section);
+    if (feature) params.set("feature", feature);
     return apiFetch<AuditLogResponse>(
       `/api/guilds/${guildId}/audit-log?${params.toString()}`,
-    );
+    ).then((r) => ({
+      ...r,
+      entries: r.entries.map((e) => ({ ...e, ...asHistoryName(e) })),
+      features: asHistoryFeatures(r.features),
+    }));
   },
 
   /** Totals over the whole log, for the summary tile. Same admin gate as auditLog. */
   auditLogSummary: (guildId: string) =>
-    apiFetch<AuditLogSummary>(`/api/guilds/${guildId}/audit-log/summary`),
+    apiFetch<AuditLogSummary>(`/api/guilds/${guildId}/audit-log/summary`)
+      .then((s) => ({ ...s, by_feature: asHistoryCounts(s.by_feature) })),
 
   /** Data collection opt-outs: account-wide, plus any set for one server with /privacy. */
   getUserPrivacy: () => apiFetch<PrivacyChoices>("/api/user/privacy"),

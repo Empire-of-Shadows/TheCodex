@@ -16,8 +16,9 @@ The channel stays clean, and one tidy message can hold a whole handbook.
 ## A tour of the screen
 
 **Top bar**
-- **Guide / Greeting / Board** - switches between the three builders. Your work in
-  the others is kept, so you can flip back and forth freely.
+- **Guide JSON Builder / Greeting Message Builder / Board Builder** - switches between
+  the three builders. Your work in the others is kept, so you can flip back and
+  forth freely.
 - **Accent** - the colour of the stripe down the left edge of the message.
 - **Import JSON / Export JSON** - save a backup to your computer, or load one back in.
 - **Save** - saves your layout. It does **not** push it to Discord; see Publishing below.
@@ -55,14 +56,14 @@ admin panel: run `/admin panel` in your server and open
 
 - **Not posted yet?** Pick a channel from the dropdown on that screen and the board
   goes up there.
-- **Already posted?** Press the **Post / Update** button. That **edits the message
+- **Already posted?** Press the **Post / Update Board** button. That **edits the message
   already in the channel** rather than posting a new one, so the board never
   duplicates. Do this each time you change the layout and save.
 - **Want it in a different channel?** Pick the new channel from the same dropdown.
   The board is posted there and the old copy is removed, so you never end up with
   two.
 
-**Info Board -> Board Status**, on the same panel, tells you where the board is
+**Info Board -> View Status**, on the same panel, tells you where the board is
 currently posted, how many blocks and private responses it has, and whether the
 layout is valid.
 

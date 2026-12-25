@@ -11,7 +11,14 @@ from typing import Callable, Awaitable, Dict, Any, List, Optional, Sequence, Tup
 from Features.trackers.boosts.boost_tracker import as_utc, boost_level_label, format_duration
 
 from .base import AdminLayoutBuilder, cid, notice_blocks, readonly_container, editable_container
-from storage.settings.layout import describe
+from storage.settings.layout import describe, label, part_label
+
+# The names both trackers' screens use, from the layout (round J4, 2026-12-25).
+TAG_TRACKER_LABEL = label("trackers/tag_tracker")
+TRACKED_ROLE_LABEL = part_label("trackers/tag_tracker", "tag_tracker.role_id")
+SERVER_TAG_LABEL = part_label("trackers/tag_tracker", "tag_tracker.server_tag")
+BOOST_TRACKER_LABEL = label("trackers/boost_tracker")
+BOOST_CHANNEL_LABEL = part_label("trackers/boost_tracker", "boost.channel_id")
 
 # TextDisplay caps at 4000 characters and the panel header eats some of that, so the
 # boosters display stops adding rows once the body reaches this length.
@@ -104,7 +111,7 @@ def build_tag_tracker_settings_view(
     else:
         role_display = "Not configured"
 
-    builder.add_header("## Tag Tracker Settings")
+    builder.add_header(f"## {TAG_TRACKER_LABEL}")
 
     # The Tag Tracker's description is the layout's (round J1), shared with the dashboard.
     intro = describe("trackers/tag_tracker")
@@ -113,8 +120,10 @@ def build_tag_tracker_settings_view(
     builder.add_item(readonly_container(discord.ui.TextDisplay(intro)))
 
     toggle_btn = discord.ui.Button(
-        label=f"Tag Tracker: {'ON' if enabled else 'OFF'}",
-        style=discord.ButtonStyle.green if enabled else discord.ButtonStyle.danger,
+        # The panel's switch button, as on every other feature (round J4): what it does;
+        # the line above it says the state.
+        label="Disable" if enabled else "Enable",
+        style=discord.ButtonStyle.danger if enabled else discord.ButtonStyle.success,
         custom_id=cid("editor", "toggle", "tag_tracker"),
         # Switching ON is impossible without server tags, or (round E1) while the bot
         # could not honour it; switching OFF always works.
@@ -128,7 +137,7 @@ def build_tag_tracker_settings_view(
 
     if role_hidden:
         builder.add_item(editable_container(
-            discord.ui.TextDisplay(f"**Status:** {'Enabled' if enabled else 'Disabled'}"),
+            discord.ui.TextDisplay(f"**{TAG_TRACKER_LABEL}:** {'Enabled' if enabled else 'Disabled'}"),
             discord.ui.ActionRow(toggle_btn),
         ))
         for block in notice_blocks(notices):
@@ -181,9 +190,9 @@ def build_tag_tracker_settings_view(
     select_row.add_item(role_select)
 
     status = (
-        f"**Status:** {'Enabled' if enabled else 'Disabled'}\n"
-        f"**Tracked Role:** {role_display}\n"
-        f"**Server Tag:** {server_tag}"
+        f"**{TAG_TRACKER_LABEL}:** {'Enabled' if enabled else 'Disabled'}\n"
+        f"**{TRACKED_ROLE_LABEL}:** {role_display}\n"
+        f"**{SERVER_TAG_LABEL}:** {server_tag}"
     )
     if role_locked:
         status += f"\n\n{role_locked}"
@@ -245,14 +254,14 @@ def build_boost_tracker_settings_view(
     else:
         channel_display = "Not configured"
 
-    builder.add_header("## Boost Tracker Settings")
+    builder.add_header(f"## {BOOST_TRACKER_LABEL}")
     builder.add_item(readonly_container(discord.ui.TextDisplay(
         BOOST_HIDDEN_TEXT if channel_hidden else describe("trackers/boost_tracker")
     )))
 
     toggle_btn = discord.ui.Button(
-        label=f"Boost Tracker: {'ON' if enabled else 'OFF'}",
-        style=discord.ButtonStyle.green if enabled else discord.ButtonStyle.danger,
+        label="Disable" if enabled else "Enable",
+        style=discord.ButtonStyle.danger if enabled else discord.ButtonStyle.success,
         custom_id=cid("editor", "toggle", "boost_tracker"),
         # Round E1: greyed out while off and the bot could not honour it; off always works.
         disabled=toggle_blocked and not enabled,
@@ -265,7 +274,7 @@ def build_boost_tracker_settings_view(
 
     if channel_hidden:
         builder.add_item(editable_container(
-            discord.ui.TextDisplay(f"**Status:** {'Enabled' if enabled else 'Disabled'}"),
+            discord.ui.TextDisplay(f"**{BOOST_TRACKER_LABEL}:** {'Enabled' if enabled else 'Disabled'}"),
             discord.ui.ActionRow(toggle_btn),
         ))
         for block in notice_blocks(notices):
@@ -310,8 +319,8 @@ def build_boost_tracker_settings_view(
     select_row.add_item(channel_select)
 
     status = (
-        f"**Status:** {'Enabled' if enabled else 'Disabled'}\n"
-        f"**Boost Log Channel:** {channel_display}"
+        f"**{BOOST_TRACKER_LABEL}:** {'Enabled' if enabled else 'Disabled'}\n"
+        f"**{BOOST_CHANNEL_LABEL}:** {channel_display}"
     )
     if channel_locked:
         status += f"\n\n{channel_locked}"
@@ -387,7 +396,7 @@ def format_boosters_display(
     body = (
         f"**Server:** {guild.name}\n"
         f"**Boosts:** {count} - {boost_level_label(count)}\n"
-        f"**Boost Tracker:** {'Enabled' if enabled else 'Disabled'}, "
+        f"**{BOOST_TRACKER_LABEL}:** {'Enabled' if enabled else 'Disabled'}, "
         f"logging to {channel_display}\n\n"
         f"**Currently Boosting - {len(boosters)}**\n"
     )
@@ -469,13 +478,11 @@ def format_tracker_status(overview: Dict[str, Any], guild: discord.Guild) -> str
 
     return (
         f"**Server:** {guild.name}\n\n"
-        f"**Tag Tracker:**\n"
-        f"- Status: {'Enabled' if tt_enabled else 'Disabled'}\n"
-        f"- Tracked Role: {tt_role_display}\n"
-        f"- Server Tag: {tt_tag}\n"
-        f"**Boost Tracker:**\n"
-        f"- Status: {'Enabled' if bt_enabled else 'Disabled'}\n"
-        f"- Log Channel: {bt_channel_display}\n"
+        f"**{TAG_TRACKER_LABEL}:** {'Enabled' if tt_enabled else 'Disabled'}\n"
+        f"- {TRACKED_ROLE_LABEL}: {tt_role_display}\n"
+        f"- {SERVER_TAG_LABEL}: {tt_tag}\n"
+        f"**{BOOST_TRACKER_LABEL}:** {'Enabled' if bt_enabled else 'Disabled'}\n"
+        f"- {BOOST_CHANNEL_LABEL}: {bt_channel_display}\n"
         f"- Active Boosters: {boost_stats.get('active_boosters', 0)}\n"
         f"- Total Boost Events: {boost_stats.get('total_events', 0)}"
     )

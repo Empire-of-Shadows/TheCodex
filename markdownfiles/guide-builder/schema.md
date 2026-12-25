@@ -1,4 +1,4 @@
-# Guide Builder - Schema Reference
+# Guide JSON Builder - Schema Reference
 
 Everything you can put in a guide, what each part does, and the limits Discord and
 the bot enforce. You do not have to write any of this by hand - the builder does
@@ -99,8 +99,8 @@ A grid of images.
 
 | Action | What it does | What you pick |
 |---|---|---|
-| Go to page | Opens another page of your guide | The page, from a dropdown |
-| Show channel | Points the member at a channel | The channel, from a dropdown |
+| Navigate to Page | Opens another page of your guide | The page, from a dropdown |
+| Link to Channel | Points the member at a channel | The channel, from a dropdown |
 | Give / Toggle Role | Gives the role, or takes it away if they already have it | The role, from a dropdown |
 | Join a House (TheHost) | Asks TheHost to put the member in that house. See below | The house's role, from a dropdown |
 | Link | Opens a website | The address, which must start with `https://` |
@@ -131,7 +131,7 @@ Each option has:
 | Label | Required, up to 100 characters |
 | Description | Optional, up to 100 characters |
 | Emoji | Optional |
-| Action and target | Required - same choices as buttons: go to page, show channel, give a role, join a house |
+| Action and target | Required - same choices as buttons: navigate to a page, link to a channel, give a role, join a house |
 
 ## Colors
 

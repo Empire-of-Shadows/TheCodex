@@ -13,6 +13,7 @@ import {
   Stat,
   Tile,
 } from "../_engine/components/overview/Tile";
+import { historySection, type HistoryFeature } from "../_engine/api/history";
 import { formatCount, formatDate, formatDayCount } from "../_engine/format";
 import { formatError } from "../_engine/api/formatError";
 
@@ -26,41 +27,6 @@ import { formatError } from "../_engine/api/formatError";
  * shows one page of entries, so nothing on it could answer "how much is in
  * here" or "who has been changing things".
  */
-
-interface SectionDef {
-  /** The value stored on an audit entry, and the one mirrored into the URL. */
-  key: string;
-  /** Filter and table wording, matching the names the settings page uses. */
-  label: string;
-  /** Chart x-axis label, where a full feature name collides with its neighbour. */
-  short: string;
-}
-
-const SECTIONS: SectionDef[] = [
-  { key: "", label: "Every section", short: "All" },
-  { key: "roles", label: "Who can manage", short: "Access" },
-  { key: "wyr", label: "Would You Rather", short: "WYR" },
-  { key: "server", label: "Server", short: "Server" },
-  { key: "new_members", label: "New members", short: "Members" },
-  { key: "announcement", label: "Announcements", short: "Announcements" },
-  { key: "tag_tracker", label: "Tag tracker", short: "Tags" },
-  { key: "drops", label: "Updates and drops", short: "Drops" },
-  { key: "suggestions", label: "Suggestions", short: "Suggestions" },
-  { key: "boost", label: "Boost tracker", short: "Boosts" },
-  { key: "guide", label: "Guide and board", short: "Guide" },
-  { key: "embed", label: "Embeds", short: "Embeds" },
-  // Roles and channels made with a settings picker's Create button (2026-11-20).
-  { key: "discord", label: "Roles and channels created", short: "Created" },
-];
-
-/** A section the map does not know is shown as it was stored, never dropped. */
-function sectionLabel(key: string): string {
-  return SECTIONS.find((s) => s.key === key)?.label ?? key;
-}
-
-function sectionShort(key: string): string {
-  return SECTIONS.find((s) => s.key === key)?.short ?? key;
-}
 
 /**
  * How long history is kept, said the way a person would say it. The engine's
@@ -109,7 +75,7 @@ export default function AdminAuditLogPage() {
   const { guilds } = useGuilds();
   const guildName = guilds.find((g) => g.id === guildId)?.name;
   const [user, setUser] = useState<User | null>(null);
-  const sectionFilter = searchParams.get("section") ?? "";
+  const featureFilter = searchParams.get("feature") ?? "";
   const actorFilter = searchParams.get("actor") ?? "";
 
   useEffect(() => {
@@ -129,6 +95,8 @@ export default function AdminAuditLogPage() {
   };
 
   const [entries, setEntries] = useState<AuditLogEntry[]>([]);
+  // The filter's options, named and ordered by the settings layout.
+  const [features, setFeatures] = useState<HistoryFeature[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -139,8 +107,9 @@ export default function AdminAuditLogPage() {
     setLoading(true);
     setError(null);
     try {
-      const r = await api.auditLog(guildId, null, sectionFilter || null);
+      const r = await api.auditLog(guildId, null, featureFilter || null);
       setEntries(r.entries);
+      setFeatures(r.features);
       setNextCursor(r.next_cursor);
     } catch (e) {
       console.error("Audit log load failed", e);
@@ -148,7 +117,7 @@ export default function AdminAuditLogPage() {
     } finally {
       setLoading(false);
     }
-  }, [guildId, sectionFilter]);
+  }, [guildId, featureFilter]);
 
   useEffect(() => {
     loadFirst();
@@ -181,7 +150,7 @@ export default function AdminAuditLogPage() {
     if (!nextCursor) return;
     setLoading(true);
     try {
-      const r = await api.auditLog(guildId, nextCursor, sectionFilter || null);
+      const r = await api.auditLog(guildId, nextCursor, featureFilter || null);
       setEntries((prev) => [...prev, ...r.entries]);
       setNextCursor(r.next_cursor);
     } catch (e) {
@@ -206,7 +175,7 @@ export default function AdminAuditLogPage() {
   // which is a ranking, not a sequence.
   const sectionRanking = useMemo(() => {
     if (!summary) return [];
-    return Object.entries(summary.by_section).sort((a, b) => b[1] - a[1]);
+    return [...summary.by_feature].sort((a, b) => b.count - a.count);
   }, [summary]);
 
   const sourceRanking = useMemo(() => {
@@ -217,7 +186,7 @@ export default function AdminAuditLogPage() {
   // One measure over one set of categories, so one series: colour carries no
   // identity here and the engine draws no legend for a single series.
   const sectionSeries: BarChartSeries[] = [
-    { key: "changes", label: "Changes", values: sectionRanking.map(([, n]) => n) },
+    { key: "changes", label: "Changes", values: sectionRanking.map((f) => f.count) },
   ];
 
   return (
@@ -281,7 +250,7 @@ export default function AdminAuditLogPage() {
                   ))}
                 </div>
                 <BarChart
-                  groups={sectionRanking.map(([key]) => sectionShort(key))}
+                  groups={sectionRanking.map((f) => f.label)}
                   series={sectionSeries}
                   ariaLabel="Number of recorded changes in each settings section"
                   unit="changes"
@@ -315,12 +284,17 @@ export default function AdminAuditLogPage() {
                 <label htmlFor="audit-section">Section</label>
                 <select
                   id="audit-section"
-                  value={sectionFilter}
-                  onChange={(e) => updateParam("section", e.target.value)}
+                  value={featureFilter}
+                  onChange={(e) => updateParam("feature", e.target.value)}
                 >
-                  {SECTIONS.map((s) => (
-                    <option key={s.key} value={s.key}>
-                      {s.label}
+                  <option value="">Every section</option>
+                  {/* A filter from the address the list does not hold still shows. */}
+                  {featureFilter && !features.some((f) => f.key === featureFilter) && (
+                    <option value={featureFilter}>{featureFilter}</option>
+                  )}
+                  {features.map((f) => (
+                    <option key={f.key} value={f.key}>
+                      {f.label}
                     </option>
                   ))}
                 </select>
@@ -350,7 +324,7 @@ export default function AdminAuditLogPage() {
                       <th>Actor</th>
                       <th>Source</th>
                       <th>Section</th>
-                      <th>Key</th>
+                      <th>Setting</th>
                       <th>Action</th>
                       <th>Old</th>
                       <th>New</th>
@@ -362,8 +336,8 @@ export default function AdminAuditLogPage() {
                         <td>{formatTs(e.created_at)}</td>
                         <td title={e.actor_id}>{e.actor_name}</td>
                         <td>{e.source}</td>
-                        <td title={e.section}>{sectionLabel(e.section)}</td>
-                        <td><code>{e.key}</code></td>
+                        <td title={e.section}>{historySection(e)}</td>
+                        <td title={e.key}>{e.setting_label ?? <code>{e.key}</code>}</td>
                         <td>{e.action}</td>
                         <td><code>{formatValue(e.old_value)}</code></td>
                         <td><code>{formatValue(e.new_value)}</code></td>

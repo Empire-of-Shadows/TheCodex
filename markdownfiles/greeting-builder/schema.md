@@ -1,4 +1,4 @@
-# Greeting Builder - Schema Reference
+# Greeting Message Builder - Schema Reference
 
 Everything you can put in a greeting message, what each part does, and the limits
 Discord and the bot enforce. You do not have to write any of this by hand - the
@@ -84,7 +84,7 @@ is private to them, so clicking around does not spam your greeting channel.
 
 | Action | What the member gets |
 |---|---|
-| Opens the server guide menu | Your guide, the one built in the Guide tab |
+| Opens the server guide menu | Your guide, the one built in the **Guide JSON Builder** |
 | Shows server statistics | Member count, creation date, channel and role counts, boost level |
 | Shows channel overview | A summary of your categories and channels |
 | Shows getting started tips | A short how-to-use-this-server card |
@@ -95,7 +95,7 @@ is private to them, so clicking around does not spam your greeting channel.
 | Join a House (TheHost) | TheHost puts them in the house you picked. See below |
 
 Two of these depend on your setup: **Opens the server guide menu** needs a guide
-built in the Guide tab, and **Shows link to server rules channel** needs a channel
+built in the **Guide JSON Builder**, and **Shows link to server rules channel** needs a channel
 with "rules" in its name. If either is missing, the member gets a polite "not
 available" note instead.
 

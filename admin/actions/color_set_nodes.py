@@ -14,10 +14,10 @@ summaries are keyed on it. Admins see "Color Sets".
 
 What the section holds:
 
-    (no default color yet)  the setup text and Set Default Color, nothing else
+    (no default color yet)  the setup text and Set Default color, nothing else
     dropdown: Default color | Free colors | one option per set (paged) | Create a set
       Default color  -> the default color form
-      Free colors    -> On / Off under the dropdown (On asks first)
+      Free colors    -> Enable / Disable under the dropdown (Enable asks first)
       Create a set   -> the create form
       <a set>        -> its colors (paged), a tier multi-select that saves on pick,
                         Add colors (form), Remove colors (pick, then confirm),
@@ -50,10 +50,12 @@ from ..views.base import (
     editable_container,
 )
 from ..views.color_views import (
+    CHANGE_DEFAULT_COLOR,
     COLORS_PER_PAGE,
     OPT_CREATE,
     OPT_DEFAULT,
     OPT_FREE,
+    SET_DEFAULT_COLOR,
     SELECT_OPTION_LIMIT,
     SETS_PER_PAGE,
     TIER_LABELS,
@@ -176,7 +178,7 @@ async def color_tiers_summary_text(guild_id: int) -> str:
         parts.append(f"default {color_int_to_hex(default_color)}")
     parts.append(f"{len(sets)} set(s)" if sets else "no sets yet")
     if free_access:
-        parts.append("free colors on")
+        parts.append("free colors enabled")
     return ", ".join(parts)
 
 
@@ -575,7 +577,7 @@ class _ColorSetsSection(PanelFlow):
         first_run = current is None
         await interaction.response.send_modal(DefaultColorModal(
             callback=self._submit_default_color(first_run),
-            title="Set Default Color" if first_run else "Change Default Color",
+            title=SET_DEFAULT_COLOR if first_run else CHANGE_DEFAULT_COLOR,
             current_hex="" if first_run else color_int_to_hex(current),
         ))
 

@@ -18,11 +18,7 @@ import {
   TextField,
   ToggleField,
 } from "../../_engine/components/settings/fields";
-import {
-  ARCHIVE_OPTIONS,
-  HOUR_OPTIONS,
-  MINUTE_OPTIONS,
-} from "../../_engine/components/settings/options";
+import { numberOptions, textOptions } from "../../_engine/api/layout";
 import { TimezoneField } from "../../_engine/components/settings/timezone";
 import { LayoutText, joinLayoutText } from "../../_engine/components/settings/LayoutText";
 import { ReadySwitch } from "../../_engine/components/permissions/SwitchReadiness";
@@ -35,16 +31,7 @@ import type {
   LayoutTarget,
   LayoutUnit,
 } from "../../_engine/components/settings/LayoutForm";
-import {
-  ACCOUNT_AGE_OPTIONS,
-  DROPS_TRACKER_BUCKETS,
-  PANEL_ACCESS_ROLE_MAX,
-  WYR_CATEGORY_OPTIONS,
-  WYR_CLEANUP_OPTIONS,
-  WYR_FORMAT_OPTIONS,
-  WYR_MAX_PENDING_OPTIONS,
-  WYR_SOURCE_OPTIONS,
-} from "./options";
+import { DROPS_TRACKER_BUCKETS, PANEL_ACCESS_ROLE_MAX } from "./options";
 import { NO_SERVER_TAGS, hasValue, type FieldErrors } from "./requirements";
 import {
   ColorDefaultField,
@@ -65,8 +52,8 @@ import {
  * and calls the renderer below for each entry, by its key: an item's key, or the stored
  * path of a switch and of a value a group stores itself. A renderer draws the field with
  * the layout's label (`t.label`, a part's `label`), never a name of its own; what is
- * written here is how each field works: its channel types, length limits, options, help
- * text, notes and the switch readiness. Master switches read "Enabled" (owner ruling
+ * written here is how each field works: its channel types, length limits, help text,
+ * notes and the switch readiness. Master switches read "Enabled" (owner ruling
  * 2026-12-23). `test_settings_layout.py` fails on an entry with no renderer and on a
  * renderer with no entry.
  *
@@ -81,6 +68,10 @@ import {
  * links, Feature Access's note (its panel text does not fit beside a shared one) and the
  * Danger Zone's explanation. `test_settings_layout.py` fails on a literal description of
  * an entry the layout describes.
+ *
+ * Round J2 (2026-12-25): the choices of a select or a checkbox list are the layout's too
+ * (`t.options`, through `textOptions` or `numberOptions` by how the setting is stored), the
+ * ones the panel offers, each with its description. No list of choices is written here.
  *
  * Round E1 (2026-12-22, owner rulings): every switch the permission manifest knows is a
  * `SettingSwitch`, greyed out BEFORE anyone presses it when the bot could not honour it
@@ -273,7 +264,7 @@ export const SEARCH_WORDS: Record<string, readonly string[]> = {
   ],
   wyr_settings: [
     "Would You Rather",
-    "Suggestions go to a review channel first. Nothing reaches the daily post until someone approves it.",
+    "Each suggestion waits for review in the admin panel, and in the review channel when one is set. Nothing reaches the daily post until someone approves it.",
   ],
   embed_settings: [
     "/embed create",
@@ -438,7 +429,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
 
     // -- Holiday Artwork -------------------------------------------------------------------
     // The feature's own value (round G2, 2026-12-23: it was panel only). On when never set,
-    // the same meaning as the panel's On / Off (admin/actions/artwork_actions.py); no
+    // the same meaning as the panel's choice (admin/actions/artwork_actions.py); no
     // permission need and no lock. Its save sends only this value, never the Admin Channel
     // that shares the `server` section. Its description is the feature's, drawn in the
     // page's header (round J1).
@@ -496,7 +487,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
         <OptionSelect<number>
           label={t.label}
           value={nm.account_age_requirement_days}
-          options={ACCOUNT_AGE_OPTIONS}
+          options={numberOptions(t.options)}
           onChange={(v) => setNm({ account_age_requirement_days: v })}
           description={described(t)}
         />,
@@ -626,7 +617,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
         <OptionSelect<number>
           label={t.label}
           value={ann.thread_auto_archive_duration}
-          options={ARCHIVE_OPTIONS}
+          options={numberOptions(t.options)}
           onChange={(v) => setAnn({ thread_auto_archive_duration: v })}
           description={described(t)}
         />,
@@ -686,7 +677,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
         <OptionSelect<number>
           label={t.label}
           value={drops.post_hour}
-          options={HOUR_OPTIONS}
+          options={numberOptions(t.options)}
           onChange={(v) => setDrops({ post_hour: v })}
           description={described(t)}
         />,
@@ -696,7 +687,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
         <OptionSelect<number>
           label={t.label}
           value={drops.post_minute}
-          options={MINUTE_OPTIONS}
+          options={numberOptions(t.options)}
           onChange={(v) => setDrops({ post_minute: v })}
         />,
       ),
@@ -910,7 +901,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
         <MultiOptionField<string>
           label={t.label}
           value={wyr.question_formats ?? []}
-          options={WYR_FORMAT_OPTIONS}
+          options={textOptions(t.options)}
           onChange={(v) => setWyr({ question_formats: v })}
           requireOne
           description={described(t)}
@@ -921,7 +912,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
         <OptionSelect<string>
           label={t.label}
           value={wyr.question_source}
-          options={WYR_SOURCE_OPTIONS}
+          options={textOptions(t.options)}
           onChange={(v) => setWyr({ question_source: v })}
           description={described(t)}
         />,
@@ -937,7 +928,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           label={ENABLED}
           value={wyr.submissions_enabled}
           onChange={(v) => setWyr({ submissions_enabled: v })}
-          description="Suggestions go to a review channel first. Nothing reaches the daily post until someone approves it."
+          description="Each suggestion waits for review in the admin panel, and in the review channel when one is set. Nothing reaches the daily post until someone approves it."
         />,
       ),
       block(<PendingNote text={wyrNotes.submission_review_channel_id} />),
@@ -976,7 +967,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
         <OptionSelect<number>
           label={t.label}
           value={wyr.submission_max_pending}
-          options={WYR_MAX_PENDING_OPTIONS}
+          options={numberOptions(t.options)}
           onChange={(v) => setWyr({ submission_max_pending: v })}
           description={described(t)}
         />,
@@ -1013,7 +1004,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
         <OptionSelect<number>
           label={t.label}
           value={wyr.post_hour}
-          options={HOUR_OPTIONS}
+          options={numberOptions(t.options)}
           onChange={(v) => setWyr({ post_hour: v })}
           description={described(t)}
         />,
@@ -1023,7 +1014,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
         <OptionSelect<number>
           label={t.label}
           value={wyr.post_minute}
-          options={MINUTE_OPTIONS}
+          options={numberOptions(t.options)}
           onChange={(v) => setWyr({ post_minute: v })}
         />,
       ),
@@ -1041,7 +1032,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
         <OptionSelect<string>
           label={t.label}
           value={wyr.default_category}
-          options={WYR_CATEGORY_OPTIONS}
+          options={textOptions(t.options)}
           onChange={(v) => setWyr({ default_category: v })}
           description={described(t)}
         />,
@@ -1109,7 +1100,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
         <OptionSelect<number>
           label={t.label}
           value={wyr.thread_auto_archive}
-          options={ARCHIVE_OPTIONS}
+          options={numberOptions(t.options)}
           onChange={(v) => setWyr({ thread_auto_archive: v })}
           description={described(t)}
         />,
@@ -1119,7 +1110,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
         <OptionSelect<number>
           label={t.label}
           value={wyr.mapping_cleanup_days}
-          options={WYR_CLEANUP_OPTIONS}
+          options={numberOptions(t.options)}
           onChange={(v) => setWyr({ mapping_cleanup_days: v })}
           description={described(t)}
         />,

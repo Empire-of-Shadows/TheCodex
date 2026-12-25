@@ -43,7 +43,7 @@ from dashboard import db
 from dashboard.services import staff
 from storage.log import get_logger
 from storage.settings.embed_rules import TIERS, resolve_embed, tiers_with_roles
-from storage.settings.layout import LAYOUT
+from storage.settings.layout import LAYOUT, label, part_label
 from storage.usage import split_feature_key
 
 logger = get_logger("dashboard.services.overview")
@@ -440,6 +440,9 @@ async def build_suggestions(gid: str, config_doc: dict) -> dict:
     a channel as well as a message, and the suggestion documents only store the
     message. Without it the "waiting on you" rows can only open the server,
     which defeats the point of listing them.
+
+    ``pending`` is a short list (``PENDING_SUGGESTIONS_LIMIT``); ``pending_total`` is how
+    many really wait (round J4, 2026-12-25), so no page counts the list it was sent.
     """
     collection = db.suggestions_suggestions()
     channel_id = ((config_doc or {}).get("suggestions") or {}).get("channel_id")
@@ -480,6 +483,7 @@ async def build_suggestions(gid: str, config_doc: dict) -> dict:
         "total": total,
         "by_status": by_status,
         "pending": pending,
+        "pending_total": by_status.get("Pending", 0),
         "channel_id": str(channel_id) if channel_id else None,
     }
 
@@ -569,6 +573,9 @@ async def build_drops(gid: str, config_doc: dict) -> dict:
     ``Updates-Drops.StatsMonthly`` is already keyed by
     ``_id: {coll, year, month, guild_id}`` with a matching index, so there is
     nothing to aggregate: the rows ARE the buckets.
+
+    The counts are the messages posted in the tracked channels, whoever posted them
+    (``Features/updates-drops/drops-tracker.py``), not the drops the bot posted.
     """
     drops_cfg = (config_doc or {}).get("drops") or {}
     wanted_months = _month_keys(MONTHS_BACK)
@@ -931,6 +938,13 @@ def _plural(count: int, singular: str, plural: str | None = None) -> str:
 FEATURE_SECTIONS = ("wyr", "suggestions", "members", "drops", "content", "trackers")
 
 
+#: The features with no switch of their own on this strip, and the word drawn for one that is
+#: ready (``stateWords.ts`` ``SET_UP``). Trackers has none either, but its two parts each do,
+#: so it reads as they do.
+NO_SWITCH_FEATURES = ("suggestions", "board_settings", "announcements")
+SET_UP = "Set up"
+
+
 def build_features(
     config_doc: dict,
     *,
@@ -952,6 +966,16 @@ def build_features(
     declared once in ``storage/settings/layout.py``): each status is filed under its
     layout feature key, and the strip lists them in the layout's order with the layout's
     labels, each linking to that feature's settings entry (``settings_key``).
+
+    The strip draws the state word (Enabled / Needs setup / Disabled, round J4,
+    2026-12-25), so a switched-off feature has no detail to add, and a detail naming a
+    setting names it by its layout label.
+
+    A feature with no switch of its own (Suggestions, Info Board, Announcements: no
+    ``switch`` in the layout) is never enabled or disabled (round J5, owner ruling
+    2026-12-25): it is "needs_setup", or "on" and drawn with ``SET_UP``. One rule each, the
+    settings rail's too (``railBadge`` in AdminSettingsPage.tsx): its channel is set, and for
+    the Info Board that it is built and posted.
     """
     config_doc = config_doc or {}
     wyr_cfg = config_doc.get("wyr") or {}
@@ -968,9 +992,9 @@ def build_features(
 
     # -- Daily question ------------------------------------------------------
     if not wyr_cfg.get("enabled", False):
-        state, detail = "off", "Turned off"
+        state, detail = "off", ""
     elif not wyr_cfg.get("channel_id"):
-        state, detail = "needs_setup", "No channel set"
+        state, detail = "needs_setup", f"No {label('wyr_settings/wyr_channel')} set"
     else:
         state = "on"
         today = (wyr or {}).get("today")
@@ -986,7 +1010,7 @@ def build_features(
     # -- Suggestions ---------------------------------------------------------
     # No on/off switch: the channel is what makes it work at all.
     if not suggestions_cfg.get("channel_id"):
-        state, detail = "needs_setup", "No channel set"
+        state, detail = "needs_setup", f"No {label('suggestions/sug_channel')} set"
     else:
         state = "on"
         waiting = (suggestions or {}).get("by_status", {}).get("Pending", 0)
@@ -998,7 +1022,7 @@ def build_features(
     # greeting runs while a channel is set (``greeting_is_on``) and is simply off without
     # one, so screening that is on is on.
     if not new_members_cfg.get("enabled", False):
-        state, detail = "off", "Turned off"
+        state, detail = "off", ""
     else:
         state = "on"
         joined = (members or {}).get("joined_30d")
@@ -1009,9 +1033,13 @@ def build_features(
     status["new_members"] = (state, detail)
 
     # -- Guide ---------------------------------------------------------------
+    # ``content`` is None when its section could not be read: then nothing is claimed about
+    # what was written (the daily question's bank is treated the same way above).
     guide_doc = (content or {}).get("guide") or {}
     if not guide_cfg.get("enabled", False):
-        state, detail = "off", "Turned off"
+        state, detail = "off", ""
+    elif content is None:
+        state, detail = "on", ""
     elif not guide_doc.get("exists"):
         state, detail = "needs_setup", "No pages written yet"
     else:
@@ -1022,28 +1050,36 @@ def build_features(
     # -- Info board ----------------------------------------------------------
     # Content-only: no settings of its own, but it has its own settings entry (round G1b,
     # the panel's Info Board), which leads to the Board Builder.
+    # A board that could not be read gets no card, as it gets no badge on the settings rail:
+    # "Needs setup" would send an admin to build a board that may be live.
     board_doc = (content or {}).get("board") or {}
-    if not board_doc.get("exists"):
-        state, detail = "off", "Not built yet"
-    elif not board_doc.get("posted_channel_id"):
-        state, detail = "needs_setup", "Built but not posted"
-    else:
-        state = "on"
-        detail = f"Posted - {_plural(int(board_doc.get('count') or 0), 'response')}"
-    status["board_settings"] = (state, detail)
+    if content is not None:
+        if not board_doc.get("exists"):
+            state, detail = "needs_setup", "Not built yet"
+        elif not board_doc.get("posted_channel_id"):
+            state, detail = "needs_setup", "Built but not posted"
+        else:
+            state = "on"
+            detail = f"Posted - {_plural(int(board_doc.get('count') or 0), 'private response')}"
+        status["board_settings"] = (state, detail)
 
     # -- Drops ---------------------------------------------------------------
+    # Judged by the Drops Channel (round J4, 2026-12-25): the daily post goes there and
+    # nothing is posted without one. The tracked channels only feed the statistics, and
+    # those count every message in them, so the detail says posts, not drops.
     tracker_channels = drops_cfg.get("tracker_channels") or {}
     tracked = [name for name, value in tracker_channels.items() if value]
     if not drops_cfg.get("enabled", False):
-        state, detail = "off", "Turned off"
+        state, detail = "off", ""
+    elif not drops_cfg.get("channel_id"):
+        state, detail = "needs_setup", f"No {label('updates_drops/drops_channel')} set"
     elif not tracked:
-        state, detail = "needs_setup", "No channels being watched"
+        state, detail = "on", "Posting drops daily"
     else:
         state = "on"
         this_month = (drops or {}).get("this_month")
         detail = (
-            f"{_plural(int(this_month), 'drop')} this month"
+            f"{_plural(int(this_month), 'post')} in tracked channels this month"
             if isinstance(this_month, int) else f"Watching {_plural(len(tracked), 'channel')}"
         )
     status["updates_drops"] = (state, detail)
@@ -1052,12 +1088,14 @@ def build_features(
     tag_on = bool(tag_cfg.get("enabled", False))
     boost_on = bool(boost_cfg.get("enabled", False))
     if not tag_on and not boost_on:
-        state, detail = "off", "Turned off"
+        state, detail = "off", ""
     elif tag_on and not tag_cfg.get("role_id"):
         # Only the role is needed: the tag text is filled in by the bot (2026-11-20).
-        state, detail = "needs_setup", "Server tag needs a role"
+        state, detail = "needs_setup", (
+            f"No {part_label('trackers/tag_tracker', 'tag_tracker.role_id')} set")
     elif boost_on and not boost_cfg.get("channel_id"):
-        state, detail = "needs_setup", "Boost announcements need a channel"
+        state, detail = "needs_setup", (
+            f"No {part_label('trackers/boost_tracker', 'boost.channel_id')} set")
     else:
         state = "on"
         parts = []
@@ -1071,10 +1109,12 @@ def build_features(
     status["trackers"] = (state, detail)
 
     # -- Announcement threads ------------------------------------------------
-    if not announcement_cfg.get("thread_auto_create", True):
-        state, detail = "off", "Turned off"
-    elif not announcement_cfg.get("channel_id"):
-        state, detail = "needs_setup", "No channel set"
+    # No switch of its own: Thread Auto-Create is one of its settings.
+    if not announcement_cfg.get("channel_id"):
+        state, detail = "needs_setup", f"No {label('announcements/ann_channel')} set"
+    elif not announcement_cfg.get("thread_auto_create", True):
+        state, detail = "on", (
+            f"{label('announcements/ann_settings/ann_thread_auto_create')} is Disabled")
     else:
         state, detail = "on", "Opening a thread on each announcement"
     status["announcements"] = (state, detail)
@@ -1085,7 +1125,7 @@ def build_features(
     embed_cfg = resolve_embed(config_doc.get("embed"))
     held = tiers_with_roles(embed_cfg.get("role_tier"))
     if not embed_cfg.get("enabled"):
-        state, detail = "off", "Turned off"
+        state, detail = "off", ""
     elif not held:
         state, detail = "on", "Only admins until a tier has roles"
     else:
@@ -1100,5 +1140,7 @@ def build_features(
         if feature.key in status:
             state, detail = status[feature.key]
             features.append({"key": feature.key, "label": feature.label, "state": state,
-                             "detail": detail, "settings_key": feature.key})
+                             "detail": detail, "settings_key": feature.key,
+                             "state_word": SET_UP if state == "on"
+                             and feature.key in NO_SWITCH_FEATURES else None})
     return features

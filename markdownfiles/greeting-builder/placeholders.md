@@ -1,4 +1,4 @@
-# Greeting Builder - Placeholders
+# Greeting Message Builder - Placeholders
 
 Placeholders are short words in curly braces that the bot swaps out for real
 information about the person who just joined. Type them into your text exactly as

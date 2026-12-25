@@ -38,6 +38,7 @@ from ..permissions import (
     SettingsLock,
     Switch,
 )
+from .layout import label
 
 # -- Install (309237763072; set in the Developer Portal) ---------------------------------
 INSTALL = frozenset({
@@ -388,10 +389,11 @@ PANEL_ACCESS = Feature(
 # Embed Settings is not locked: its switch only gates /embed create, and its first tier
 # save switching it on is how it is set up. Announcements, Suggestions, the Info Board and
 # Panel Access have no master switch.
+# A lock line names its feature by the layout's label (round J4, 2026-12-25).
 LOCKS = (
     SettingsLock(
         switch="wyr.enabled",
-        label="Would You Rather",
+        label=label("wyr_settings"),
         settings=(
             "wyr.channel_id",
             "wyr.ping_role_id",
@@ -416,7 +418,7 @@ LOCKS = (
     # own switch), so they are their own feature: their switch is never locked by WYR's.
     SettingsLock(
         switch="wyr.submissions_enabled",
-        label="Member Suggestions",
+        label=label("wyr_settings/wyr_questions/wyr_submissions"),
         settings=(
             "wyr.submission_review_channel_id",
             "wyr.submission_moderator_role_id",
@@ -425,7 +427,7 @@ LOCKS = (
     ),
     SettingsLock(
         switch="new_members.enabled",
-        label="New Members Processing",
+        label=label("new_members"),
         settings=(
             "new_members.account_age_requirement_days",
             "new_members.auto_kick",
@@ -435,13 +437,13 @@ LOCKS = (
             "new_members.whitelist_role_name",
         ),
     ),
-    SettingsLock(switch="tag_tracker.enabled", label="Tag Tracker",
+    SettingsLock(switch="tag_tracker.enabled", label=label("trackers/tag_tracker"),
                  settings=("tag_tracker.role_id",)),
-    SettingsLock(switch="boost.enabled", label="Boost Tracker",
+    SettingsLock(switch="boost.enabled", label=label("trackers/boost_tracker"),
                  settings=("boost.channel_id",)),
     SettingsLock(
         switch="drops.enabled",
-        label="Updates & Drops",
+        label=label("updates_drops"),
         settings=(
             "drops.channel_id",
             "drops.tracker_channels",
@@ -451,7 +453,8 @@ LOCKS = (
             "drops.timezone",
         ),
     ),
-    SettingsLock(switch="guide.enabled", label="Guide", settings=("guide.channel_id",)),
+    SettingsLock(switch="guide.enabled", label=label("guide_settings"),
+                 settings=("guide.channel_id",)),
 )
 
 

@@ -21,7 +21,7 @@ import os
 import discord
 
 from ..auth import ensure_panel_access
-from ..layout import apply_layout
+from ..layout import apply_layout, panel_options
 from ..views.panel_engine import PanelNode
 from ..views.base import SupportAwareView, build_notice_layout
 from ..views.embed_views import TIER_NAMES, TIER_LABELS, FEATURE_OPTIONS
@@ -91,6 +91,12 @@ from Features.announcements.thread_name import thread_name_format_error
 from Features.NewMembers.greeting_schema import validate_greeting_schema
 from Features.Board.board_schema import validate_board_schema
 from Features.Guide.guide_schema import validate_guide_schema
+
+def _options(path: str) -> list[tuple]:
+    """A choice node's options: the ones the settings layout declares at ``path``, shared
+    with the dashboard (round J2, 2026-12-25)."""
+    return panel_options(LAYOUT.find(path))
+
 
 def _value_diverges(getter, default_str: str):
     """Build an `is_customized` predicate that returns True when the leaf's
@@ -576,8 +582,8 @@ DESCRIPTION_LIMITS_CONFIG = PanelNode(
             get_values=_get_default_limit,
             set_values=_set_default_limit,
             is_customized=_value_diverges(_get_default_limit, str(DEFAULT_DESCRIPTION_LIMIT)),
-            modal_title="Set Default Description Limit",
-            modal_label="Character Limit",
+            # The form's title is the engine's "Set <label>" (round J5, 2026-12-25).
+            modal_label=_label("embed_settings/description_limits/default_limit"),
             modal_placeholder="e.g., 500  (1-4000)",
             modal_min_length=1,
             modal_max_length=4,
@@ -595,8 +601,7 @@ DESCRIPTION_LIMITS_CONFIG = PanelNode(
                 clear_values=lambda guild_id, _t=t: _clear_tier_limit(guild_id, _t),
                 pre_check=lambda inter, gid, _t=t: _tier_limit_gate(gid, _t),
                 submit_check=lambda inter, gid, value, _t=t: _tier_limit_submit_check(inter, gid, value, _t),
-                modal_title=f"Set {TIER_LABELS[t]} Description Limit",
-                modal_label="Character Limit",
+                modal_label=_label(f"embed_settings/description_limits/{t}"),
                 modal_placeholder="e.g., 1000  (1-4000)",
                 modal_min_length=0,
                 modal_max_length=4,
@@ -769,27 +774,6 @@ def _timezone_node(key: str, label: str, description: str, getter, setter) -> Pa
         list_page_size=25,
         is_customized=_value_diverges(getter, "America/Chicago"),
     )
-
-_WYR_ARCHIVE_OPTIONS = [
-    ("60", "1 Hour"),
-    ("1440", "1 Day"),
-    ("4320", "3 Days"),
-    ("10080", "1 Week"),
-]
-
-_WYR_CATEGORY_OPTIONS = [
-    ("sfw", "SFW", "Safe-for-work questions only"),
-    ("nsfw", "NSFW", "Not-safe-for-work questions only"),
-    ("mixed", "Mixed", "Both SFW and NSFW questions"),
-]
-
-_WYR_CLEANUP_OPTIONS = [
-    ("7", "7 Days"),
-    ("14", "14 Days"),
-    ("30", "30 Days"),
-    ("60", "60 Days"),
-    ("90", "90 Days"),
-]
 
 
 # ── WYR PanelNode configs ─────────────────────────────────────────────────────
@@ -980,7 +964,7 @@ WYR_SCHEDULE_CONFIG = PanelNode(
             label=_label("wyr_settings/wyr_schedule/wyr_hour"),
             kind="option_select",
             description=_describe("wyr_settings/wyr_schedule/wyr_hour"),
-            options=[(str(h), f"{h:02d}:00") for h in range(24)],
+            options=_options("wyr_settings/wyr_schedule/wyr_hour"),
             get_values=WYRConfigActions.get_schedule_hour,
             set_values=WYRConfigActions.set_schedule_hour,
             is_customized=_value_diverges(WYRConfigActions.get_schedule_hour, "6"),
@@ -992,7 +976,7 @@ WYR_SCHEDULE_CONFIG = PanelNode(
             label=_label("wyr_settings/wyr_schedule/wyr_minute"),
             kind="option_select",
             description="",
-            options=[("0", ":00"), ("15", ":15"), ("30", ":30"), ("45", ":45")],
+            options=_options("wyr_settings/wyr_schedule/wyr_minute"),
             get_values=WYRConfigActions.get_schedule_minute,
             set_values=WYRConfigActions.set_schedule_minute,
             is_customized=_value_diverges(WYRConfigActions.get_schedule_minute, "0"),
@@ -1014,7 +998,7 @@ WYR_CATEGORY_CONFIG = PanelNode(
     label=_label("wyr_settings/wyr_category"),
     kind="option_select",
     description=_describe("wyr_settings/wyr_category"),
-    options=_WYR_CATEGORY_OPTIONS,
+    options=_options("wyr_settings/wyr_category"),
     get_values=WYRConfigActions.get_category_as_list,
     set_values=lambda gid, vals: WYRConfigActions.set_category(gid, vals[0]),
     is_customized=_value_diverges(WYRConfigActions.get_category_as_list, "sfw"),
@@ -1022,7 +1006,7 @@ WYR_CATEGORY_CONFIG = PanelNode(
     max_values=1,
 )
 
-def _wyr_thread_text_node(key: str, *, title: str, name_example: str,
+def _wyr_thread_text_node(key: str, *, name_example: str,
                           message_example: str, get_values, set_values) -> PanelNode:
     """The two-box form of one question type's thread name and starter message (WYR
     Thread Settings). The entry's label and both boxes' labels are the layout's (round G2,
@@ -1040,7 +1024,7 @@ def _wyr_thread_text_node(key: str, *, title: str, name_example: str,
         label=_label(path),
         kind="dual_modal_input",
         description=_describe(path),
-        modal_title=title,
+        modal_title=_label(path),
         modal_label=name_part.label,
         modal_placeholder=name_example,
         modal_min_length=1,
@@ -1065,7 +1049,6 @@ WYR_THREAD_CONFIG = PanelNode(
     children={
         "wyr_thread_format": _wyr_thread_text_node(
             "wyr_thread_format",
-            title="Thread Name & Starter Message",
             name_example="e.g., 🎲 WYR · Q{question_num} · {date}",
             message_example="e.g., 🎲 **{question}**\n\n1️⃣ {option_1}\n2️⃣ {option_2}",
             get_values=WYRConfigActions.get_thread_format_and_message,
@@ -1076,7 +1059,6 @@ WYR_THREAD_CONFIG = PanelNode(
         # (Features/daily/WYR.py _thread_templates).
         "wyr_thread_format_poll": _wyr_thread_text_node(
             "wyr_thread_format_poll",
-            title="Thread Name & Starter Message (Polls)",
             name_example="e.g., 📊 QOTD · Q{question_num} · {date}",
             message_example="e.g., 📊 **{question}**\n\nWhy that one? Tell us below!",
             get_values=WYRConfigActions.get_poll_thread_format_and_message,
@@ -1084,7 +1066,6 @@ WYR_THREAD_CONFIG = PanelNode(
         ),
         "wyr_thread_format_open": _wyr_thread_text_node(
             "wyr_thread_format_open",
-            title="Thread Name & Starter Message (Open-Ended)",
             name_example="e.g., 💬 QOTD · Q{question_num} · {date}",
             message_example="e.g., 💬 **{question}**\n\nShare your answer below!",
             get_values=WYRConfigActions.get_open_thread_format_and_message,
@@ -1095,7 +1076,7 @@ WYR_THREAD_CONFIG = PanelNode(
             label=_label("wyr_settings/wyr_thread/wyr_thread_archive"),
             kind="option_select",
             description=_describe("wyr_settings/wyr_thread/wyr_thread_archive"),
-            options=_WYR_ARCHIVE_OPTIONS,
+            options=_options("wyr_settings/wyr_thread/wyr_thread_archive"),
             get_values=WYRConfigActions.get_thread_auto_archive,
             set_values=WYRConfigActions.set_thread_auto_archive,
             is_customized=_value_diverges(WYRConfigActions.get_thread_auto_archive, "1440"),
@@ -1110,7 +1091,7 @@ WYR_CLEANUP_CONFIG = PanelNode(
     label=_label("wyr_settings/wyr_cleanup"),
     kind="option_select",
     description=_describe("wyr_settings/wyr_cleanup"),
-    options=_WYR_CLEANUP_OPTIONS,
+    options=_options("wyr_settings/wyr_cleanup"),
     get_values=WYRConfigActions.get_cleanup_days_as_list,
     set_values=lambda gid, vals: WYRConfigActions.set_cleanup_days(gid, int(vals[0])),
     is_customized=_value_diverges(WYRConfigActions.get_cleanup_days_as_list, "30"),
@@ -1135,7 +1116,7 @@ DROPS_SCHEDULE_CONFIG = PanelNode(
             label=_label("updates_drops/drops_schedule/drops_hour"),
             kind="option_select",
             description=_describe("updates_drops/drops_schedule/drops_hour"),
-            options=[(str(h), f"{h:02d}:00") for h in range(24)],
+            options=_options("updates_drops/drops_schedule/drops_hour"),
             get_values=DropsActions.get_schedule_hour,
             set_values=DropsActions.set_schedule_hour,
             is_customized=_value_diverges(DropsActions.get_schedule_hour, "6"),
@@ -1147,7 +1128,7 @@ DROPS_SCHEDULE_CONFIG = PanelNode(
             label=_label("updates_drops/drops_schedule/drops_minute"),
             kind="option_select",
             description="",
-            options=[("0", ":00"), ("15", ":15"), ("30", ":30"), ("45", ":45")],
+            options=_options("updates_drops/drops_schedule/drops_minute"),
             get_values=DropsActions.get_schedule_minute,
             set_values=DropsActions.set_schedule_minute,
             is_customized=_value_diverges(DropsActions.get_schedule_minute, "30"),
@@ -1166,14 +1147,6 @@ DROPS_SCHEDULE_CONFIG = PanelNode(
 
 
 # ── New Members ───────────────────────────────────────────────────────────────
-
-_NM_ACCOUNT_AGE_OPTIONS = [
-    ("30", "30 Days"),
-    ("60", "60 Days"),
-    ("90", "90 Days"),
-    ("120", "120 Days"),
-    ("180", "180 Days"),
-]
 
 _NM_TOGGLE_OPTIONS = [("true", "Enabled"), ("false", "Disabled")]
 
@@ -1268,7 +1241,7 @@ NM_SETTINGS_CONFIG = PanelNode(
             label=_label("new_members/nm_settings/nm_account_age"),
             kind="option_select",
             description=_describe("new_members/nm_settings/nm_account_age"),
-            options=_NM_ACCOUNT_AGE_OPTIONS,
+            options=_options("new_members/nm_settings/nm_account_age"),
             get_values=NewMemberActions.get_account_age_as_list,
             set_values=NewMemberActions.set_account_age_from_list,
             is_customized=_value_diverges(NewMemberActions.get_account_age_as_list, "90"),
@@ -1340,7 +1313,7 @@ NM_WHITELIST_ROLE_NAME_CONFIG = PanelNode(
     label=_label("new_members/nm_whitelist_role_name"),
     kind="modal_input",
     description=_describe("new_members/nm_whitelist_role_name"),
-    modal_title="Whitelist Role Name",
+    modal_title=_label("new_members/nm_whitelist_role_name"),
     modal_label=_label("new_members/nm_whitelist_role_name"),
     modal_placeholder="e.g., Whitelisted New Member",
     modal_min_length=0,
@@ -1356,13 +1329,6 @@ NM_WHITELIST_ROLE_NAME_CONFIG = PanelNode(
 # ── Announcements ────────────────────────────────────────────────────────────
 
 _ANN_TOGGLE_OPTIONS = [("true", "Enabled"), ("false", "Disabled")]
-
-_ANN_ARCHIVE_OPTIONS = [
-    ("60", "1 Hour"),
-    ("1440", "1 Day"),
-    ("4320", "3 Days"),
-    ("10080", "1 Week"),
-]
 
 # What the announcement thread flow exercises is declared once, in the permission
 # manifest: feature "announcements" on "announcement.channel_id" (re-fetch the message,
@@ -1431,8 +1397,8 @@ ANN_SETTINGS_CONFIG = PanelNode(
             label=_label("announcements/ann_settings/ann_thread_name_format"),
             kind="modal_input",
             description=_describe("announcements/ann_settings/ann_thread_name_format"),
-            modal_title="Thread Name Format",
-            modal_label="Name Format",
+            modal_title=_label("announcements/ann_settings/ann_thread_name_format"),
+            modal_label=_label("announcements/ann_settings/ann_thread_name_format"),
             modal_placeholder="e.g., 💬 {message_content}",
             modal_min_length=1,
             modal_max_length=TEXT_LIMITS["announcement.thread_name_format"],
@@ -1449,7 +1415,7 @@ ANN_SETTINGS_CONFIG = PanelNode(
             label=_label("announcements/ann_settings/ann_thread_archive"),
             kind="option_select",
             description=_describe("announcements/ann_settings/ann_thread_archive"),
-            options=_ANN_ARCHIVE_OPTIONS,
+            options=_options("announcements/ann_settings/ann_thread_archive"),
             get_values=AnnouncementActions.get_thread_auto_archive_as_list,
             set_values=AnnouncementActions.set_thread_auto_archive_from_list,
             is_customized=_value_diverges(AnnouncementActions.get_thread_auto_archive_as_list, "1440"),
@@ -1461,8 +1427,8 @@ ANN_SETTINGS_CONFIG = PanelNode(
             label=_label("announcements/ann_settings/ann_thread_welcome"),
             kind="modal_input",
             description=_describe("announcements/ann_settings/ann_thread_welcome"),
-            modal_title="Thread Welcome Message",
-            modal_label="Welcome Message",
+            modal_title=_label("announcements/ann_settings/ann_thread_welcome"),
+            modal_label=_label("announcements/ann_settings/ann_thread_welcome"),
             modal_placeholder="e.g., 💬 **Discussion Thread**\n\nDiscuss this announcement here!",
             modal_min_length=1,
             modal_max_length=TEXT_LIMITS["announcement.thread_welcome_message"],
@@ -1615,7 +1581,7 @@ ADMIN_ROLES_CONFIG = dataclasses.replace(
 #
 # A single setting, so a top-level leaf beside Panel Access Roles (§1.1). The bot's
 # pictures have Halloween, Christmas and New Year versions that show on their dates
-# (utils/holiday_art.py holds the calendar); Off keeps this server on the standard
+# (utils/holiday_art.py holds the calendar); Disabled keeps this server on the standard
 # pictures all year. Stored at server.holiday_art_enabled, on when never set.
 HOLIDAY_ART_CONFIG = PanelNode(
     key="holiday_art",
@@ -1623,7 +1589,8 @@ HOLIDAY_ART_CONFIG = PanelNode(
     kind="option_select",
     blurb="Show Halloween, Christmas and New Year pictures on their dates.",
     description=_describe("holiday_art"),
-    options=[("true", "On"), ("false", "Off")],
+    # The words of every on/off choice (owner ruling 2026-12-25).
+    options=[("true", "Enabled"), ("false", "Disabled")],
     get_values=ArtworkActions.get_holiday_art_as_list,
     set_values=ArtworkActions.set_holiday_art_from_list,
     is_customized=_value_diverges(ArtworkActions.get_holiday_art_as_list, "true"),

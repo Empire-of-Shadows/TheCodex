@@ -287,7 +287,7 @@ ADMIN = HelpCategory(
         "and whether the saved layout is valid.\n"
         "\n"
         "**Member screening** - `/whitelist <user>`\n"
-        "With **New Members** and its **Auto-Kick** switched on, new accounts below the "
+        "With **New Members** and its **Auto-Kick New Accounts** switched on, new accounts below the "
         "age requirement are removed on join unless they are whitelisted. One command covers it: give it a user and it shows where that "
         "person stands - on the list or not, how old their account is against what "
         "this server asks for - then offers the one action that fits, whether that "

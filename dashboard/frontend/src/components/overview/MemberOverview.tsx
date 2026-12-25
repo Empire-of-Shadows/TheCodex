@@ -70,7 +70,7 @@ function YourVoting({ activity }: { activity: UserActivity }) {
           value={formatCount(wyr.format_breakdown.poll)}
           label={formatQuestionKind("poll")}
         />
-        <Stat small value="-" label="Open-ended · not counted" />
+        <Stat small value="-" label={`${formatQuestionKind("open")} · not counted`} />
       </div>
       {wyr.format_breakdown.unclassified > 0 && (
         <p className="ov-muted">
@@ -200,7 +200,7 @@ function YourQuestions({ activity }: { activity: UserActivity }) {
   );
 }
 
-/** "2 Would You Rather · 1 Open-ended" - only the formats actually used. */
+/** "2 Would You Rather · 1 Open-ended question" - only the formats actually used. */
 function submissionFormatLine(byFormat: SubmissionsActivity["by_format"]): string {
   return (["wyr", "poll", "open"] as const)
     .filter((key) => byFormat[key] > 0)

@@ -1,7 +1,7 @@
 """
 Info Board Actions - business logic for the Info Board admin panel group.
 
-The board layout itself is edited in the dashboard's Board builder; this group
+The board layout itself is edited in the dashboard's Board Builder; this group
 covers the in-Discord half: upload a JSON layout, push it live, and see where it
 currently sits.
 
@@ -30,6 +30,11 @@ from ..views.base import AdminLayoutBuilder, build_notice_layout, cid, readonly_
 from ..actions.structure import info_action
 
 logger = get_logger("BoardActions")
+
+#: The posting screen: its entry, its title and its button.
+PUBLISH_LABEL = layout_label("board_settings/board_publish")
+#: The layout's upload here and its builder on the dashboard, one name for both.
+BUILDER_LABEL = layout_label("board_settings/board_builder")
 
 
 class BoardActions:
@@ -152,11 +157,11 @@ def build_board_publish_node() -> PanelNode:
         existing = await fetch_posted_message(guild, doc)
 
         builder = AdminLayoutBuilder()
-        builder.add_header("## Post / Update Board")
+        builder.add_header(f"## {PUBLISH_LABEL}")
         if existing is not None:
             where = (
                 f"The board is live in {existing.channel.mention}.\n"
-                f"**Post / Update** pushes the saved layout to it. Picking a "
+                f"**{PUBLISH_LABEL}** pushes the saved layout to it. Picking a "
                 f"different channel below moves it there, removing the old copy."
             )
         else:
@@ -218,7 +223,7 @@ def build_board_publish_node() -> PanelNode:
 
         if existing is not None:
             run_btn = discord.ui.Button(
-                label="Post / Update Board",
+                label=PUBLISH_LABEL,
                 style=discord.ButtonStyle.success,
                 custom_id=cid("board", "publish", "board_publish"),
             )
@@ -248,7 +253,7 @@ def build_board_publish_node() -> PanelNode:
 
     return PanelNode(
         key="board_publish",
-        label=layout_label("board_settings/board_publish"),
+        label=PUBLISH_LABEL,
         kind="action",
         description=describe("board_settings/board_publish"),
         on_run=_on_run,
@@ -264,8 +269,8 @@ def build_board_status_node() -> PanelNode:
         if not status["has_board"]:
             return (
                 "**No board configured.**\n\n"
-                "Build one in the dashboard's Board builder, or upload a JSON layout "
-                "with **Board Builder** above."
+                f"Build one in the dashboard's **{BUILDER_LABEL}**, or upload a JSON layout "
+                f"with **{BUILDER_LABEL}** above."
             )
 
         lines = [
@@ -284,12 +289,12 @@ def build_board_status_node() -> PanelNode:
             lines.append(f"**Posted in:** {message.channel.mention} - [jump]({message.jump_url})")
         elif status["message_id"]:
             lines.append(
-                "**Posted:** the stored message is gone - use **Post / Update Board** "
+                f"**Posted:** the stored message is gone - use **{PUBLISH_LABEL}** "
                 "to put it back."
             )
         else:
             lines.append(
-                "**Posted:** not yet - pick a channel under **Post / Update Board**."
+                f"**Posted:** not yet - pick a channel under **{PUBLISH_LABEL}**."
             )
 
         if status["updated_at"]:

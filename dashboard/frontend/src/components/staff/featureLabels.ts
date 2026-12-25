@@ -88,16 +88,18 @@ const COMPONENT_LABELS: Record<string, string> = {
 /*
  * A feature's name, for the staff page and for the server overview's Feature
  * usage tile (owner ruling 2026-12-24: the tile names features from here, never
- * from a table of its own).
+ * from a table of its own). A usage feature that is a feature of the settings layout has
+ * its name there (round J5, 2026-12-25; pinned by test_settings_layout.py, since these
+ * pages' answers carry no layout); the others are no settings feature.
  */
 const FEATURE_GROUP_LABELS: Record<string, string> = {
   guide: "Guide",
   greeting: "Greetings",
   board: "Info Board",
-  wyr: "Would You Rather",
+  wyr: "WYR Settings",
   suggestions: "Suggestions",
-  drops: "Drops",
-  embeds: "Embeds",
+  drops: "Updates & Drops",
+  embeds: "Embed Settings",
   announcements: "Announcements",
   admin: "Admin Panel",
   privacy: "Privacy",

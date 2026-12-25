@@ -1,5 +1,113 @@
 # Changelog
 
+## [Unreleased] - 2026-12-25 (screens, forms and builders use the settings' own names)
+
+### Changed
+- **The dashboard's settings page is now titled "Server Configuration",** like the admin panel
+  in Discord. The tab is still called "Settings".
+- **Every screen and form in the admin panel is titled with the name of the setting you
+  opened.** For example, the "Tag Tracker Settings" screen is now "Tag Tracker", and the form
+  for a tier's limit says "Tier 1 Limit" instead of "Character Limit".
+- **The three builders on the dashboard have the names they have in the settings:** Guide JSON
+  Builder, Greeting Message Builder and Board Builder. The builder page and the buttons that
+  open it all use them, and so do their Docs pages, which now also name the panel's buttons as
+  you see them.
+- **Suggestions, Info Board, Announcements and Panel Access Roles now read "Set up" or "Needs
+  setup",** because they have no switch to be enabled or disabled. The settings page and the
+  overview now go by the same rule. Panel Access Roles shows this where it used to show a number; the
+  number is still in the box beside the settings. An Announcement Channel with Thread
+  Auto-Create off now counts as set up, and the overview tells you that it is off.
+- A feature that is switched on but still misses something now reads "Needs setup" in the
+  settings list, where it used to read "Set up".
+- The number of private responses on your Info Board is called "Private responses" everywhere,
+  and the test greeting screen says "Greeting Messages", as View Status does.
+- The Delete Server Data screen and the usage counts call each feature by its settings name,
+  and that screen now says the "change history" is kept, the name its page has on the dashboard.
+- `/help` calls the Auto-Kick setting by its full name, "Auto-Kick New Accounts", and the Guide
+  JSON Builder's Docs name the Page Tree and the button actions as the builder shows them.
+
+### Fixed
+- **The upload instructions now name the button you really see,** for example "Upload Board
+  Builder" instead of "Upload JSON".
+- **Picking or clearing the Tracked Role or the Boost Log Channel in Discord, and refreshing
+  the server tag, are now listed under those names in the Change History,** as they are when
+  you change them on the dashboard. Changes made before this update keep their old name.
+- **The overview no longer says an Info Board or guide "Needs setup" when it could not load
+  them.** It now says nothing about the board, and shows the guide as enabled, until it can.
+
+## [Unreleased] - 2026-12-25 (status screens use the settings' own names)
+
+### Changed
+- **Every status line now calls a setting what its settings entry calls it.** The View Status
+  screens in the Discord admin panel, the "Set up" list beside the settings on the dashboard
+  and the dashboard's overview all use the same names, for example "WYR Channel",
+  "Drops Channel" and "Tracked Role", where they used to have names of their own.
+- **A switch reads "Enabled" or "Disabled" everywhere,** instead of "On", "Off", "Yes" or
+  "No". The buttons that switch the Tag Tracker, the Boost Tracker and Free colors now say
+  "Enable" and "Disable".
+- **WYR View Status shows the WYR Category in its own words,** for example "SFW" instead of
+  "sfw".
+- When a setting is locked because its feature is off, the note names the feature as the
+  settings do: "WYR Settings" and "New Members".
+
+### Fixed
+- **The overview now warns you when Updates & Drops has no Drops Channel.** It used to look
+  at the Tracked Channels, so a server could be told all was well while no drops were posted,
+  or be told to set something up when nothing was missing.
+- **The number of suggestions waiting is now the real number.** The dashboard never counted
+  more than five.
+- **Three counts on the dashboard now say what they count.** "Drops posted" is "Posts in
+  tracked channels", because every message there is counted. "Starter role" is "Whitelisted
+  Members", the people on the whitelist. "Boosts" is "Boosters", the members boosting now.
+- **The Mixed choice of the WYR Category now says what really happens.** The daily question
+  stays safe-for-work unless its channel is age-restricted.
+- **Switching Updates & Drops on or off in Discord is now listed as "Updates & Drops" in the
+  Change History,** as it is when you do it on the dashboard. Until now it was listed as a
+  change to the Drops Channel. Changes made before this update keep their old name.
+
+## [Unreleased] - 2026-12-25 (the same choices in the admin panel and on the dashboard)
+
+### Changed
+- **Settings you pick from a list now offer the same choices, in the same words, in the
+  Discord admin panel and on the dashboard.** What you have already chosen stays as it is.
+  - **Where Questions Come From** offers "Shared bank and this server's own", "This server's
+    own only" and "Shared bank only", in that order on both sides.
+  - **WYR Category** reads "SFW", "NSFW" and "Mixed" on the dashboard too, and the number of
+    suggestions a member may have waiting is a plain number.
+  - **Holiday Artwork** in the admin panel is now "Enabled" or "Disabled", like every other
+    switch, instead of "On" or "Off".
+  - The dashboard's overview pages say "Open-ended question", as the setting does, instead
+    of "Open-ended".
+- **The dashboard now explains the choices.** The short explanations the admin panel shows
+  for the question types, the question source and the WYR category are on the dashboard as
+  well, next to the choice they belong to.
+
+### Fixed
+- **The NSFW choice now says what really happens.** The daily question stays safe-for-work
+  unless its channel is age-restricted; the old text said only not-safe-for-work questions
+  would be posted.
+- **The note beside Member Suggestions on the dashboard is now correct.** It said every
+  suggestion goes to a review channel. Without a review channel, suggestions wait in the
+  admin panel.
+
+## [Unreleased] - 2026-12-25 (Change History uses the settings' own names)
+
+### Changed
+- **The dashboard's Change History page now uses the same names as the Discord admin panel
+  and the settings page.** Each change shows the feature and the setting it belongs to, for
+  example "WYR Settings" and "Post Hour", whether it was made in Discord or on the
+  dashboard. The Section filter lists the same features in the same order as the settings,
+  and the chart counts changes per feature. Hold your pointer over a name to see how the
+  change was recorded.
+
+### Fixed
+- **Picking a section on the Change History page now finds the changes made in Discord
+  too.** Most changes made in the admin panel were missing as soon as you picked a section,
+  and they showed an internal name in the table. This also fixes the changes already in
+  your history.
+- **Role and channel ids in the Change History are now shown exactly.** For changes made in
+  the admin panel, the last digits of an id could be wrong on the page.
+
 ## [Unreleased] - 2026-12-25 (fixes across the bot)
 
 ### Fixed

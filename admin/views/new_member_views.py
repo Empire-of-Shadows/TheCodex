@@ -10,6 +10,12 @@ from typing import Any, Dict
 
 import discord
 
+from storage.settings.layout import label, option_labels
+
+_SETTINGS = "new_members/nm_settings"
+# The account ages the setting offers, in its own words.
+_AGE_LABELS = option_labels(f"{_SETTINGS}/nm_account_age")
+
 
 def format_new_member_status(overview: Dict[str, Any], guild: discord.Guild) -> str:
     """Format a read-only status overview of New Members configuration as markdown.
@@ -46,12 +52,13 @@ def format_new_member_status(overview: Dict[str, Any], guild: discord.Guild) -> 
 
     return (
         f"**Server:** {guild.name}\n"
-        f"**Account Age Requirement:** {age} days\n"
-        f"**Auto-Kick New Accounts:** {'Enabled' if auto_kick else 'Disabled'}\n"
-        f"**Greeting Messages:** {'On' if greeting_on else 'Off'}\n"
-        f"**Greeting Channel:** {greeting_display}\n"
-        f"**Whitelist:** {'On' if whitelist_on else 'Off'}\n"
-        f"**Whitelist Role:** {role_display}\n\n"
+        f"**{label(f'{_SETTINGS}/nm_account_age')}:** {_AGE_LABELS.get(age, f'{age} Days')}\n"
+        f"**{label(f'{_SETTINGS}/nm_auto_kick')}:** "
+        f"{'Enabled' if auto_kick else 'Disabled'}\n"
+        f"**Greeting Messages:** {'Enabled' if greeting_on else 'Disabled'}\n"
+        f"**{label('new_members/nm_greeting_channel')}:** {greeting_display}\n"
+        f"**Whitelist:** {'Enabled' if whitelist_on else 'Disabled'}\n"
+        f"**{label('new_members/nm_whitelist_role')}:** {role_display}\n\n"
         f"**Whitelist Stats:**\n"
         f"- Active entries: {stats.get('active', 0)}\n"
         f"- Inactive entries: {stats.get('inactive', 0)}\n"

@@ -55,15 +55,20 @@ NODE_LABEL = label(NODE_KEY)
 # the layout's description (round J1).
 NODE_DESCRIPTION = describe(NODE_KEY)
 
+# The features the text names, as the layout names them (round J5, 2026-12-25).
+_STAY_OFF = ", ".join(label(path) for path in (
+    "wyr_settings", "new_members", "wyr_settings/wyr_questions/wyr_submissions",
+    "guide_settings"))
+
 CONFIRM_TEXT = (
     "This deletes everything this bot stores for this server: every setting, Would You "
     "Rather questions, votes and leaderboards, suggestions and their votes, the guide, "
     "the info board, color sets, booster and drop records, saved embed drafts, and the "
     "server's stored member, channel and usage records.\n\n"
-    "Every setting goes back to its default, so features switch off. Would You Rather, "
-    "New Members Processing, Member Suggestions, the Guide and the trackers stay off "
-    "until they are set up again, and Panel Access Roles are cleared.\n\n"
-    "Kept: the admin audit log, each member's own privacy choices, and messages already "
+    "Every setting goes back to its default, so features switch off. "
+    f"{_STAY_OFF} and {label('trackers')} stay off "
+    f"until they are set up again, and {label('admin_roles')} are cleared.\n\n"
+    "Kept: the change history, each member's own privacy choices, and messages already "
     "posted in Discord.\n\n"
     "This cannot be undone."
 )
@@ -75,7 +80,7 @@ SUCCESS_TEXT = (
 
 FAILURE_TEXT = (
     "Not all of this server's data could be deleted. Some of it may already be gone. "
-    "Run **Delete Server Data** again to finish; anything already deleted is skipped."
+    f"Run **{NODE_LABEL}** again to finish; anything already deleted is skipped."
 )
 
 PRE_CHECK_SENTENCE = (

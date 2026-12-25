@@ -16,6 +16,7 @@ export type {
 } from "../_engine/api/types";
 // Also needed in local scope below - a `export type {...}` re-export does not bind.
 import type { FeatureStatus, PanelRole } from "../_engine/api/types";
+import type { HistoryCount, HistoryFeature, HistoryName } from "../_engine/api/history";
 
 export interface User extends SessionUser {
   // codex's backend always populates these; narrow them back to non-null.
@@ -272,7 +273,9 @@ export interface PendingSuggestion {
 export interface SuggestionsOverview {
   total: number;
   by_status: Record<string, number>;
+  /** The newest few, for the "Waiting on you" list; `pending_total` is the real count. */
   pending: PendingSuggestion[];
+  pending_total: number;
   /**
    * The configured suggestions channel. A Discord jump link needs a channel as
    * well as a message, and the suggestion documents only store the message.
@@ -297,6 +300,7 @@ export interface MembersOverview {
 
 export interface DropsOverview {
   enabled: boolean;
+  /** Messages posted in the tracked channels, whoever posted them: not drops posted. */
   this_month: number;
   all_time: number;
   /** Category order is stable so colours never move between renders. */
@@ -306,7 +310,7 @@ export interface DropsOverview {
 
 export interface ContentDoc {
   exists: boolean;
-  /** Guide pages, board responses, or 1/0 for the greeting. */
+  /** Guide pages, private responses, or 1/0 for the greeting. */
   count: number;
   updated_at: string | null;
   updated_by: string | null;
@@ -595,7 +599,8 @@ export const VALID_ACTIONS: Record<string, { description: string }> = {
 
 // ── Audit log ────────────────────────────────────────────────────────────
 
-export interface AuditLogEntry {
+/** An entry as stored, with the names the settings layout gives it (null: show what is stored). */
+export interface AuditLogEntry extends HistoryName {
   guild_id: string;
   actor_id: string;
   actor_name: string;
@@ -611,17 +616,19 @@ export interface AuditLogEntry {
 export interface AuditLogResponse {
   entries: AuditLogEntry[];
   next_cursor: string | null;
+  /** What the section filter lists: every settings feature, then the other named sections. */
+  features: HistoryFeature[];
 }
 
 /**
  * Totals over the whole audit log for one guild, independent of the page of
- * entries on screen. `by_source` and `by_section` only carry keys that actually
- * occur, so an untouched section is absent rather than zero.
+ * entries on screen. `by_source` and `by_feature` only carry what actually
+ * occurs, so an untouched feature is absent rather than zero.
  */
 export interface AuditLogSummary {
   total: number;
   by_source: Record<string, number>;
-  by_section: Record<string, number>;
+  by_feature: HistoryCount[];
   distinct_actors: number;
   oldest_at: string | null;
   retention_days: number;

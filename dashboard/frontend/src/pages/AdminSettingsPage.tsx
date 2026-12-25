@@ -6,6 +6,7 @@ import { PermissionSaveNotices, usePermissionSave } from "../_engine/components/
 import { useSwitchReadiness } from "../_engine/hooks/useSwitchReadiness";
 import type {
   Channel,
+  ContentOverview,
   GuildOverview,
   GuildSettings,
   Role,
@@ -40,6 +41,7 @@ import { LayoutRail, type RailBadge } from "../_engine/components/settings/Layou
 import { LayoutText, joinLayoutText } from "../_engine/components/settings/LayoutText";
 import { sectionErrors, sectionNotes, sectionProblems } from "../components/settings/requirements";
 import ContextColumn from "../components/settings/ContextColumn";
+import { DISABLED, ENABLED, NEEDS_SETUP, SET_UP } from "../components/settings/stateWords";
 import { SEARCH_WORDS, settingsRenderers } from "../components/settings/sections";
 import { refusedDraft, refusedShapeOf } from "../components/settings/refusedDraft";
 import { SAVE_COLOR_SETS, useColorSets } from "../components/settings/ColorSetsEditor";
@@ -169,65 +171,80 @@ function sectionOf(config: GuildSettings, section: SettingsSection): Record<stri
 // Rail badges
 // ---------------------------------------------------------------------------
 
+/** The panel's own title (`PANEL_TITLE` in admin/settings/panel_branding.py; owner ruling
+ *  2026-12-25, pinned equal by test_settings_layout.py). */
+const PAGE_TITLE = "Server Configuration";
+
+const ON_BADGE: RailBadge = { text: ENABLED, tone: "ok" };
+const OFF_BADGE: RailBadge = { text: DISABLED, tone: "" };
+const NEEDS_BADGE: RailBadge = { text: NEEDS_SETUP, tone: "warn" };
+
+/** The badge of a feature with no switch of its own. */
+function setUpBadge(ready: boolean): RailBadge {
+  return ready ? { text: SET_UP, tone: "ok" } : NEEDS_BADGE;
+}
+
 /**
  * What the rail badge says about a feature (null: none).
  *
- * "Set up" is the load-bearing one: switched on but missing something it
+ * "Needs setup" is the load-bearing one: switched on but missing something it
  * cannot run without, which is the state that looks fine and silently does
- * nothing.
+ * nothing. A feature with no switch of its own reads "Set up" or "Needs setup", by the
+ * overview strip's rule (`build_features` in services/overview.py). `board` is the saved
+ * board as the overview answers it; null while that is not known, and then no badge.
  */
-function railBadge(slug: Slug, d: GuildSettings): RailBadge | null {
+function railBadge(
+  slug: Slug,
+  d: GuildSettings,
+  board: ContentOverview["board"] | null,
+): RailBadge | null {
   switch (slug) {
     case "wyr_settings":
-      if (!d.wyr.enabled) return { text: "Off", tone: "" };
+      if (!d.wyr.enabled) return OFF_BADGE;
       return d.wyr.channel_id
-        ? { text: "On", tone: "ok" }
-        : { text: "Set up", tone: "warn" };
+        ? ON_BADGE
+        : NEEDS_BADGE;
     case "new_members":
-      // No "Set up" (round E2, owner ruling 2026-12-22): the greeting and the whitelist
+      // No "Needs setup" (round E2, owner ruling 2026-12-22): the greeting and the whitelist
       // have no switch, so an unset channel or role is simply off, never a gap.
-      return d.new_members.enabled ? { text: "On", tone: "ok" } : { text: "Off", tone: "" };
+      return d.new_members.enabled ? ON_BADGE : OFF_BADGE;
     case "suggestions":
-      return d.suggestions.channel_id
-        ? { text: "On", tone: "ok" }
-        : { text: "Off", tone: "" };
+      return setUpBadge(!!d.suggestions.channel_id);
     case "updates_drops":
-      if (!d.drops.enabled) return { text: "Off", tone: "" };
+      if (!d.drops.enabled) return OFF_BADGE;
       return d.drops.channel_id
-        ? { text: "On", tone: "ok" }
-        : { text: "Set up", tone: "warn" };
+        ? ON_BADGE
+        : NEEDS_BADGE;
     case "announcements":
-      if (!d.announcement.thread_auto_create) return { text: "Off", tone: "" };
-      return d.announcement.channel_id
-        ? { text: "On", tone: "ok" }
-        : { text: "Set up", tone: "warn" };
+      // Thread Auto-Create is one of its settings, not its switch.
+      return setUpBadge(!!d.announcement.channel_id);
+    case "board_settings":
+      return board ? setUpBadge(board.exists && !!board.posted_channel_id) : null;
     case "guide_settings":
-      return d.guide.enabled ? { text: "On", tone: "ok" } : { text: "Off", tone: "" };
+      return d.guide.enabled ? ON_BADGE : OFF_BADGE;
     case "trackers": {
       const tagOn = d.tag_tracker.enabled;
       const boostOn = d.boost.enabled;
-      if (!tagOn && !boostOn) return { text: "Off", tone: "" };
+      if (!tagOn && !boostOn) return OFF_BADGE;
       // Only the role is needed: the tag text is filled in by the bot (2026-11-20).
       const tagGap = tagOn && !d.tag_tracker.role_id;
       const boostGap = boostOn && !d.boost.channel_id;
       return tagGap || boostGap
-        ? { text: "Set up", tone: "warn" }
-        : { text: "On", tone: "ok" };
+        ? NEEDS_BADGE
+        : ON_BADGE;
     }
-    case "admin_roles": {
-      const count = (d.roles.admin_role_ids ?? []).length;
-      return { text: String(count), tone: count > 0 ? "ok" : "" };
-    }
+    case "admin_roles":
+      return setUpBadge((d.roles.admin_role_ids ?? []).length > 0);
     case "holiday_art":
       // On when never set, as the bot reads it (utils/holiday_art.py).
       return d.server.holiday_art_enabled !== false
-        ? { text: "On", tone: "ok" }
-        : { text: "Off", tone: "" };
+        ? ON_BADGE
+        : OFF_BADGE;
     case "embed_settings":
-      // No "Set up": with no tier holding a role, /embed create still works for admins.
-      return d.embed.enabled ? { text: "On", tone: "ok" } : { text: "Off", tone: "" };
+      // No "Needs setup": with no tier holding a role, /embed create still works for admins.
+      return d.embed.enabled ? ON_BADGE : OFF_BADGE;
     default:
-      // The Info Board and Delete Server Data hold no settings of their own.
+      // Delete Server Data holds no settings of its own.
       return null;
   }
 }
@@ -416,7 +433,7 @@ export default function AdminSettingsPage() {
         <div className="page">
           <DashHero
             eyebrow={guildName ?? "Server"}
-            title="Server Settings"
+            title={PAGE_TITLE}
             sub="Configure screening, knowledge base, and permissions for this server."
           />
           <AdminNav guildId={guildId} />
@@ -434,7 +451,7 @@ export default function AdminSettingsPage() {
         <div className="page">
           <DashHero
             eyebrow={guildName ?? "Server"}
-            title="Server Settings"
+            title={PAGE_TITLE}
             sub="Configure screening, knowledge base, and permissions for this server."
           />
           <AdminNav guildId={guildId} />
@@ -642,7 +659,7 @@ export default function AdminSettingsPage() {
       <div className="page">
         <DashHero
           eyebrow={guildName ?? "Server"}
-          title="Server Settings"
+          title={PAGE_TITLE}
           sub="Configure screening, knowledge base, and permissions for this server."
         />
         <AdminNav guildId={guildId} />
@@ -683,7 +700,7 @@ export default function AdminSettingsPage() {
               badge={(key) => {
                 const feature = features.find((f) => f.key === key);
                 const dirty = feature ? entryDirty(feature) : false;
-                return dirty ? { text: "Unsaved", tone: "warn" } : railBadge(key, draft);
+                return dirty ? { text: "Unsaved", tone: "warn" } : railBadge(key, draft, overview?.content?.board ?? null);
               }}
               after={{
                 main: auditMatches ? (
@@ -784,6 +801,7 @@ export default function AdminSettingsPage() {
           <aside className="set-ctx" aria-label="Current state">
             <ContextColumn
               slug={slug}
+              feature={active}
               draft={draft}
               channels={channels}
               roles={roles}

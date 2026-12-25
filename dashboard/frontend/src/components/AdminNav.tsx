@@ -9,7 +9,7 @@ function navClass({ isActive }: { isActive: boolean }) {
  *  back link returns there instead of to the settings hub.
  *
  *  A query parameter rather than router state on purpose: the settings and audit
- *  log pages rewrite their own query string (`?s=`, `?section=`), which would
+ *  log pages rewrite their own query string (`?s=`, `?feature=`), which would
  *  drop router state but merges into existing parameters, and the vendored
  *  FeatureStrip only takes a plain href string. */
 export function fromOverview(path: string): string {

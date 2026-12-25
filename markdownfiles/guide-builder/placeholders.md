@@ -1,4 +1,4 @@
-# Guide Builder - Placeholders
+# Guide JSON Builder - Placeholders
 
 Placeholders are short words in curly braces that the bot swaps out for real
 information when somebody opens the guide. Type them into your text exactly as

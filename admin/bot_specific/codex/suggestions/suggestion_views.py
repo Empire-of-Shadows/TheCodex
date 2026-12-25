@@ -80,7 +80,7 @@ def format_suggestion_status(stats: Dict[str, Any], guild: discord.Guild) -> str
 
     sections: list[str] = [
         f"**Server:** {discord.utils.escape_markdown(guild.name)}\n"
-        f"**Channel:** {channel_display}\n"
+        f"**Suggestion Channel:** {channel_display}\n"
         f"**Total Suggestions:** {total_suggestions}\n"
         f"**Total Votes Cast:** {total_votes}"
     ]

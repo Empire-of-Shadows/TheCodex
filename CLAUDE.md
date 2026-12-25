@@ -809,6 +809,81 @@ TheHost's; unset means every house press reads as unavailable.
   (every literal left is in `DASHBOARD_OWN_DESCRIPTIONS`), a described group without an
   intro and a both-sided entry without a shared description that is not in
   `NO_SHARED_DESCRIPTION`.
+- **Every list of choices comes from the settings layout too** (round J2, 2026-12-25, same
+  owner ruling; the words ruled 2026-12-25: neutral, the same on both sides). An entry both
+  sides offer as a choice declares `options` in `storage/settings/layout.py` (`Option(value,
+  label, description, default)`, values in their stored type; `multiple=True` for Question
+  Types). Panel nodes take `_options("feature/item")` (`admin.layout.panel_options`), the
+  dashboard's renderers `textOptions(t.options)` / `numberOptions(t.options)`, and any other
+  text naming a stored value `option_labels("feature/item")` (`wyr_bank.FORMAT_LABELS`, the
+  status views' archive, question source and, since round J4, WYR Category lines).
+  `default=True` only where the panel has always marked the default (Question
+  Types, Where Questions Come From, Suggestions Per Member): the engine finds a default by
+  the " (Default)" the helper adds, and the summary line and the configured count follow it.
+  Never write a list in a node, a renderer or `options.ts`. On/off settings declare none:
+  the panel's choice reads "Enabled" / "Disabled" (Holiday Artwork too), the dashboard draws
+  a checkbox. The dashboard shows an option's description under the select, or under its
+  checkbox. `components/overview/format.ts` still writes the three question type names (its
+  pages get no layout), pinned to the layout by `test_settings_layout.py`, which also fails
+  on a literal list; `test_round_j2_codex.py` pins the panel against a recording from
+  before the round and draws the real renderers.
+- **The Change History page is named from the settings layout, when it is read** (round J3,
+  2026-12-25, same owner ruling). Audit entries are stored as they always were: the panel as
+  (menu key, node key), a flow under its `audit_section`, the dashboard as (config section,
+  dotted path), Color Sets as (`embed_settings`, `color_tiers`) from both. No migration, and
+  do not change a writer to "fix" a name. `dashboard/routers/audit_log.py` names each entry
+  through the dashboard engine's `ChangeHistory(LAYOUT, sections={"discord": ...})`:
+  `feature`, `feature_label`, `setting_label` beside the stored `section` and `key`;
+  `?feature=<layout feature key>` (it replaced `?section=`, no alias) finds both sides'
+  changes; the list answers `features` (the filter's options) and the summary `by_feature`.
+  What the layout does not know is shown and counted under its stored names. An entry in
+  `layout.py` carries `history=((section, key),)` ONLY where its pair cannot be derived: the
+  two WYR flows that audit under "wyr", the five Tier N Limit nodes (their node key is
+  `tier_N_limit`, their place `tier_N`) and the two embed maps a dashboard save records as
+  one change. `test_round_j3_codex.py` walks the panel tree, the flows and every key the
+  settings save accepts, and fails on a pair that does not resolve to its entry and on a
+  writer of the history it does not list. The panel stores role and channel ids as integers
+  in an entry's old and new values, so the route hands ids out through the engine's
+  `json_safe`; any new route answering stored values must too.
+- **A status readout names a setting by the settings layout, and a switch reads Enabled or
+  Disabled** (round J4, 2026-12-25, same owner ruling). Panel View Status bodies, bespoke
+  screens and summary lines read `label("feature/item")` or, for a value stored inside an
+  entry, `part_label(path, "section.key")` (`storage/settings/layout.py`), a picked value
+  through `option_labels(path)`; the manifest's lock lines read their feature's label. On the
+  dashboard `ContextColumn.tsx` reads the payload (`settingName(path)`, `itemName(key)`,
+  `choice` / `numberChoice`) and `components/settings/stateWords.ts` holds the two words; the
+  overview gets no layout payload, so `build_features` answers labels in its details and
+  `AdminOverview.tsx` takes a feature's name from the strip it was sent (`featureLabel`). The
+  strip's words are passed to the engine's `FeatureStrip` (`stateWords`). "On" / "Off" and
+  "Yes" / "No" stay only for facts that are no switch (`NOT_A_SWITCH_STATE` in
+  `test_settings_layout.py`, and what a member may do on the member overview). Written out,
+  because the layout is out of reach, and pinned by that test: "Suggestion Channel" in the
+  engine's codex-only suggestion view, and "Whitelisted Members" (a panel-only entry) in the
+  context column. "Greeting Messages" and "Whitelist" are computed states with no entry.
+  Counts say what they count: the drops tracker counts every message in the tracked channels,
+  `suggestions.pending` is a short list and `pending_total` the count, and the strip judges
+  Updates & Drops by its Drops Channel. The Updates & Drops switch sits on the Drops Channel's
+  screen, so its press passes `_after_write(..., key="updates_drops")`; a bespoke screen that
+  holds another entry's switch must do the same (`test_round_j3_codex.py` presses each).
+- **A screen, form or page that edits one layout entry is titled with that entry's name**
+  (round J5, 2026-12-25, owner rulings). A header is `f"## {label(...)}"`; a form's title is the
+  engine's "Set <label>" (leave `modal_title` out) or the label itself, and its box's label the
+  entry's or the part's. An instruction names a button as it is drawn: the engine draws
+  "Upload <label>", so `layout.py` builds the upload texts from the same constant as the label.
+  The dashboard's page is `PAGE_TITLE`, equal to `PANEL_TITLE`; the builders' names
+  (`components/builder/builderNames.ts`) and the usage features' (`featureLabels.ts`) are
+  written out, since those pages get no layout, and pinned by `test_settings_layout.py`, as
+  are the builders' Docs pages (`markdownfiles/`, drawn inside the builder page: include them
+  in any name sweep).
+  A feature with no switch of its own (Suggestions, Info Board, Announcements, Panel Access
+  Roles) is never Enabled or Disabled: it reads "Set up" or "Needs setup", by one rule in
+  `railBadge` (`AdminSettingsPage.tsx`) and `build_features` (`NO_SWITCH_FEATURES`, the
+  engine strip's `state_word`), which one test drives over the same servers; change both
+  together. The Info Board is set up when built and posted, the others when their channel or a
+  role is set. Trackers and Holiday Artwork have no feature switch either but keep Enabled /
+  Disabled: their parts are switches. A tracker's part is stored in the change history as the
+  dashboard stores it (`audit_section` "tag_tracker" / "boost", `key="tag_tracker.role_id"`);
+  entries stored under ("trackers", "tag_tracker") before still resolve.
 - **Modal submits: respond with `modal_interaction.response.edit_message(...)`.** UPDATE_MESSAGE
   is legal because every panel modal opens from a component on message 2. Do **not** copy
   `_handle_inline_modal`'s pattern of deferring the modal interaction and then calling

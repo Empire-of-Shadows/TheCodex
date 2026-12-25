@@ -23,13 +23,14 @@ from __future__ import annotations
 import discord
 
 from storage.log import get_logger
-from storage.settings.layout import describe, label as layout_label
+from storage.settings.layout import LAYOUT, describe, label as layout_label
 
 from Features.daily.wyr_bank import FORMAT_LABELS
 from Features.daily.wyr_question_form import QuestionFormModal
 from Features.daily.wyr_schema import build_import_template, validate_wyr_import_schema
 
 from ..flow import PanelFlow
+from ..layout import panel_options
 from ..views.panel_engine import ActionContext, PanelNode
 from ..views.wyr_question_views import (
     build_add_question_view,
@@ -291,15 +292,6 @@ WYR_QUESTION_SOURCE_CONFIG = PanelNode(
 )
 
 
-#: How many suggestions one member may have waiting at once.
-_MAX_PENDING_OPTIONS = [
-    ("1", "1"),
-    ("2", "2"),
-    ("3", "3 (Default)"),
-    ("5", "5"),
-    ("10", "10"),
-]
-
 # What posting a submission for review exercises (an embed plus the Approve/Decline
 # view, ``Features/daily/WYR.py``, whose ``except`` turns a failure into a log line and a
 # False) is declared once, in the permission manifest: feature ``wyr_submissions`` on
@@ -352,7 +344,8 @@ WYR_MAX_PENDING_CONFIG = PanelNode(
     label=layout_label(f"{_SUBMISSIONS_PATH}/wyr_max_pending"),
     kind="option_select",
     description=describe(f"{_SUBMISSIONS_PATH}/wyr_max_pending"),
-    options=_MAX_PENDING_OPTIONS,
+    # How many suggestions one member may have waiting at once.
+    options=panel_options(LAYOUT.find(f"{_SUBMISSIONS_PATH}/wyr_max_pending")),
     get_values=WYRQuestionActions.get_max_pending_as_list,
     set_values=WYRQuestionActions.set_max_pending_from_list,
     min_values=1,
@@ -541,7 +534,7 @@ async def _run_post_now(cog, interaction: discord.Interaction,
     from ..views.base import AdminLayoutBuilder, build_notice_layout, readonly_container
 
     builder = AdminLayoutBuilder()
-    builder.add_header("## Post a Question Now")
+    builder.add_header(f"## {layout_label(f'{_BANK_PATH}/wyr_post_now')}")
     builder.add_item(readonly_container(discord.ui.TextDisplay(
         "Posts the next question straight away, outside the daily schedule.\n"
         "It counts toward the rotation, so it will not come back tomorrow."

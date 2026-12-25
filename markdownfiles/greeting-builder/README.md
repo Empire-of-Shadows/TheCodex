@@ -1,4 +1,4 @@
-# Greeting Builder - Getting Started
+# Greeting Message Builder - Getting Started
 
 This is the message your server posts when somebody new joins. You design it
 here, the bot sends it to your greeting channel the moment a member walks in.
@@ -11,15 +11,16 @@ maybe the new member's avatar, and a few buttons that help them get started.
 Two things have to be true:
 
 1. You have designed a message here and pressed **Save**.
-2. A greeting channel is set for your server (Admin panel, New Members section).
+2. A Greeting Channel is set for your server (Admin panel, New Members section).
 
 If either is missing, joins happen quietly and no greeting is posted.
 
 ## A tour of the screen
 
 **Top bar**
-- **Guide / Greeting / Board** - switches between the three builders. Your work in
-  the others is kept, so you can flip back and forth freely.
+- **Guide JSON Builder / Greeting Message Builder / Board Builder** - switches between
+  the three builders. Your work in the others is kept, so you can flip back and
+  forth freely.
 - **Accent** - the color of the stripe down the left edge of the message.
 - **Import JSON / Export JSON** - save a backup to your computer, or load one back
   in. Handy for copying a design between servers.

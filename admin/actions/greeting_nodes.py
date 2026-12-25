@@ -218,14 +218,14 @@ class _GreetingTestFlow(PanelFlow):
         member = self._target_member()
         greeted = member.mention if member is not None else "*nobody selected*"
         on_join = (
-            "On" if greeting_is_on(settings)
-            else "Off - real joins are not greeted, but this test still sends"
+            "Enabled" if greeting_is_on(settings)
+            else "Disabled - real joins are not greeted, but this test still sends"
         )
         builder.add_item(editable_container(
             discord.ui.TextDisplay(
                 f"**Posting in:** {channel.mention}\n"
                 f"**Greeting:** {greeted}\n"
-                f"**Greetings on join:** {on_join}"
+                f"**Greeting Messages:** {on_join}"
             ),
             self._member_select_row(),
         ))

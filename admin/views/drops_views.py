@@ -12,7 +12,7 @@ from typing import Callable, Awaitable, Dict, Any, Optional, Sequence, Tuple
 
 from .base import AdminLayoutBuilder, cid, notice_blocks, readonly_container, editable_container
 from .tracker_views import CLEAR_STILL_WORKS
-from storage.settings.layout import describe
+from storage.settings.layout import describe, label
 
 
 TRACKER_CATEGORIES = ("Updates", "Free", "Prime")
@@ -67,7 +67,7 @@ def build_drops_channel_view(
 
     status_display = "✅ Enabled" if enabled else "❌ Disabled"
 
-    builder.add_header("## Drops Channel")
+    builder.add_header(f"## {label('updates_drops/drops_channel')}")
     builder.add_item(readonly_container(discord.ui.TextDisplay(
         DROPS_CHANNEL_HIDDEN_TEXT if channel_hidden
         else describe("updates_drops/drops_channel")
@@ -75,7 +75,7 @@ def build_drops_channel_view(
 
     if channel_hidden:
         hidden_items: list[discord.ui.Item] = [
-            discord.ui.TextDisplay(f"**Status:** {status_display}"),
+            discord.ui.TextDisplay(f"**{label('updates_drops')}:** {status_display}"),
         ]
         if on_toggle is not None:
             toggle_btn = discord.ui.Button(
@@ -118,8 +118,8 @@ def build_drops_channel_view(
     select_row.add_item(channel_select)
 
     status_text = (
-        f"**Current Channel:** {channel_display}\n"
-        f"**Status:** {status_display}"
+        f"**{label('updates_drops/drops_channel')}:** {channel_display}\n"
+        f"**{label('updates_drops')}:** {status_display}"
     )
     if channel_locked:
         status_text += f"\n\n{channel_locked}"
@@ -198,7 +198,7 @@ def build_drops_tracker_view(
     tracker_channels = settings.get("drops_tracker_channels", {})
 
     if hidden:
-        builder.add_header("## Tracked Channels")
+        builder.add_header(f"## {label('updates_drops/drops_tracker')}")
         builder.add_item(readonly_container(discord.ui.TextDisplay(
             describe("updates_drops/drops_tracker")
         )))
@@ -223,7 +223,7 @@ def build_drops_tracker_view(
             display = "Not configured"
         lines.append(f"- **{category}:** {display}")
 
-    builder.add_header("## Tracked Channels")
+    builder.add_header(f"## {label('updates_drops/drops_tracker')}")
     builder.add_item(readonly_container(discord.ui.TextDisplay(
         describe("updates_drops/drops_tracker")
     )))
@@ -343,9 +343,11 @@ def format_drops_status(overview: Dict[str, Any], guild: discord.Guild) -> str:
 
     return (
         f"**Server:** {guild.name}\n"
-        f"**Drops Posting Channel:** {drops_display}\n"
-        f"**Status:** {enabled_display}\n"
-        f"**Daily Post Time:** {schedule_display}\n\n"
-        "**Tracked Channels:**\n" + "\n".join(tracker_lines) + "\n"
-        "**Statistics (Guild):**\n" + "\n".join(stats_lines)
+        f"**{label('updates_drops')}:** {enabled_display}\n"
+        f"**{label('updates_drops/drops_channel')}:** {drops_display}\n"
+        f"**{label('updates_drops/drops_schedule')}:** {schedule_display}\n\n"
+        f"**{label('updates_drops/drops_tracker')}:**\n" + "\n".join(tracker_lines) + "\n"
+        # Every message in a tracked channel is counted (Features/updates-drops/
+        # drops-tracker.py), not only drops, so the counts are named for that (round J4).
+        "**Posts in Tracked Channels:**\n" + "\n".join(stats_lines)
     )

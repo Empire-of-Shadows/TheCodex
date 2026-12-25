@@ -10,8 +10,11 @@ from typing import Any, Dict
 
 import discord
 
-# Archive option labels used by the status view
-_ARCHIVE_LABELS = {60: "1 Hour", 1440: "1 Day", 4320: "3 Days", 10080: "1 Week"}
+from storage.settings.layout import label, option_labels
+
+# Archive option labels used by the status view: the setting's own choices.
+_ARCHIVE_LABELS = option_labels("announcements/ann_settings/ann_thread_archive")
+_THREADS = "announcements/ann_settings"
 
 
 def format_announcement_status(overview: Dict[str, Any], guild: discord.Guild) -> str:
@@ -39,10 +42,12 @@ def format_announcement_status(overview: Dict[str, Any], guild: discord.Guild) -
 
     return (
         f"**Server:** {guild.name}\n"
-        f"**Channel:** {channel_display}\n"
-        f"**Thread Auto-Create:** {'Enabled' if thread_auto_create else 'Disabled'}\n"
-        f"**Thread Name Format:** `{thread_name_format}`\n"
-        f"**Welcome Message:** {welcome_display}\n"
-        f"**Auto-Archive:** {archive_label}\n"
-        f"**Auto-Delete Threads:** {'Enabled' if auto_delete else 'Disabled'}"
+        f"**{label('announcements/ann_channel')}:** {channel_display}\n"
+        f"**{label(f'{_THREADS}/ann_thread_auto_create')}:** "
+        f"{'Enabled' if thread_auto_create else 'Disabled'}\n"
+        f"**{label(f'{_THREADS}/ann_thread_name_format')}:** `{thread_name_format}`\n"
+        f"**{label(f'{_THREADS}/ann_thread_welcome')}:** {welcome_display}\n"
+        f"**{label(f'{_THREADS}/ann_thread_archive')}:** {archive_label}\n"
+        f"**{label(f'{_THREADS}/ann_auto_delete')}:** "
+        f"{'Enabled' if auto_delete else 'Disabled'}"
     )

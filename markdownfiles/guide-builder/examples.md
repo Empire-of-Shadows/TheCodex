@@ -1,4 +1,4 @@
-# Guide Builder - Examples
+# Guide JSON Builder - Examples
 
 Layouts you can copy. Save any of these as a `.json` file and use **Import JSON**
 in the top bar to load it, then edit it in the builder like anything else.
