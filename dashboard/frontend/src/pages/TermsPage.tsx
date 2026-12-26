@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { User } from "../api/types";
 import AppHeader from "../components/AppHeader";
+import { DAILY_QUESTIONS } from "../components/dailyQuestions";
 import { DashHero } from "../_engine/components/DashHero";
 
 const EFFECTIVE_DATE = "May 25, 2026";
@@ -43,7 +44,7 @@ export default function TermsPage() {
           <h2 className="section-title" style={{ marginTop: 0 }}>2. The service</h2>
           <p>
             TheCodex is a multi-server Discord server-guide and FAQ bot with natural-language
-            search, alongside community features including Would-You-Rather prompts, a suggestion
+            search, alongside community features including {DAILY_QUESTIONS}, a suggestion
             system, and server-boost tracking. It includes a web dashboard for viewing stats and
             configuring servers. The bot is designed to work in any Discord server, not only
             Empire of Shadows.
@@ -68,7 +69,7 @@ export default function TermsPage() {
         <section className="section card">
           <h2 className="section-title" style={{ marginTop: 0 }}>4. User-submitted content</h2>
           <p>
-            Some features let you submit content, such as suggestions and Would-You-Rather votes.
+            Some features let you submit content, such as suggestions and {DAILY_QUESTIONS} votes.
             You are responsible for what you submit, and it must follow these terms, the Discord
             Terms of Service, and the rules of the server you are in.
           </p>

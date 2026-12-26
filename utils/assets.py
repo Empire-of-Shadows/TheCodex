@@ -103,9 +103,9 @@ def system_asset(filename: str) -> Optional[Path]:
 # ---------------------------------------------------------------------------
 
 ART_WYR_DAILY = "wyr/wyr_daily.gif"              # the question post (WYR.py, daily and Post a Question Now)
-ART_WYR_RESULTS = "wyr/wyr_results.png"          # /wyr results and the Show Results button
-ART_WYR_LEADERBOARD = "wyr/wyr_leaderboard.png"  # /wyr leaderboard
-ART_WYR_SUBMITTED = "wyr/wyr_submitted.gif"      # "Sent for review." after a /wyr submit
+ART_WYR_RESULTS = "wyr/wyr_results.png"          # /question results and the Show Results button
+ART_WYR_LEADERBOARD = "wyr/wyr_leaderboard.png"  # /question leaderboard
+ART_WYR_SUBMITTED = "wyr/wyr_submitted.gif"      # "Sent for review." after a /question submit
 ART_GUIDE_SEARCH = "guide/guide_search.gif"      # the guide's search results (Features/Guide/guide.py)
 ART_GUIDE_HOME = "guide/guide_home.png"          # "How to Use the Server Guide" (Features/Guide/guide.py)
 ART_BOOST = "system/boost_celebrate.gif"         # the "Server Boosted" post (boost_tracker.py)

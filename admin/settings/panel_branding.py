@@ -14,6 +14,8 @@ Fields (re-exported through bindings.py):
     OVERVIEW_FOOTER:    Optional tagline/footer text. Empty string disables it.
 """
 
+from storage.settings.layout import label
+
 SETUP_GUIDE_TEXT = (
     "**Quick Setup Guide**\n"
     "Configure these areas in order - later features depend on the earlier ones.\n"
@@ -33,7 +35,7 @@ SETUP_GUIDE_TEXT = (
     "**3\\. Enable a Feature**\n"
     "Open a feature and press **Enable**: its channel and other settings show once it "
     "is on. Then pick where it posts.\n"
-    "- **WYR Channel** - questions only post once it is set.\n"
+    f"- **{label('wyr_settings/wyr_channel')}** - questions only post once it is set.\n"
     "- **Greeting Channel** - greetings only send once it is set.\n"
     "- **Drops Channel**, **Announcement Channel**, **Suggestion Channel**, "
     "**Guide Channel** - set per feature you want enabled.\n"

@@ -11,6 +11,7 @@ import type { User } from "../api/types";
 import type { Guild as PickerGuild } from "../_engine/api/types";
 import AppHeader from "../components/AppHeader";
 import ServerPrivacyChoices, { changedSwitches } from "../components/ServerPrivacyChoices";
+import { DAILY_QUESTIONS } from "../components/dailyQuestions";
 import { DashHero } from "../_engine/components/DashHero";
 import ServerPicker from "../_engine/components/overview/ServerPicker";
 import { Rule, Tile } from "../_engine/components/overview/Tile";
@@ -43,7 +44,7 @@ type Feature = "wyr" | "suggestions" | "boosts" | "member_snapshot";
 const FEATURES: { key: Feature; label: string; description: string }[] = [
   {
     key: "wyr",
-    label: "Pause Would You Rather",
+    label: `Pause ${DAILY_QUESTIONS}`,
     description:
       "Your votes will be acknowledged but not counted, and you will not be able to submit questions.",
   },
@@ -368,7 +369,7 @@ export default function PrivacyPage() {
               Download a JSON file with everything Codex holds for you in {scopeLabel}:
             </p>
             <ul className="ov-body" style={{ margin: 0, paddingLeft: "1.1rem" }}>
-              <li>Would You Rather votes and the questions you submitted</li>
+              <li>{DAILY_QUESTIONS} votes and the questions you submitted</li>
               <li>Suggestions you sent and the votes you cast on other suggestions</li>
               <li>Your notification preferences</li>
               <li>Your member profile snapshots</li>
@@ -402,7 +403,7 @@ export default function PrivacyPage() {
 
           <Tile span={6} title="Delete your data">
             <p className="ov-body">
-              Permanently removes your Would You Rather votes and question submissions,
+              Permanently removes your {DAILY_QUESTIONS} votes and question submissions,
               your suggestions and suggestion votes, your notification preferences, your
               member profile snapshots, your boost history, the count of new-account
               messages the bot sent you, your right to edit embeds you just made and any
@@ -570,7 +571,7 @@ function DeleteConfirm({
           Delete your data in {scopeLabel}?
         </h2>
         <p id="privacy-delete-message" className="confirm-message">
-          This removes your Would You Rather votes and question submissions, your
+          This removes your {DAILY_QUESTIONS} votes and question submissions, your
           suggestions and suggestion votes, your notification preferences, your member
           profile snapshots, your boost history, the count of new-account messages the
           bot sent you, your right to edit embeds you just made and any embed you started

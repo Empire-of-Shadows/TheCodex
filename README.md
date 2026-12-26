@@ -71,7 +71,7 @@ question, and runs a suggestion box.
 </td>
 <td width="50%" valign="top">
 
-### Daily questions
+### Daily Questions
 - A daily Would You Rather, poll (up to 5 options) or open question, at the time and timezone you
   set, each with its own discussion thread and an optional ping role.
 - Voting buttons that survive restarts, results, a leaderboard, and member submissions with
@@ -109,7 +109,7 @@ question, and runs a suggestion box.
 | *Mention the bot* | Everyone | Search the server guide. |
 | `/suggest` | Everyone | Submit a suggestion, or open a form to write one. |
 | `/suggestions` | Everyone | Browse and search suggestions. |
-| `/wyr submit` `stats` `notify` `results` `leaderboard` | Everyone | Daily questions: submit one, see stats, toggle the ping, see results and rankings. |
+| `/question submit` `stats` `notify` `results` `leaderboard` | Everyone | Daily Questions: submit one, see stats, toggle the ping, see results and rankings. |
 | `/drop` | Everyone | Browse current Prime Gaming drops. |
 | `/embed create` `edit` `colors` `features` | By role | Build and edit embeds. What you can use depends on your roles. |
 | **Clone Embed** (right-click a message) | Manage Messages | Copy an existing embed into the editor. |
@@ -122,7 +122,7 @@ There is no `/guide` command: mention the bot instead.
 ## Getting started
 
 1. [Add TheCodex to your server](https://discord.com/oauth2/authorize?client_id=1372808379000684584).
-2. Run `/admin panel` and switch on the features you want: guide, screening, daily questions,
+2. Run `/admin panel` and switch on the features you want: guide, screening, Daily Questions,
    suggestions, announcements, drops.
 3. Build your guide, info board and welcome message on the
    [dashboard](https://codex.eosofficial.club) with the drag-and-drop builder.
@@ -159,7 +159,7 @@ login as every Empire of Shadows site.
 | View Channels, Send Messages, Embed Links | Guides, boards, questions, suggestions. |
 | Read Message History | Finding and updating its own boards, questions and embeds. |
 | Create Public Threads, Send Messages in Threads | Suggestion, question and announcement threads. |
-| Attach Files | Optional in effect. Puts the crest pictures on `/help`, the Would You Rather posts and replies, suggestion posts (a crest for each status), the guide's "How to Use" screen and search results, the Free Gaming Drops list, the "Server Boosted" post and the `/privacy` panel. Without it every one of those is still sent, just without the picture. |
+| Attach Files | Optional in effect. Puts the crest pictures on `/help`, the daily question posts and replies, suggestion posts (a crest for each status), the guide's "How to Use" screen and search results, the Free Gaming Drops list, the "Server Boosted" post and the `/privacy` panel. Without it every one of those is still sent, just without the picture. |
 
 The invite link asks for exactly the permissions above, none of which lets the bot change your
 server. The ones below are not part of the invite. Grant one to the bot's role only if you want

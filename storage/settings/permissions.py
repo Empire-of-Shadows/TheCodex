@@ -64,7 +64,7 @@ INSTALL_PERMISSIONS_VALUE = 309237763072
 # warning, never a refusal).
 WYR = Feature(
     key="wyr",
-    label="WYR Settings",
+    label=label("wyr_settings"),
     when=(Switch("wyr.enabled"),),
     channels=(
         ChannelNeed(
@@ -76,19 +76,22 @@ WYR = Feature(
                 "create_public_threads",
                 "send_messages_in_threads",
             ),
-            label="WYR Channel",
+            label=label("wyr_settings/wyr_channel"),
         ),
     ),
     roles=(
-        RoleNeed(setting="wyr.ping_role_id", use="assign", label="WYR Ping Role"),
-        RoleNeed(setting="wyr.ping_role_id", use="ping", label="WYR Ping Role"),
+        RoleNeed(setting="wyr.ping_role_id", use="assign",
+                 label=label("wyr_settings/wyr_ping_role")),
+        RoleNeed(setting="wyr.ping_role_id", use="ping",
+                 label=label("wyr_settings/wyr_ping_role")),
     ),
     # WYR switches on needing nothing picked (round E1, 2026-12-22): with no channel the
     # daily post is skipped (Features/daily/WYR.py _evaluate_guild_due, :1145).
     pending=(
         Pending(
             settings=("wyr.channel_id",),
-            text="Pick a **WYR Channel**: no question is posted until one is set.",
+            text=(f"Pick a **{label('wyr_settings/wyr_channel')}**: no question is posted until "
+                  "one is set."),
         ),
     ),
 )
@@ -108,7 +111,7 @@ WYR_SUBMISSIONS = Feature(
         ),
     ),
     # Suggestions switch on needing nothing picked (round E1, 2026-12-22): with neither a
-    # review channel nor a reviewer role, /wyr submit tells the member nobody reviews yet
+    # review channel nor a reviewer role, /question submit tells the member nobody reviews yet
     # and stores nothing (Features/daily/WYR.py :410).
     pending=(
         Pending(
@@ -414,7 +417,7 @@ LOCKS = (
             "wyr.thread_starter_message_open",
         ),
     ),
-    # Member Suggestions run whatever WYR's own switch says (/wyr submit reads only its
+    # Member Suggestions run whatever WYR's own switch says (/question submit reads only its
     # own switch), so they are their own feature: their switch is never locked by WYR's.
     SettingsLock(
         switch="wyr.submissions_enabled",

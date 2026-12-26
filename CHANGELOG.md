@@ -3,11 +3,21 @@
 ## [Unreleased] - 2026-12-26 (one word for a setting that is not set)
 
 ### Changed
+- **A Guide that is switched on no longer reads "Needs setup" on the dashboard.** With no guide
+  of your own written, the bot serves its starter guide, so the overview and the settings page
+  now read "Enabled" with "Starter guide, not yet edited".
 - **A setting that has no value yet now always reads "Not set",** in the admin panel and on the
   dashboard. The same empty channel or role used to read "Not configured", "Not assigned" or
   "-- not set --" depending on the screen. A list with nothing in it still reads "Empty". Only
   the words changed, no setting did. The Info Board's line on the panel's first screen follows
   it too: with no board built it reads "Not set", as the board's own page does.
+- **The daily question feature is now called "Daily Questions" everywhere:** in the admin panel,
+  on the dashboard, in `/help`, in `/privacy` and on the privacy pages. "Would You Rather" is the
+  name of one of its question types, beside questions with answers and open-ended ones. Its
+  settings follow: "Question Channel", "Question Ping Role", "Question Schedule", "Question
+  Category", "Thread Settings" and "Cleanup". Your settings, votes and stats are unchanged.
+- **The `/wyr` commands are now `/question`:** `/question submit`, `stats`, `notify`, `results`
+  and `leaderboard` do what they did before. `/wyr` itself is gone.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 

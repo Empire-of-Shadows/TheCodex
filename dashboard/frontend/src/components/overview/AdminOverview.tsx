@@ -34,6 +34,7 @@ import {
   formatShortDate,
 } from "../../_engine/format";
 import { fromOverview } from "../AdminNav";
+import { DAILY_QUESTIONS } from "../dailyQuestions";
 import { featureGroupLabel } from "../staff/featureLabels";
 import { DISABLED, ENABLED } from "../settings/stateWords";
 import { BUILDER_NAMES } from "../builder/builderNames";
@@ -98,6 +99,7 @@ export default function AdminOverview({ overview }: { overview: GuildOverview })
         guildId={guildId}
         content={overview.content}
         boardSavedLabel={overview.labels.board_last_saved}
+        guideStarterLabel={overview.labels.guide_starter}
       />
       <QuestionHealth guildId={guildId} wyr={overview.wyr} settingsLabel={wyrLabel} />
       <Suggestions
@@ -198,7 +200,7 @@ function TodaysQuestion({
         }
       >
         <p className="ov-body">
-          Daily questions are switched off, so nothing is being posted in this server.
+          {DAILY_QUESTIONS} are switched off, so nothing is being posted in this server.
         </p>
       </Tile>
     );
@@ -382,10 +384,12 @@ function ServerContent({
   guildId,
   content,
   boardSavedLabel,
+  guideStarterLabel,
 }: {
   guildId: string;
   content: ContentOverview | null;
   boardSavedLabel: string;
+  guideStarterLabel: string;
 }) {
   if (!content) {
     return (
@@ -408,7 +412,7 @@ function ServerContent({
       <div className="ov-cols ov-cols--3">
         <div>
           <Stat small value={formatCount(content.guide.count)} label="Guide pages" />
-          <EditedLine doc={content.guide} missing="No guide written yet" />
+          <EditedLine doc={content.guide} missing={guideStarterLabel} />
         </div>
         <div>
           <Stat small value={formatCount(content.board.count)} label="Private responses" />
@@ -447,7 +451,7 @@ function ServerContent({
   );
 }
 
-/* ── Daily question health ─────────────────────────────────────────── */
+/* ── Daily Questions health ─────────────────────────────────────────── */
 
 function QuestionHealth({
   guildId,
@@ -460,7 +464,7 @@ function QuestionHealth({
 }) {
   if (!wyr) {
     return (
-      <Tile span={5} title="Daily question health">
+      <Tile span={5} title={`${DAILY_QUESTIONS} health`}>
         <SectionUnavailable what="Question activity" />
       </Tile>
     );
@@ -476,7 +480,7 @@ function QuestionHealth({
   return (
     <Tile
       span={5}
-      title="Daily question health"
+      title={`${DAILY_QUESTIONS} health`}
       action={
         <Link className="ov-link" to={settingsHref(guildId, "wyr_settings")}>
           {settingsLabel}

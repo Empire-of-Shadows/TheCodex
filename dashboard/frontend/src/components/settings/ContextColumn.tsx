@@ -338,7 +338,7 @@ function ContextBody({ slug, layout, feature, draft, channels, roles, overview }
     if (ov) {
       liveRows.push([
         "Guide pages",
-        ov.guide.exists ? String(ov.guide.count) : "Nothing written yet",
+        ov.guide.exists ? String(ov.guide.count) : (overview?.labels?.guide_starter ?? ""),
       ]);
       liveRows.push(["Guide last edited", whenText(ov.guide.updated_at)]);
     }

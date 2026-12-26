@@ -183,7 +183,7 @@ async def _handle_getting_started(interaction, params: dict):
     embed.add_field(
         name="Things to Try",
         value=(
-            "- Vote on the daily question and see how others voted with `/wyr stats`\n"
+            "- Vote on the daily question and see how others voted with `/question stats`\n"
             "- Browse free Prime Gaming games with `/drop`\n"
             "- See every command with `/help`"
         ),

@@ -67,6 +67,8 @@ PENDING_SUGGESTIONS_LIMIT = 5
 #: Seconds the overview waits for Discord before it uses what the bot stored. The engine's own
 #: waits (a slow answer, a rate limit) are longer than this page may take.
 _DISCORD_WAIT = 3.0
+#: What the Guide reads while it is on and the server has stored no guide of its own.
+GUIDE_STARTER = "Starter guide, not yet edited"
 #: Asks of Discord the overview stopped waiting for, held so each can finish and fill the
 #: engine's cache: a cancelled ask would keep nothing, and every later load would wait again.
 _slow_asks: set[asyncio.Future] = set()
@@ -932,6 +934,8 @@ def overview_labels() -> dict[str, str]:
         "whitelisted_members": label("new_members/nm_whitelist_browse"),
         "board_last_saved": readout("board_settings", "last_saved"),
         "tracked_posts": readout("updates_drops", "tracked_posts"),
+        # A state, not a layout name: said here, in the strip and on the settings page.
+        "guide_starter": GUIDE_STARTER,
     }
 
 
@@ -1053,7 +1057,10 @@ def build_features(
     elif content is None:
         state, detail = "on", ""
     elif not guide_doc.get("exists"):
-        state, detail = "needs_setup", "No pages written yet"
+        # On with nothing of the server's own stored is a working guide, not an unfinished
+        # one: the bot saves and serves its starter guide the first time a member uses it
+        # (Features/Guide/guide_store.py get_or_create_guide). Owner ruling 2026-12-26.
+        state, detail = "on", GUIDE_STARTER
     else:
         state = "on"
         detail = _plural(int(guide_doc.get("count") or 0), "page")

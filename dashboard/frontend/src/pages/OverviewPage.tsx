@@ -14,6 +14,7 @@ import AdminOverview from "../components/overview/AdminOverview";
 import MemberOverview from "../components/overview/MemberOverview";
 import MemberEntitlements from "../components/overview/MemberEntitlements";
 import { adminSignals, memberSignals } from "../components/overview/signals";
+import { DAILY_QUESTIONS } from "../components/dailyQuestions";
 import { DashHero } from "../_engine/components/DashHero";
 import SignalStrip, { type Signal } from "../_engine/components/overview/SignalStrip";
 import { WatchedLink } from "../_engine/components/overview/WatchedLink";
@@ -317,7 +318,7 @@ export default function OverviewPage() {
           </>
         ) : (
           <div className="empty-state" role="status" style={{ padding: "32px 24px" }}>
-            No activity yet - once you use Codex features (WYR, suggestions, tag tracker, boosts),
+            No activity yet - once you use Codex features ({DAILY_QUESTIONS}, suggestions, tag tracker, boosts),
             they'll show up here.
           </div>
         )}

@@ -326,7 +326,7 @@ def build_preset_layout(presets: list[dict], page: int = 1) -> discord.ui.Layout
 
 def _is_bot_owner():
     """Allow only the bot's owner. Guild scoping keeps /status out of sight; this
-    is the actual gate, matching /wyrbank (see startup/owner_guild.py)."""
+    is the actual gate, matching /questionbank (see startup/owner_guild.py)."""
     async def predicate(interaction: discord.Interaction) -> bool:
         return await interaction.client.is_owner(interaction.user)
     return app_commands.check(predicate)

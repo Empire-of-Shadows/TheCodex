@@ -23,6 +23,7 @@ from commands.privacy.privacy_actions import (
     set_privacy_flag,
 )
 from storage.log import get_logger
+from storage.settings.layout import DAILY_QUESTIONS
 from utils.assets import ART_PRIVACY, art_picture
 from utils.holiday_art import holiday_for_guild
 
@@ -37,7 +38,7 @@ _TOGGLES = (
     ),
     PrivacyToggleDef(
         key="wyr",
-        label="Pause Would You Rather",
+        label=f"Pause {DAILY_QUESTIONS}",
         description="Your votes are acknowledged but not counted, and you cannot submit new questions.",
     ),
     PrivacyToggleDef(
@@ -101,7 +102,7 @@ class PrivacyCog(commands.Cog):
 
             lines = []
             if wyr_count:
-                lines.append(f"- {wyr_count} Would You Rather record(s)")
+                lines.append(f"- {wyr_count} {DAILY_QUESTIONS} record(s)")
             if sugg_count:
                 lines.append(f"- {sugg_count} suggestion record(s)")
             if boost_count:
@@ -119,7 +120,7 @@ class PrivacyCog(commands.Cog):
         return PrivacyPanelConfig(
             bot_name="TheCodex",
             stored_summary=(
-                "- Would You Rather votes, submissions, and notification preferences\n"
+                f"- {DAILY_QUESTIONS} votes, submissions, and notification preferences\n"
                 "- Named suggestions you sent and votes you cast on suggestions\n"
                 "- Member profile snapshots, boost history, and temporary utility records\n"
                 "- An embed you started in the builder and have not posted yet (kept for a day)"
@@ -135,7 +136,7 @@ class PrivacyCog(commands.Cog):
                 "Switches only stop future collection."
             ),
             delete_summary=(
-                "- Would You Rather votes, leaderboard rows, submissions, and notification preferences\n"
+                f"- {DAILY_QUESTIONS} votes, leaderboard rows, submissions, and notification preferences\n"
                 "- Named suggestions, suggestion votes, boost history, member snapshots, and temporary edit/DM records"
             ),
             delete_keeps=(

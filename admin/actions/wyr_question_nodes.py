@@ -23,7 +23,7 @@ from __future__ import annotations
 import discord
 
 from storage.log import get_logger
-from storage.settings.layout import LAYOUT, describe, label as layout_label
+from storage.settings.layout import DAILY_QUESTIONS, LAYOUT, describe, label as layout_label
 
 from Features.daily.wyr_bank import FORMAT_LABELS
 from Features.daily.wyr_question_form import QuestionFormModal
@@ -425,7 +425,7 @@ class _ReviewQueueFlow(PanelFlow):
         cog = interaction.client.get_cog("WYR")
         if cog is None:
             await self._notice(interaction, "Unavailable",
-                               "The daily question feature is not loaded right now.")
+                               f"{DAILY_QUESTIONS} is not loaded right now.")
             return
         # A lightweight stand-in for the review post's view: the handler only
         # reads submission_id off it.
@@ -446,7 +446,7 @@ class _ReviewQueueFlow(PanelFlow):
         cog = interaction.client.get_cog("WYR")
         if cog is None:
             await self._notice(interaction, "Unavailable",
-                               "The daily question feature is not loaded right now.")
+                               f"{DAILY_QUESTIONS} is not loaded right now.")
             return
         await cog.handle_submission_reject(
             interaction, _QueueDecision(submission["submission_id"]),
@@ -561,7 +561,7 @@ async def _run_post_now(cog, interaction: discord.Interaction,
         if wyr_cog is None:
             await pi.response.send_message(
                 view=build_notice_layout(
-                    "Unavailable", "The daily question feature is not loaded right now."
+                    "Unavailable", f"{DAILY_QUESTIONS} is not loaded right now."
                 ),
                 ephemeral=True,
             )
@@ -640,7 +640,7 @@ def build_wyr_submissions_group() -> PanelNode:
 
     A toggle-only-plus-children menu: the toggle is the real setting, and the
     children configure it. Turning it on without a review channel or a reviewer
-    role is allowed here but refused at `/wyr submit`, so a member is never told
+    role is allowed here but refused at `/question submit`, so a member is never told
     their suggestion was sent when nobody can see it. Since round E1 (2026-12-22,
     owner rulings) its settings are locked while it is off (the manifest's
     ``SettingsLock`` on ``wyr.submissions_enabled``), and while it is on and neither is

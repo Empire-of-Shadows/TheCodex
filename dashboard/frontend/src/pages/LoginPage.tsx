@@ -138,7 +138,7 @@ export default function LoginPage() {
             </span>
             <span className="stat-sep">·</span>
             <span>
-              <span className="stat-num">{formatCount(stats.wyr_votes)}</span>WYR votes
+              <span className="stat-num">{formatCount(stats.wyr_votes)}</span>daily question votes
             </span>
           </div>
         )}

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { User } from "../api/types";
 import AppHeader from "../components/AppHeader";
+import { DAILY_QUESTIONS } from "../components/dailyQuestions";
 import { DashHero } from "../_engine/components/DashHero";
 
 // Bumped 2026-11-23: the "what we collect" list gained open-guide records
@@ -64,7 +65,7 @@ export default function PrivacyPolicyPage() {
               you fill in, not from reading your messages.
             </li>
             <li>
-              <strong>Would-You-Rather votes:</strong> which option you picked, when
+              <strong>{DAILY_QUESTIONS} votes:</strong> which option you picked, when
               you picked it, and the running totals. Questions come from a question bank we write
               and from members: a question you submit is{" "}
               <strong>stored</strong> with your Discord ID so staff can review it and so you can
@@ -72,7 +73,7 @@ export default function PrivacyPolicyPage() {
             </li>
             <li>
               <strong>Notification preferences,</strong> such as whether you asked to be pinged
-              when a new Would-You-Rather question is posted.
+              when a new daily question is posted.
             </li>
             <li><strong>Server-boost records</strong> for the servers you boost.</li>
             <li>
@@ -192,8 +193,8 @@ export default function PrivacyPolicyPage() {
           </p>
           <p>
             <strong>If the bot is removed from a server,</strong> everything it stored for that
-            server is deleted 24 hours later, including the server's settings, guides and info board, Would
-            You Rather votes, scores, questions and submissions, suggestions and their votes, boost
+            server is deleted 24 hours later, including the server's settings, guides and
+            info board, {DAILY_QUESTIONS} votes, scores, questions and submissions, suggestions and their votes, boost
             and drop records, the whitelist, its color sets, the member, role and channel records,
             its daily feature counts, and its name, icon and member count. If the bot was removed
             while it was offline, or something from an earlier removal was left behind, the bot
@@ -218,7 +219,7 @@ export default function PrivacyPolicyPage() {
           </h3>
           <p>
             You can tell Codex to stop recording new data about you, either all of it at once or
-            one feature at a time: Would-You-Rather, suggestions, boost tracking, and the member
+            one feature at a time: {DAILY_QUESTIONS}, suggestions, boost tracking, and the member
             snapshot. These choices are tied to your account, so they apply in{" "}
             <strong>every server</strong> that uses Codex, and they take effect within about a
             minute.
@@ -226,7 +227,7 @@ export default function PrivacyPolicyPage() {
           <p>
             Opting out is <strong>forward-looking only</strong>. It stops future collection and
             never removes what is already stored - deleting your data is the separate control for
-            that. With a feature turned off: your Would-You-Rather votes are acknowledged but not
+            that. With a feature turned off: your {DAILY_QUESTIONS} votes are acknowledged but not
             counted and you cannot submit questions; your suggestions still post but always
             anonymously, with no status messages, no record tied to you, and no editing them
             afterwards; boost records and the member snapshot simply stop being written, and the

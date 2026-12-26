@@ -85,6 +85,16 @@ def _tier_label(tier: str) -> str:
 
 _PANEL_ONLY = (PANEL,)
 
+#: The public name of the daily question feature (owner ruling 2026-12-26): the one Python
+#: home of it, read by every text that names the feature. "Would You Rather" (WYR for short)
+#: is one of its question types, never the feature; one post is "the daily question". The
+#: ``wyr`` keys, paths and ids are identifiers nobody reads and stay. The dashboard's own
+#: copy is ``components/dailyQuestions.ts``.
+DAILY_QUESTIONS = "Daily Questions"
+
+#: Written once because Question Category's description names the setting too.
+_QUESTION_CHANNEL = "Question Channel"
+
 
 # -- Descriptions too long for one line (round J1) ------------------------------------------
 
@@ -361,16 +371,16 @@ LAYOUT = Layout(entries=(
              description="View tracker configuration and boost stats."),
     )),
 
-    Feature("wyr_settings", "WYR Settings", switch="wyr.enabled",
-            description="Configure Would You Rather scheduling and behavior.",
+    Feature("wyr_settings", DAILY_QUESTIONS, switch="wyr.enabled",
+            description=f"Configure {DAILY_QUESTIONS} scheduling and behavior.",
             readouts=(Readout("own_questions", "This server's own questions"),
                       Readout("member_questions_waiting", "Member questions waiting")), items=(
         # No description here (round J1): only the panel's Clear switches WYR off
         # (WYRConfigActions.clear_wyr_channel), while the dashboard leaves the switch as it
-        # is and flags the missing channel (requirements.ts), so "Clearing it turns WYR off."
-        # is the panel's own; split off as its extra it would join with a blank line, and a
+        # is and flags the missing channel (requirements.ts), so "Clearing it turns Daily
+        # Questions off." is the panel's own; split off as its extra it would join with a blank line, and a
         # picker's note on an inline page is one line. The panel keeps its own text for now.
-        Item("wyr_channel", "WYR Channel", parts=(Part("wyr.channel_id"),)),
+        Item("wyr_channel", _QUESTION_CHANNEL, parts=(Part("wyr.channel_id"),)),
         # On the panel the bank holds Add, Import and Browse, which the dashboard does not
         # have, so the panel's sentence about it is the panel's own.
         Item("wyr_questions", "Question Bank", kind="group",
@@ -410,7 +420,7 @@ LAYOUT = Layout(entries=(
             Item("wyr_submissions", "Member Suggestions", kind="group",
                  switch="wyr.submissions_enabled",
                  description=(
-                     "Let members suggest questions with `/wyr submit`. Each one waits for a "
+                     "Let members suggest questions with `/question submit`. Each one waits for a "
                      "moderator to approve it before it can be posted, and the member gets a "
                      "DM either way.\n\n"
                      "Turn this on, then set a review channel or a reviewer role - "
@@ -439,18 +449,18 @@ LAYOUT = Layout(entries=(
             Item("wyr_post_now", "Post a Question Now", kind="action", sides=_PANEL_ONLY,
                  description="Post the next question to a channel right away, off-schedule."),
             Item("wyr_reset_stats", "Reset Member Stats", kind="action", sides=_PANEL_ONLY,
-                 description=("Clear one member's Would You Rather voting record in this server. "
+                 description=(f"Clear one member's {DAILY_QUESTIONS} voting record in this server. "
                               "Their record in other servers is untouched, and the questions "
                               "themselves are unaffected.")),
         )),
-        Item("wyr_ping_role", "WYR Ping Role", parts=(Part("wyr.ping_role_id"),),
-             description=("Members get it from a question post or `/wyr notify`. Leave empty for "
+        Item("wyr_ping_role", "Question Ping Role", parts=(Part("wyr.ping_role_id"),),
+             description=("Members get it from a question post or `/question notify`. Leave empty for "
                           "no ping.")),
         Item("wyr_subscribe_prompt", "Notification Offer", kind="switch",
              parts=(Part("wyr.subscribe_prompt_enabled"),),
              description="Offers the ping role to members who vote or check results without it."),
-        Item("wyr_schedule", "WYR Schedule", kind="group",
-             description="Configure when WYR questions post each day.",
+        Item("wyr_schedule", "Question Schedule", kind="group",
+             description="Configure when the daily question is posted.",
              panel_extra=_AUTOSAVE_TEXT, children=(
             Item("wyr_hour", "Post Hour", parts=(Part("wyr.post_hour"),), options=_HOURS,
                  description=_POST_HOUR_TEXT),
@@ -459,7 +469,7 @@ LAYOUT = Layout(entries=(
             Item("wyr_timezone", "Timezone", parts=(Part("wyr.timezone"),),
                  description=_TIMEZONE_TEXT),
         )),
-        Item("wyr_category", "WYR Category", parts=(Part("wyr.default_category"),),
+        Item("wyr_category", "Question Category", parts=(Part("wyr.default_category"),),
              options=(
                  Option("sfw", "SFW", "Safe-for-work questions only"),
                  # Features/daily/WYR.py: the daily post draws safe-for-work questions for a
@@ -469,10 +479,10 @@ LAYOUT = Layout(entries=(
                  Option("mixed", "Mixed", "Both SFW and NSFW. The daily post is safe-for-work unless "
                                           "the channel is age-restricted."),
              ),
-             description=("NSFW questions need an age-restricted WYR channel. Elsewhere SFW ones "
+             description=(f"NSFW questions need an age-restricted {_QUESTION_CHANNEL}. Elsewhere SFW ones "
                           "are posted instead.")),
-        Item("wyr_thread", "WYR Thread Settings", kind="group",
-             description="Configure discussion threads created with each WYR post.", children=(
+        Item("wyr_thread", "Thread Settings", kind="group",
+             description="Configure the discussion thread created with each daily question.", children=(
             Item("wyr_thread_format", "Thread Name & Message",
                  parts=(Part("wyr.thread_name_format", "Thread Name Format"),
                         Part("wyr.thread_starter_message", "Starter Message")),
@@ -498,11 +508,11 @@ LAYOUT = Layout(entries=(
                  parts=(Part("wyr.thread_auto_archive"),), options=_ARCHIVE,
                  description=_ARCHIVE_TEXT),
         )),
-        Item("wyr_cleanup", "WYR Cleanup", parts=(Part("wyr.mapping_cleanup_days"),),
+        Item("wyr_cleanup", "Cleanup", parts=(Part("wyr.mapping_cleanup_days"),),
              options=_days(7, 14, 30, 60, 90),
              description="How long the bot remembers which post held which question."),
         Item("wyr_status", "View Status", kind="status", sides=_PANEL_ONLY,
-             description="View Would You Rather configuration."),
+             description=f"View {DAILY_QUESTIONS} configuration."),
     )),
 
     # On both sides since round G3a (owner ruling 2026-12-23, "the dashboard gets all of the

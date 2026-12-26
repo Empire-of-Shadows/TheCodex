@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import type { Guild, User, UserActivity } from "../api/types";
 import AppHeader from "../components/AppHeader";
 import MemberOverview from "../components/overview/MemberOverview";
+import { DAILY_QUESTIONS } from "../components/dailyQuestions";
 import { memberSignals } from "../components/overview/signals";
 import { DashHero } from "../_engine/components/DashHero";
 import ServerPicker, { pickerMeta } from "../_engine/components/overview/ServerPicker";
@@ -204,7 +205,7 @@ export default function DashboardPage() {
           </>
         ) : (
           <div className="empty-state" role="status" style={{ padding: "32px 24px" }}>
-            No activity yet - once you use Codex features (WYR, suggestions, tag tracker, boosts),
+            No activity yet - once you use Codex features ({DAILY_QUESTIONS}, suggestions, tag tracker, boosts),
             they'll show up here.
           </div>
         )}

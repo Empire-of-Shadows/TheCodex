@@ -160,7 +160,7 @@ def build_review_queue_view(
     if not pending:
         builder.add_item(readonly_container(discord.ui.TextDisplay(
             "Nothing is waiting for review.\n\n"
-            f"Members send suggestions with `/wyr submit` once **{SUBMISSIONS_LABEL}** "
+            f"Members send suggestions with `/question submit` once **{SUBMISSIONS_LABEL}** "
             "is turned on."
         )))
         row = discord.ui.ActionRow()

@@ -10,7 +10,7 @@ Three ways in, all reversible by the member without asking staff:
   * a "Notify Me" button on every daily question post,
   * a prompt attached to the ephemeral reply after voting or viewing results,
     shown only to members who do not already have the role,
-  * ``/wyr notify`` at any time.
+  * ``/question notify`` at any time.
 
 Member preferences (a permanent "not interested" dismissal and when we last
 advertised) live in ``daily_wyr_notify_prefs``, one document per guild/user, so
@@ -30,6 +30,7 @@ from Features.interaction_errors import SupportAwareViewMixin
 from commands.help.help_content import SUPPORT_LINE
 from storage.settings.collections import db_manager
 from storage.settings.config_manager import get_config
+from storage.settings.layout import DAILY_QUESTIONS, label as layout_label
 from admin.setup_notice import setup_notice_text
 from Features.role_safety import blocked_role_reason, is_blocked
 from storage.permissions.guard import GuardRefused, guarded, note_refusal
@@ -80,8 +81,8 @@ async def _not_available(
     """The "notifications aren't available here" text, with setup directions."""
     return await setup_notice_text(
         guild,
-        what="Would You Rather notifications",
-        path="WYR Settings -> WYR Ping Role",
+        what=f"{DAILY_QUESTIONS} notifications",
+        path=f"{layout_label('wyr_settings')} -> {layout_label('wyr_settings/wyr_ping_role')}",
         viewer=viewer,
     )
 
@@ -284,7 +285,7 @@ async def apply_subscription(interaction: discord.Interaction, *, subscribe: boo
     guild = interaction.guild
 
     if guild is None or not isinstance(member, discord.Member):
-        await _reply(interaction, "WYR notifications can only be managed inside a server.", None)
+        await _reply(interaction, f"{DAILY_QUESTIONS} notifications can only be managed inside a server.", None)
         return
 
     role = await get_notify_role(guild)
@@ -313,7 +314,7 @@ async def apply_subscription(interaction: discord.Interaction, *, subscribe: boo
         if subscribe and not already_has:
             given = await guarded(
                 guild, "wyr",
-                lambda: member.add_roles(role, reason="WYR notifications: member opted in"),
+                lambda: member.add_roles(role, reason=f"{DAILY_QUESTIONS} notifications: member opted in"),
                 role=role, role_use="assign", where="WYR ping role opt-in",
                 defer_incidents=True,
             )
@@ -327,7 +328,7 @@ async def apply_subscription(interaction: discord.Interaction, *, subscribe: boo
         elif not subscribe and already_has:
             taken = await guarded(
                 guild, "wyr",
-                lambda: member.remove_roles(role, reason="WYR notifications: member opted out"),
+                lambda: member.remove_roles(role, reason=f"{DAILY_QUESTIONS} notifications: member opted out"),
                 role=role, role_use="remove", where="WYR ping role opt-out",
                 clear_on_success=False, defer_incidents=True,
             )
@@ -358,14 +359,14 @@ async def apply_subscription(interaction: discord.Interaction, *, subscribe: boo
     if subscribe:
         content = (
             f"🔔 You're on the list - you'll be pinged as **{role.name}** when a new "
-            f"Would You Rather question is posted."
+            f"daily question is posted."
             if not already_has else
             f"🔔 You already have **{role.name}**, so you're being pinged for new questions."
         )
     else:
         content = (
             "🔕 Done - no more pings for new questions. Turn them back on any time with "
-            "`/wyr notify` or the **Notify Me** button on a question."
+            "`/question notify` or the **Notify Me** button on a question."
             if already_has else
             "You are not signed up for question pings right now."
         )
@@ -407,7 +408,7 @@ class NotifyManageView(SupportAwareViewMixin, discord.ui.View):
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.member_id:
             await interaction.response.send_message(
-                "That button belongs to someone else - use `/wyr notify` to manage your own pings.",
+                "That button belongs to someone else - use `/question notify` to manage your own pings.",
                 ephemeral=True,
             )
             return False
@@ -424,7 +425,7 @@ class NotifyManageView(SupportAwareViewMixin, discord.ui.View):
         logger.info(f"{interaction.user} ({interaction.user.id}) dismissed the WYR notify prompt")
         await _reply(
             interaction,
-            "Got it - I won't bring this up again. `/wyr notify` is there if you change your mind.",
+            "Got it - I won't bring this up again. `/question notify` is there if you change your mind.",
             None,
         )
 
@@ -452,7 +453,7 @@ class NotifyButton(discord.ui.Button):
 
         if guild is None or not isinstance(member, discord.Member):
             await interaction.response.send_message(
-                "WYR notifications can only be managed inside a server.", ephemeral=True
+                f"{DAILY_QUESTIONS} notifications can only be managed inside a server.", ephemeral=True
             )
             return
 
@@ -475,7 +476,7 @@ class NotifyButton(discord.ui.Button):
 
 
 async def build_status_view(member: discord.Member) -> tuple[str, discord.ui.View | None]:
-    """Message and controls describing where a member stands. Used by /wyr notify."""
+    """Message and controls describing where a member stands. Used by /question notify."""
     guild = getattr(member, "guild", None)
     role = await get_notify_role(guild)
     if role is None:
@@ -485,11 +486,11 @@ async def build_status_view(member: discord.Member) -> tuple[str, discord.ui.Vie
     if subscribed:
         content = (
             f"🔔 **Notifications on.** You have **{role.name}**, so you'll be pinged "
-            f"when a new Would You Rather question is posted."
+            f"when a new daily question is posted."
         )
     else:
         content = (
             f"🔕 **Notifications off.** Pick up **{role.name}** to get pinged when a new "
-            f"Would You Rather question is posted."
+            f"daily question is posted."
         )
     return content, NotifyManageView(member_id=member.id, subscribed=subscribed)

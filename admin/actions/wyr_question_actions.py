@@ -313,7 +313,7 @@ class WYRQuestionActions:
             )
 
         try:
-            # Capture each vote as it is removed: the per-question tallies that /wyr results and
+            # Capture each vote as it is removed: the per-question tallies that /question results and
             # Show Results read are a separate counter, and deleting the vote rows
             # alone left the reset votes counted - and counted a second time when
             # the member voted on the same question again.

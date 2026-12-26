@@ -120,7 +120,7 @@ def _default_wyr() -> Dict[str, Any]:
         "skip_initial_post": False,
         # Offer the ping role to members who interact with a question and do
         # not already have it. Off means the role stays available through
-        # /wyr notify and the post button, just never advertised.
+        # /question notify and the post button, just never advertised.
         "subscribe_prompt_enabled": True,
 
         # Which questions this guild may draw from. "both" is what every guild

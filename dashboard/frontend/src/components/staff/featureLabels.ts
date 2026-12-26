@@ -1,12 +1,14 @@
 /*
  * The ONE place a recorded feature name becomes words a person reads.
  *
- * The bot records each slash command by its qualified name ("wyr stats") and
+ * The bot records each slash command by its qualified name ("question stats") and
  * each button or menu by a stable prefix of its id ("g:nav", "wyr:option1");
  * the API hands those raw names over unchanged. Anything not listed here is
  * shown as its raw name, so a feature the bot starts counting tomorrow still
  * appears, just without a friendly label until one is added below.
  */
+
+import { DAILY_QUESTIONS } from "../dailyQuestions";
 
 const COMMAND_LABELS: Record<string, string> = {
   help: "/help",
@@ -21,14 +23,23 @@ const COMMAND_LABELS: Record<string, string> = {
   "embed colors": "/embed colors",
   "embed features": "/embed features",
   "Clone Embed": "Clone Embed (message menu)",
-  "wyr submit": "/wyr submit",
-  "wyr stats": "/wyr stats",
-  "wyr notify": "/wyr notify",
-  "wyr results": "/wyr results",
-  "wyr leaderboard": "/wyr leaderboard",
-  "wyrbank review": "/wyrbank review",
-  "wyrbank add": "/wyrbank add",
-  "wyrbank stats": "/wyrbank stats",
+  "question submit": "/question submit",
+  "question stats": "/question stats",
+  "question notify": "/question notify",
+  "question results": "/question results",
+  "question leaderboard": "/question leaderboard",
+  "questionbank review": "/questionbank review",
+  "questionbank add": "/questionbank add",
+  "questionbank stats": "/questionbank stats",
+  // The names these commands had until 2026-12-26: the days counted under them stay stored.
+  "wyr submit": "/question submit (before the rename)",
+  "wyr stats": "/question stats (before the rename)",
+  "wyr notify": "/question notify (before the rename)",
+  "wyr results": "/question results (before the rename)",
+  "wyr leaderboard": "/question leaderboard (before the rename)",
+  "wyrbank review": "/questionbank review (before the rename)",
+  "wyrbank add": "/questionbank add (before the rename)",
+  "wyrbank stats": "/questionbank stats (before the rename)",
   "status set": "/status set",
   "status save": "/status save",
   "status list": "/status list",
@@ -64,17 +75,17 @@ const COMPONENT_LABELS: Record<string, string> = {
   "b:role": "Info Board: role button",
   "b:house": "Info Board: join house",
   "b:_select": "Info Board: dropdown",
-  // Would-You-Rather
-  "wyr:option1": "WYR: vote option 1",
-  "wyr:option2": "WYR: vote option 2",
-  "wyr:option3": "WYR: vote option 3",
-  "wyr:option4": "WYR: vote option 4",
-  "wyr:option5": "WYR: vote option 5",
-  "wyr:results": "WYR: Show Results",
-  "wyr:notify": "WYR: notification toggle",
-  "wyr:sub:approve": "WYR submission: Approve",
-  "wyr:sub:reject": "WYR submission: Reject",
-  "wyr:sub:nsfw": "WYR submission: Mark NSFW",
+  // Daily Questions
+  "wyr:option1": `${DAILY_QUESTIONS}: vote option 1`,
+  "wyr:option2": `${DAILY_QUESTIONS}: vote option 2`,
+  "wyr:option3": `${DAILY_QUESTIONS}: vote option 3`,
+  "wyr:option4": `${DAILY_QUESTIONS}: vote option 4`,
+  "wyr:option5": `${DAILY_QUESTIONS}: vote option 5`,
+  "wyr:results": `${DAILY_QUESTIONS}: Show Results`,
+  "wyr:notify": `${DAILY_QUESTIONS}: notification toggle`,
+  "wyr:sub:approve": `${DAILY_QUESTIONS} submission: Approve`,
+  "wyr:sub:reject": `${DAILY_QUESTIONS} submission: Reject`,
+  "wyr:sub:nsfw": `${DAILY_QUESTIONS} submission: Mark NSFW`,
   // Suggestions
   upvote: "Suggestion: Upvote",
   downvote: "Suggestion: Downvote",
@@ -96,7 +107,7 @@ const FEATURE_GROUP_LABELS: Record<string, string> = {
   guide: "Guide",
   greeting: "Greetings",
   board: "Info Board",
-  wyr: "WYR Settings",
+  wyr: DAILY_QUESTIONS,
   suggestions: "Suggestions",
   drops: "Updates & Drops",
   embeds: "Embed Settings",
@@ -109,7 +120,7 @@ const FEATURE_GROUP_LABELS: Record<string, string> = {
 /*
  * Looked up by metric alone, whatever the feature, so a name two features
  * share must mean the same thing in both (role_added on the Guide and the
- * Info Board, vote_cast on Would You Rather and Suggestions). Since
+ * Info Board, vote_cast on Daily Questions and Suggestions). Since
  * 2026-12-09 a direct action is counted only when it actually happened, and
  * an undo has its own metric. The older press counts (vote, notify,
  * review_nsfw_toggle, and the role buttons inside action) keep their labels

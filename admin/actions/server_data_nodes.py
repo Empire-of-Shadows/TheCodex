@@ -61,8 +61,8 @@ _STAY_OFF = ", ".join(label(path) for path in (
     "guide_settings"))
 
 CONFIRM_TEXT = (
-    "This deletes everything this bot stores for this server: every setting, Would You "
-    "Rather questions, votes and leaderboards, suggestions and their votes, the guide, "
+    "This deletes everything this bot stores for this server: every setting, daily "
+    "questions, their votes and leaderboards, suggestions and their votes, the guide, "
     "the info board, color sets, booster and drop records, saved embed drafts, and the "
     "server's stored member, channel and usage records.\n\n"
     "Every setting goes back to its default, so features switch off. "

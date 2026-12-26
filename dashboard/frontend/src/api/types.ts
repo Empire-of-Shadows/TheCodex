@@ -414,6 +414,8 @@ export interface OverviewLabels {
   whitelisted_members: string;
   board_last_saved: string;
   tracked_posts: string;
+  /** What the Guide reads while the server has stored no guide of its own. */
+  guide_starter: string;
 }
 
 /**

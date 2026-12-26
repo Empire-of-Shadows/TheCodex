@@ -37,7 +37,7 @@ from .panel_branding import PANEL_TITLE, PANEL_DESCRIPTION
 from storage.settings.config_manager import get_config_manager
 # Every entry's label (and the panel's order) comes from the settings layout, the one
 # declaration the panel and the dashboard share (2026-12-23).
-from storage.settings.layout import LAYOUT, describe as _describe, label as _label
+from storage.settings.layout import DAILY_QUESTIONS, LAYOUT, describe as _describe, label as _label
 # Every text form's limit, shared with the dashboard's save (round G2b, 2026-12-23).
 from storage.settings.text_limits import TEXT_LIMITS
 # Embed Settings' rules (the limits and their validator, the role cap per tier, the retired
@@ -281,7 +281,7 @@ class _SkipInitialPostView(SupportAwareView):
         button.label = "First Post Skipped"
         await interaction.response.edit_message(view=self)
         await interaction.followup.send(
-            "The first WYR post has been skipped. Posts will begin at the next scheduled time.",
+            "The first daily question has been skipped. Posts will begin at the next scheduled time.",
             ephemeral=True,
         )
         self.stop()
@@ -807,10 +807,11 @@ async def _clear_wyr_channel(guild_id: int) -> bool:
 #: Shown when WYR's first channel is picked (WYR is on: the channel is locked while it is
 #: off, round E1), with the skip-first-post button.
 _WYR_FIRST_CHANNEL_MESSAGE = (
-    "✅ **WYR will now post in this channel.** Questions will post daily at the configured "
+    f"✅ **{DAILY_QUESTIONS} will now post in this channel.** Questions will post daily at the configured "
     "time. If the scheduled time has already passed today, a post will be sent shortly. "
     "Use the button below to skip that first post if you'd prefer to wait.\n\n"
-    "Use **WYR Schedule** to set the posting time and **WYR Thread Settings** to "
+    f"Use **{_label('wyr_settings/wyr_schedule')}** to set the posting time and "
+    f"**{_label('wyr_settings/wyr_thread')}** to "
     "customize how discussions are created."
 )
 
@@ -851,7 +852,7 @@ WYR_CHANNEL_CONFIG = PanelNode(
     key="wyr_channel",
     label=_label("wyr_settings/wyr_channel"),
     kind="channel_select",
-    description="Where the daily question is posted. Clearing it turns WYR off.",
+    description=f"Where the daily question is posted. Clearing it turns {DAILY_QUESTIONS} off.",
     get_values=WYRConfigActions._get_channel_list,
     set_values=_set_wyr_channel,
     clear_values=_clear_wyr_channel,

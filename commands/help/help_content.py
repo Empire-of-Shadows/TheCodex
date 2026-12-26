@@ -16,6 +16,8 @@ from typing import Optional
 
 import discord
 
+from storage.settings.layout import DAILY_QUESTIONS, label as layout_label
+
 DASHBOARD_URL = "https://codex.eosofficial.club"
 
 # This bot's own invite into the Empires Support server. Joining through it gives
@@ -62,8 +64,8 @@ OVERVIEW = HelpCategory(
     body=(
         "**What this bot does**\n"
         "TheCodex holds the information members need and hands it back on request: "
-        "a searchable server guide, an info board, suggestions, daily Would You "
-        "Rather questions, Prime Gaming drops, and boost tracking.\n"
+        "a searchable server guide, an info board, suggestions, "
+        f"{DAILY_QUESTIONS}, Prime Gaming drops, and boost tracking.\n"
         "\n"
         "**Things that happen without a command**\n"
         "\N{BULLET} Mention the bot and it searches the server guide for you\n"
@@ -157,7 +159,7 @@ SUGGESTIONS = HelpCategory(
 
 WYR = HelpCategory(
     key="wyr",
-    label="Would You Rather",
+    label=DAILY_QUESTIONS,
     description="Vote on the daily question and check your stats",
     emoji="\N{BLACK QUESTION MARK ORNAMENT}",
     accent=discord.Color.green().value,
@@ -170,22 +172,22 @@ WYR = HelpCategory(
         "option button to vote. You can change your vote at any time, and Show "
         "Results gives you the current split with your own pick marked.\n"
         "\n"
-        "**`/wyr stats [user]`**\n"
+        "**`/question stats [user]`**\n"
         "Your voting record: how many times you picked each option, your overall "
         "split, and when you first and last voted. Pass a user to look up someone "
         "else.\n"
         "\n"
-        "**`/wyr leaderboard [limit]`**\n"
+        "**`/question leaderboard [limit]`**\n"
         "The server's most active voters. Shows 10 by default, up to 25.\n"
         "\n"
-        "**`/wyr results <message_id>`**\n"
+        "**`/question results <message_id>`**\n"
         "The results for one specific question, by the message ID of the post.\n"
         "\n"
-        "**`/wyr notify`**\n"
+        "**`/question notify`**\n"
         "Turn the ping for new questions on or off. One button, and it tells you "
         "which state you are in.\n"
         "\n"
-        "**`/wyr submit`**\n"
+        "**`/question submit`**\n"
         "Suggest a question of your own, if this server has suggestions turned on. "
         "Pick the kind of question, write it, and send it - a moderator approves it "
         "before it can be posted, and you get a DM either way.\n"
@@ -274,8 +276,8 @@ ADMIN = HelpCategory(
     blurb="Configuration and staff tools. Needs Manage Server or a panel admin role.",
     body=(
         "**`/admin panel`**\n"
-        "The full configuration panel: role access, embed settings, Would You "
-        "Rather, new members, trackers, updates and drops, announcements, "
+        "The full configuration panel: role access, embed settings, "
+        f"{DAILY_QUESTIONS}, new members, trackers, updates and drops, announcements, "
         "suggestions, the guide, the info board, holiday artwork, and deleting this "
         "server's data. Every builder (guide, "
         "greeting, info board) takes a JSON upload and offers a template to start "
@@ -299,7 +301,8 @@ ADMIN = HelpCategory(
         "Who is boosting the server and for how long, plus the recent boost starts "
         "and stops. Members cannot pull this up themselves.\n"
         "\n"
-        "**Would You Rather** - all in the panel, under **WYR Settings -> Question Bank**\n"
+        f"**{DAILY_QUESTIONS}** - all in the panel, under **{layout_label('wyr_settings')} -> "
+        f"{layout_label('wyr_settings/wyr_questions')}**\n"
         "Add your own questions one at a time or a whole file at once, review the "
         "suggestions members have sent in, post a question straight away outside the "
         "daily schedule, and clear one member's voting record.\n"

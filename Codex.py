@@ -46,7 +46,7 @@ from ipc import close_client as close_ipc_client  # noqa: E402
 from storage.permissions.guard import drain_incidents  # noqa: E402
 from storage.settings.collections import db_manager  # noqa: E402
 
-# Guild that owns the private, guild-scoped slash commands (/status, /wyrbank).
+# Guild that owns the private, guild-scoped slash commands (/status, /questionbank).
 # Environment-specific, so it is opt-in via env; guild sync is skipped if unset.
 # Resolved in one place - see startup/owner_guild.py for why.
 from startup.owner_guild import get_owner_guild_id  # noqa: E402

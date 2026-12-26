@@ -1196,10 +1196,10 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
     delete_server_data: (t) => [
       block(
         <p style={{ margin: 0 }}>
-          This deletes everything TheCodex stores for this server: every setting, Would
-          You Rather questions, votes and leaderboards, suggestions and their votes, the
-          guide, the info board, color sets, booster and drop records, saved embed drafts,
-          and the server's stored member, channel and usage records.
+          This deletes everything TheCodex stores for this server: every setting, daily
+          questions, their votes and leaderboards, suggestions and their votes, the guide,
+          the info board, color sets, booster and drop records, saved embed drafts, and the
+          server's stored member, channel and usage records.
         </p>,
       ),
       block(

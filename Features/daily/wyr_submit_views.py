@@ -206,7 +206,7 @@ class SubmissionBuilderView(SupportAwareViewMixin, discord.ui.LayoutView):
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.member_id:
             await interaction.response.send_message(
-                "That suggestion box belongs to someone else. Run `/wyr submit` to "
+                "That suggestion box belongs to someone else. Run `/question submit` to "
                 "start your own.",
                 ephemeral=True,
             )

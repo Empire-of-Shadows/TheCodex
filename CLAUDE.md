@@ -298,7 +298,7 @@ TheHost's; unset means every house press reads as unavailable.
   `storage/settings/incidents.py` (`get_incidents = ProcessIncidents(...)`, the storage
   engine's accessor since round D3, 2026-12-22), read by the guard and by
   `PERMISSION_INCIDENTS`. Every recorded feature is shown, re-checked and closed by a
-  panel page (2026-12-21): WYR Settings (`wyr`), Announcements (`announcement_auto_delete`),
+  panel page (2026-12-21): Daily Questions (`wyr`), Announcements (`announcement_auto_delete`),
   Suggestions (`suggestions`, round G2b) and, through the engine's opt-in for a menu WITHOUT a feature,
   `permission_incident_features` on New Members (Auto-Kick, Whitelist), Trackers
   (`tag_tracker`), Guide (`guide`) and Info Board (`board`); their
@@ -453,7 +453,7 @@ TheHost's; unset means every house press reads as unavailable.
   `delete_many` of every role's record; the dashboard's own
   `_clear_changed_role_incidents` and `db.clear_permission_incident` are retired). The
   panel does the same
-  (owner ruling 2026-12-21, as TheHost), through the engine since 2026-12-21: the WYR Ping
+  (owner ruling 2026-12-21, as TheHost), through the engine since 2026-12-21: the Question Ping
   Role and Whitelist Role pickers' save, Clear and Create (`feature_after_save` /
   `feature_after_clear`) and the Tag Tracker flow's role pick
   (`PanelFlow.forget_changed_setting`) close the incidents of the features the manifest names
@@ -498,7 +498,7 @@ TheHost's; unset means every house press reads as unavailable.
   message pairs 100 / 500, the announcement thread name format 100 and welcome message
   500, the Whitelist Role Name 100); the panel's forms take `modal_max_length` from it,
   and `dashboard/routers/settings.py` `_refuse_bad_values` refuses a longer value 400,
-  naming the field by its layout label (`setting_name`: "WYR Settings > Thread Name
+  naming the field by its layout label (`setting_name`: "Daily Questions > Thread Name
   Format (Polls)") and the limit. The same check refuses a value of any key whose
   `DEFAULT_CONFIG` default is a bool unless it is true or false ("... can only be switched
   on or off."). Both run on CHANGED values only, as the time zone check does (a value
@@ -730,7 +730,7 @@ TheHost's; unset means every house press reads as unavailable.
   `storage/settings/layout.py` (`LAYOUT`, the storage engine's opt-in `storage.layout`;
   no discord, so the dashboard can import it) declares the top level in the owner's order
   (Panel Access Roles, Holiday Artwork; "Feature Configurations": New Members, Guide, Info
-  Board, Announcements, Updates & Drops, Suggestions, Trackers, WYR Settings, Embed
+  Board, Announcements, Updates & Drops, Suggestions, Trackers, Daily Questions, Embed
   Settings; "Danger Zone": Delete Server Data), each feature's entries in the panel's
   order, every label and the config paths each entry stores, with `sides` saying which
   surface has it today. Node constructors read their label from it (`label("feature/item")`,
@@ -784,6 +784,14 @@ TheHost's; unset means every house press reads as unavailable.
   `test_settings_layout.py` fails on an entry without a renderer, a renderer without an
   entry, a literal `label="..."` in a renderer, and a dashboard order that differs from
   the panel's.
+- **The feature is called "Daily Questions"** (round J8, 2026-12-26, owner ruling); one post is
+  "the daily question", and "Would You Rather" / "WYR" names only one of its question types.
+  The name is `DAILY_QUESTIONS` in `storage/settings/layout.py`; pages that get no layout read
+  `dashboard/frontend/src/components/dailyQuestions.ts` (pinned equal). The commands are
+  `/question` and the owner's `/questionbank`. Identifiers keep `wyr` (config keys, collections,
+  custom ids, layout / audit / usage keys, file and class names), and usage days counted before
+  the rename stay stored under the old command names (`featureLabels.ts` words them).
+  `test_settings_layout.py` fails on a text that calls the feature by its old name.
 - **Every description comes from the settings layout too** (round J1, 2026-12-24, owner
   ruling 2026-12-23: the same descriptions on the panel and the dashboard, declared once).
   Each layout entry carries `description` (what it is or does, the one text both sides
@@ -803,8 +811,8 @@ TheHost's; unset means every house press reads as unavailable.
   words that are in no text). Still written in `sections.tsx`, by design: state texts (a
   tier limit with or without roles, the server tag readout, pending and error notes), the
   switches' and the parts' notes (the layout has no slot for either), the builder links
-  and the Danger Zone's explanation. Two stops: WYR Channel (its "Clearing it turns WYR
-  off." is true only on the panel and a picker note on an inline page is one line) and the
+  and the Danger Zone's explanation. Two stops: Question Channel (its "Clearing it turns Daily
+  Questions off." is true only on the panel and a picker note on an inline page is one line) and the
   Feature Access leaves (shared sentence plus the panel's own is 101 characters, over the
   100 the section menu's validation allows) keep each side's own text. The Suggestions
   page's three actions (codex-only engine master) and the Info Board's Post / View Status
@@ -821,7 +829,7 @@ TheHost's; unset means every house press reads as unavailable.
   Types). Panel nodes take `_options("feature/item")` (`admin.layout.panel_options`), the
   dashboard's renderers `textOptions(t.options)` / `numberOptions(t.options)`, and any other
   text naming a stored value `option_labels("feature/item")` (`wyr_bank.FORMAT_LABELS`, the
-  status views' archive, question source and, since round J4, WYR Category lines).
+  status views' archive, question source and, since round J4, Question Category lines).
   `default=True` only where the panel has always marked the default (Question
   Types, Where Questions Come From, Suggestions Per Member): the engine finds a default by
   the " (Default)" the helper adds, and the summary line and the configured count follow it.
@@ -1062,9 +1070,9 @@ TheHost's; unset means every house press reads as unavailable.
   `g:` / `b:` fallbacks count the press again. A command that sends a refusal, setup notice or
   error from inside its own body completes like a success, so it cannot stay on
   `COMMAND_FEATURE_MAP` either: it goes in `SUCCESS_COUNTED_COMMANDS` and calls
-  `record_success` once its answer was shown (`/whitelist`, `/suggestions`, `/wyr stats`,
-  `leaderboard`, `notify`, `results`, `/wyrbank review`, each under its old metric). Only a
-  refusal through an `app_commands` check (the `/status` and `/wyrbank` owner checks, the
+  `record_success` once its answer was shown (`/whitelist`, `/suggestions`, `/question stats`,
+  `leaderboard`, `notify`, `results`, `/questionbank review`, each under its old metric). Only a
+  refusal through an `app_commands` check (the `/status` and `/questionbank` owner checks, the
   embed and whitelist permission checks) never reaches the completion event. The same holds
   for a button whose handler answers a refusal itself: the WYR Show Results button, every
   guide click (a closed guide and someone else's guide are answered in `_open_session`), a
@@ -1279,8 +1287,8 @@ Wired 2026-12-09. `utils/assets.py` is the one home: an `ART_*` constant per pic
 under `assets/`), `send_with_art` / `edit_with_art`, and `interaction_can_attach` /
 `channel_can_attach`. The crest goes where `/help` puts its own: an embed's thumbnail, or a
 Thumbnail accessory beside a Components v2 message's first text, as `attachment://<name>`.
-Shown today: the WYR daily question post and `post_question_now` (`wyr_daily`), `/wyr results`
-and the Show Results button (`wyr_results`), `/wyr leaderboard` (`wyr_leaderboard`), the "Sent
+Shown today: the WYR daily question post and `post_question_now` (`wyr_daily`), `/question results`
+and the Show Results button (`wyr_results`), `/question leaderboard` (`wyr_leaderboard`), the "Sent
 for review" screen of a question submission (`wyr_submitted`), the guide's search results
 (`guide_search`), the "How to Use the Server Guide" screen of a bare mention (`guide_home`,
 through `post_guide(art=)`), the greeting's Free Gaming Drops summary (`drops_prime`, only
@@ -1303,7 +1311,7 @@ status crest (the six `suggestions/status_*`, table `SUGGESTION_STATUS_ART` in
   eats Discord's three-second window: the Free Gaming Drops summary (private
   `defer(ephemeral=True, thinking=True)`, then `followup.send`), the guide's search results
   and the WYR "Sent for review" screen (a silent `defer()` update, then
-  `edit_original_response` of the guide or the builder), and `/wyr leaderboard` (a public
+  `edit_original_response` of the guide or the builder), and `/question leaderboard` (a public
   `defer(thinking=True)`, because the leaderboard is public, then `followup.send`). Every
   refusal or setup answer is made BEFORE the defer, as a direct reply, as it always was.
   A failure after a silent update or a private defer is an ephemeral followup; after the

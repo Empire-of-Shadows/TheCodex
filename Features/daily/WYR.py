@@ -33,6 +33,7 @@ from startup.bot import s
 from storage.log import get_logger, PerformanceLogger
 from storage.settings.collections import db_manager
 from storage.settings.config_manager import get_config, get_guild_config_manager
+from storage.settings.layout import DAILY_QUESTIONS, label as layout_label
 from storage.settings.wyr_rules import (
     category_clause,
     channel_allows_nsfw,
@@ -357,7 +358,7 @@ class WYRCommandGroup(app_commands.Group):
         # guild_only: every WYR command scopes its queries by guild_id, so a DM
         # invocation would run a None-keyed lookup. Marking the group guild-only
         # registers all its commands DM-unavailable.
-        super().__init__(name="wyr", description="Would You Rather commands", guild_only=True)
+        super().__init__(name="question", description=f"{DAILY_QUESTIONS} commands", guild_only=True)
         self.cog = cog
 
     @app_commands.command(
@@ -392,7 +393,9 @@ class WYRCommandGroup(app_commands.Group):
                 await send_setup_notice(
                     interaction,
                     what="question suggestions",
-                    path="WYR Settings -> Question Bank -> Member Suggestions",
+                    path=(f"{layout_label('wyr_settings')} -> "
+                          f"{layout_label('wyr_settings/wyr_questions')} -> "
+                          f"{layout_label('wyr_settings/wyr_questions/wyr_submissions')}"),
                     detail="Suggestions are turned off in this server right now.",
                 )
                 return
@@ -435,7 +438,7 @@ class WYRCommandGroup(app_commands.Group):
                     ephemeral=True,
                 )
 
-    @app_commands.command(name="stats", description="Check WYR voting statistics for yourself or another user")
+    @app_commands.command(name="stats", description=f"Check {DAILY_QUESTIONS} voting statistics for yourself or another user")
     @app_commands.describe(user="User to check stats for (defaults to yourself)")
     async def wyr_stats(self, interaction: discord.Interaction, user: discord.Member = None):
         """
@@ -449,7 +452,7 @@ class WYRCommandGroup(app_commands.Group):
                 stats = await self.cog.get_user_stats(target_user.id, interaction.guild_id)
 
                 embed = discord.Embed(
-                    title=f" WYR Stats for {target_user.display_name}",
+                    title=f" {DAILY_QUESTIONS} Stats for {target_user.display_name}",
                     color=discord.Color.green()
                 )
 
@@ -523,7 +526,7 @@ class WYRCommandGroup(app_commands.Group):
                 f"❌ An error occurred while fetching stats.\n\n{SUPPORT_LINE}", ephemeral=True
             )
 
-    @app_commands.command(name="notify", description="Get pinged (or stop being pinged) when a new WYR question is posted")
+    @app_commands.command(name="notify", description="Get pinged (or stop being pinged) when a new daily question is posted")
     async def wyr_notify_command(self, interaction: discord.Interaction):
         """Show the member's notification state with the one button that changes it."""
         logger.info(f"WYR notify settings opened by {interaction.user} (ID: {interaction.user.id})")
@@ -545,8 +548,8 @@ class WYRCommandGroup(app_commands.Group):
                 ephemeral=True,
             )
 
-    @app_commands.command(name="results", description="Show results for a specific WYR question")
-    @app_commands.describe(message_id="Message ID of the WYR question to check results for")
+    @app_commands.command(name="results", description="Show results for a specific daily question")
+    @app_commands.describe(message_id="Message ID of the daily question to check results for")
     async def wyr_results(self, interaction: discord.Interaction, message_id: str = None):
         """
         Show results for a specific WYR question.
@@ -556,7 +559,7 @@ class WYRCommandGroup(app_commands.Group):
         if not message_id:
             logger.warning(f"WYR results request missing message ID from {interaction.user}")
             await interaction.response.send_message(
-                "Please provide the message ID of the WYR question you want to check results for.", ephemeral=True)
+                "Please provide the message ID of the daily question you want to check results for.", ephemeral=True)
             return
 
         try:
@@ -566,7 +569,7 @@ class WYRCommandGroup(app_commands.Group):
             if not question_id:
                 logger.warning(f"No question mapping found for message ID {message_id} by {interaction.user}")
                 await interaction.response.send_message(
-                    "No WYR question found for that message ID. It might be from an older post.", ephemeral=True)
+                    "No daily question found for that message ID. It might be from an older post.", ephemeral=True)
                 return
 
             # Get results using the question ID
@@ -636,7 +639,7 @@ class WYRCommandGroup(app_commands.Group):
                 f"An error occurred while fetching results.\n\n{SUPPORT_LINE}", ephemeral=True
             )
 
-    @app_commands.command(name="leaderboard", description="Show the WYR voting leaderboard")
+    @app_commands.command(name="leaderboard", description=f"Show the {DAILY_QUESTIONS} voting leaderboard")
     @app_commands.describe(limit="Number of users to show in leaderboard (default: 10)")
     async def wyr_leaderboard(self, interaction: discord.Interaction,
                               limit: app_commands.Range[int, 1, 25] = 10):
@@ -664,8 +667,9 @@ class WYRCommandGroup(app_commands.Group):
                     if not guild_config.wyr.get("channel_id"):
                         await send_setup_notice(
                             interaction,
-                            what="Would You Rather",
-                            path="WYR Settings -> WYR Channel",
+                            what=DAILY_QUESTIONS,
+                            path=(f"{layout_label('wyr_settings')} -> "
+                                  f"{layout_label('wyr_settings/wyr_channel')}"),
                             detail="No questions have been posted, so there is nothing to rank yet.",
                         )
                         return
@@ -696,11 +700,10 @@ class WYRCommandGroup(app_commands.Group):
                 def leaderboard_embed():
                     # Built fresh for each send: the art helper puts its thumbnail on it.
                     embed = discord.Embed(
-                        title=" WYR Voting Leaderboard",
-                        description="Most active voters in Would You Rather questions",
+                        title=f" {DAILY_QUESTIONS} Voting Leaderboard",
+                        description=leaderboard_text,
                         color=discord.Color.gold()
                     )
-                    embed.description = leaderboard_text
                     embed.set_footer(text=f"Showing top {min(limit, len(top_users))} voters")
                     return embed
 
@@ -758,7 +761,7 @@ class WYR(commands.Cog):
 
         if self.wyr_tick.is_running():
             self.wyr_tick.cancel()
-        self.bot.tree.remove_command("wyr")
+        self.bot.tree.remove_command("question")
         logger.info("WYR command group removed from bot tree")
 
     def forget_guild(self, guild_id) -> None:
@@ -1479,7 +1482,7 @@ class WYR(commands.Cog):
         guild_id = interaction.guild_id
         confirmed = False
         try:
-            # Re-checked here as well as on `/wyr submit`: the builder is
+            # Re-checked here as well as on `/question submit`: the builder is
             # ephemeral and long-lived, so the member may have turned data
             # collection off while it sat open.
             if await _opted_out(interaction.client, interaction.user.id, "wyr", interaction.guild_id):
@@ -1756,8 +1759,10 @@ class WYR(commands.Cog):
             )
             if warning:
                 await interaction.followup.send(
-                    f"{warning}\nTurn it on under **WYR Settings -> Question Bank -> "
-                    f"Question Types** in `/admin panel`.",
+                    f"{warning}\nTurn it on under **{layout_label('wyr_settings')} -> "
+                    f"{layout_label('wyr_settings/wyr_questions')} -> "
+                    f"{layout_label('wyr_settings/wyr_questions/wyr_question_formats')}** "
+                    f"in `/admin panel`.",
                     ephemeral=True,
                 )
             logger.info(
@@ -2343,7 +2348,7 @@ class WYR(commands.Cog):
                         "votes": votes,
                         "percentage": percentage,
                     })
-                    # Flat per-option keys kept alongside the list: /wyr results,
+                    # Flat per-option keys kept alongside the list: /question results,
                     # the Show Results button and the embed builder all read them.
                     results[f"option{number}_votes"] = votes
                     results[f"option{number}_percentage"] = percentage

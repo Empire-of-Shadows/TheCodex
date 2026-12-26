@@ -125,7 +125,7 @@ def record_success(interaction: Any, feature: str, metric: str) -> bool:
 #: - ``wyr:vote_cast`` / ``vote_changed`` (``WYR.record_vote``; a repeat of the same vote
 #:   is not counted), ``wyr:pings_on`` / ``pings_off`` (``wyr_notify.apply_subscription``),
 #:   ``wyr:review_marked_nsfw`` / ``review_unmarked_nsfw``
-#:   (``WYR.handle_submission_nsfw_toggle``), ``wyr:bank_added`` (``/wyrbank add``'s form),
+#:   (``WYR.handle_submission_nsfw_toggle``), ``wyr:bank_added`` (``/questionbank add``'s form),
 #:   ``wyr:results`` (``WYRView.show_results_button``, once the results are shown; its
 #:   unknown-question, unreadable-results, open-ended and error answers are not counted).
 #: - ``suggestions:vote_cast`` / ``vote_changed`` / ``vote_removed``
@@ -153,7 +153,7 @@ def record_success(interaction: Any, feature: str, metric: str) -> bool:
 #:   ``app_commands`` check, which stops the completion event): ``SUCCESS_COUNTED_COMMANDS``
 #:   below, each counted under its old metric once the answer was actually shown.
 #:
-#: Each ``/wyrbank`` subcommand has its own metric (they all read ``wyr:review`` until
+#: Each ``/questionbank`` subcommand has its own metric (they all read ``wyr:review`` until
 #: 2026-12-09). The admin panel, the privacy panel and /help stay raw press counts. Every
 #: command left in this map refuses only through a check (or not at all), so its
 #: completion is its success.
@@ -164,8 +164,8 @@ COMMAND_FEATURE_MAP: Dict[str, Tuple[str, str]] = {
     "admin panel": ("admin", "panel_open"),
     "embed colors": ("embeds", "utility"),
     "embed features": ("embeds", "utility"),
-    "wyrbank add": ("wyr", "bank_add_opened"),
-    "wyrbank stats": ("wyr", "bank_stats"),
+    "questionbank add": ("wyr", "bank_add_opened"),
+    "questionbank stats": ("wyr", "bank_stats"),
     "status set": ("admin", "status_set_opened"),
     "status save": ("admin", "status_save_opened"),
     "status list": ("admin", "status_list"),
@@ -178,22 +178,22 @@ COMMAND_FEATURE_MAP: Dict[str, Tuple[str, str]] = {
 #:
 #: - ``whitelist`` -> ``admin:command``: the card was sent (not "User Not Found", not an error).
 #: - ``suggestions`` -> ``suggestions:view``: the browser was sent (not the setup notice).
-#: - ``wyr stats`` / ``wyr leaderboard`` -> ``wyr:stats``: the stats or the leaderboard was
+#: - ``question stats`` / ``question leaderboard`` -> ``wyr:stats``: the stats or the leaderboard was
 #:   sent ("No voting data available yet!" is an answer; the setup notice and errors are not).
-#: - ``wyr notify`` -> ``wyr:notify_menu``: the menu with its button was sent (not "not
+#: - ``question notify`` -> ``wyr:notify_menu``: the menu with its button was sent (not "not
 #:   available here", not an error).
-#: - ``wyr results`` -> ``wyr:results``: the results were sent (not a missing or unknown id,
+#: - ``question results`` -> ``wyr:results``: the results were sent (not a missing or unknown id,
 #:   an open-ended question or an error).
-#: - ``wyrbank review`` -> ``wyr:bank_review``: the review or "nothing to review" was sent
+#: - ``questionbank review`` -> ``wyr:bank_review``: the review or "nothing to review" was sent
 #:   (not "That is not a server ID.").
 SUCCESS_COUNTED_COMMANDS = frozenset({
     "whitelist",
     "suggestions",
-    "wyr stats",
-    "wyr leaderboard",
-    "wyr notify",
-    "wyr results",
-    "wyrbank review",
+    "question stats",
+    "question leaderboard",
+    "question notify",
+    "question results",
+    "questionbank review",
 })
 
 COMPONENT_FEATURE_MAP: Dict[str, Tuple[str, str]] = {

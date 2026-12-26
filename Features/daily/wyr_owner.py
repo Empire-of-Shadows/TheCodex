@@ -1,5 +1,5 @@
 """
-`/wyrbank` - the bot owner's view of the whole question bank.
+`/questionbank` - the bot owner's view of the whole question bank.
 
 Servers fill their own private banks. This is where the best of those get
 promoted into the shared bank every server draws from, and where questions are
@@ -289,7 +289,7 @@ class WYRBankGroup(app_commands.Group):
 
     def __init__(self):
         super().__init__(
-            name="wyrbank",
+            name="questionbank",
             description="Question bank tools (bot owner only)",
             guild_only=True,
         )
@@ -424,17 +424,17 @@ class WYRBankGroup(app_commands.Group):
 
 
 class WYRBankOwner(commands.Cog):
-    """Registers the owner-only `/wyrbank` group, private to one guild."""
+    """Registers the owner-only `/questionbank` group, private to one guild."""
 
     def __init__(self, bot, guild_id: int):
         self.bot = bot
         self.guild_id = guild_id
         self.group = WYRBankGroup()
         bot.tree.add_command(self.group, guild=discord.Object(id=guild_id))
-        logger.info(f"/wyrbank registered privately to guild {guild_id}")
+        logger.info(f"/questionbank registered privately to guild {guild_id}")
 
     async def cog_unload(self):
-        self.bot.tree.remove_command("wyrbank", guild=discord.Object(id=self.guild_id))
+        self.bot.tree.remove_command("questionbank", guild=discord.Object(id=self.guild_id))
 
 
 async def setup(bot):
@@ -447,6 +447,6 @@ async def setup(bot):
     """
     guild_id = get_owner_guild_id()
     if not guild_id:
-        logger.info("OWNER_GUILD_ID unset - /wyrbank owner tools disabled")
+        logger.info("OWNER_GUILD_ID unset - /questionbank owner tools disabled")
         return
     await bot.add_cog(WYRBankOwner(bot, guild_id))

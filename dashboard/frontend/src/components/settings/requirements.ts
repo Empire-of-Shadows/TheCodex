@@ -99,7 +99,7 @@ export function sectionErrors(
  * up" block, without its bold marks.
  */
 export const PENDING_NOTES = {
-  wyrChannel: "Pick a WYR Channel: no question is posted until one is set.",
+  wyrChannel: "Pick a Question Channel: no question is posted until one is set.",
   wyrReview:
     "Set a Review Channel or a Who Can Review role: until one is set, members' suggestions are refused.",
   tagRole: "Pick a Tracked Role: no role is handed out until one is set.",
