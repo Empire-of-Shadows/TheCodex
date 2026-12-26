@@ -10,6 +10,7 @@ from typing import Any, Dict
 
 import discord
 
+from .panel_engine import NOT_SET
 from storage.settings.layout import label, option_labels
 
 _SETTINGS = "new_members/nm_settings"
@@ -39,7 +40,7 @@ def format_new_member_status(overview: Dict[str, Any], guild: discord.Guild) -> 
         greeting_ch = guild.get_channel(greeting_channel_id)
         greeting_display = greeting_ch.mention if greeting_ch else f"Not found ({greeting_channel_id})"
     else:
-        greeting_display = "Not configured"
+        greeting_display = NOT_SET
 
     # Whitelist role display (a stored name with no id is the role the bot looks for)
     if whitelist_role_id:
@@ -48,7 +49,7 @@ def format_new_member_status(overview: Dict[str, Any], guild: discord.Guild) -> 
     elif whitelist_role_name:
         role_display = f"Any role named {discord.utils.escape_markdown(whitelist_role_name)}"
     else:
-        role_display = "Not configured"
+        role_display = NOT_SET
 
     return (
         f"**Server:** {guild.name}\n"

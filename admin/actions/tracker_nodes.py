@@ -48,7 +48,7 @@ from storage.log import get_logger
 from storage.settings.layout import describe, label as layout_label
 from ..flow import PanelFlow
 from ..permission_checks import LOCKED_TITLE, feature_save_refusal
-from ..views.panel_engine import ActionContext, PanelNode
+from ..views.panel_engine import NOT_SET, ActionContext, PanelNode
 from ..views.tracker_views import (
     NO_TAGS_TEXT,
     NO_WEARERS_TEXT,
@@ -92,12 +92,12 @@ async def tag_tracker_summary_text(guild_id: int) -> str:
         s = await TrackerActions.get_tag_tracker_settings(guild_id)
     except Exception:
         logger.debug("tag_tracker summary text failed", exc_info=True)
-        return "Not configured"
+        return NOT_SET
 
     tag = s.get("tag_tracker_server_tag")
     has_role = bool(s.get("tag_tracker_role_id"))
     if not has_role and not s.get("tag_tracker_enabled"):
-        return "Not configured"
+        return NOT_SET
 
     state = "Enabled" if s.get("tag_tracker_enabled") else "Disabled"
     parts = [state]
@@ -287,11 +287,11 @@ async def boost_tracker_summary_text(guild_id: int) -> str:
         s = await TrackerActions.get_boost_tracker_settings(guild_id)
     except Exception:
         logger.debug("boost_tracker summary text failed", exc_info=True)
-        return "Not configured"
+        return NOT_SET
 
     channel_id = s.get("boost_log_channel_id")
     if not channel_id:
-        return "Not configured"
+        return NOT_SET
     state = "Enabled" if s.get("boost_enabled") else "Disabled"
     return f"{state}, <#{channel_id}>"
 

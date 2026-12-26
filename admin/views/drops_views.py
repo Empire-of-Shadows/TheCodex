@@ -11,6 +11,7 @@ import discord
 from typing import Callable, Awaitable, Dict, Any, Optional, Sequence, Tuple
 
 from .base import AdminLayoutBuilder, cid, notice_blocks, readonly_container, editable_container
+from .panel_engine import NOT_SET
 from .tracker_views import CLEAR_STILL_WORKS
 from storage.settings.layout import describe, label, readout
 
@@ -63,7 +64,7 @@ def build_drops_channel_view(
         channel = guild.get_channel(channel_id)
         channel_display = channel.mention if channel else f"Not found ({channel_id})"
     else:
-        channel_display = "Not configured"
+        channel_display = NOT_SET
 
     status_display = "✅ Enabled" if enabled else "❌ Disabled"
 
@@ -220,7 +221,7 @@ def build_drops_tracker_view(
             ch = guild.get_channel(ch_id)
             display = ch.mention if ch else f"Not found ({ch_id})"
         else:
-            display = "Not configured"
+            display = NOT_SET
         lines.append(f"- **{category}:** {display}")
 
     builder.add_header(f"## {label('updates_drops/drops_tracker')}")
@@ -309,7 +310,7 @@ def format_drops_status(overview: Dict[str, Any], guild: discord.Guild) -> str:
         ch = guild.get_channel(drops_ch_id)
         drops_display = ch.mention if ch else f"Not found ({drops_ch_id})"
     else:
-        drops_display = "Not configured"
+        drops_display = NOT_SET
 
     enabled_display = "✅ Enabled" if overview.get("drops_enabled", False) else "❌ Disabled"
 
@@ -322,7 +323,7 @@ def format_drops_status(overview: Dict[str, Any], guild: discord.Guild) -> str:
             ch = guild.get_channel(ch_id)
             display = ch.mention if ch else f"Not found ({ch_id})"
         else:
-            display = "Not configured"
+            display = NOT_SET
         tracker_lines.append(f"- **{category}:** {display}")
 
     # Stats

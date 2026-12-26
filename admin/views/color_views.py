@@ -30,6 +30,7 @@ import discord
 
 from ..auth import ensure_panel_access
 from .base import SupportAwareModal, cid
+from .panel_engine import NOT_SET
 from Features.ce_utilities.color_normalizer import color_int_to_hex
 from storage.settings.color_rules import (
     COLORS_TEXT_MAX,
@@ -265,7 +266,7 @@ def build_main_select_row(
     set) is marked; the two forms stay unmarked so they can be picked again."""
     options = [
         discord.SelectOption(
-            label=DEFAULT_COLOR_LABEL, value=OPT_DEFAULT, description=default_hex or "Not set",
+            label=DEFAULT_COLOR_LABEL, value=OPT_DEFAULT, description=default_hex or NOT_SET,
         ),
         discord.SelectOption(
             label=FREE_COLORS_LABEL, value=OPT_FREE,

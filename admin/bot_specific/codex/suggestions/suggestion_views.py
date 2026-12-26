@@ -22,6 +22,7 @@ import discord
 
 from ....auth import ensure_panel_access
 from ....views.base import SupportAwareModal, cid
+from ....views.panel_engine import NOT_SET
 
 # Display labels for suggestion statuses
 _STATUS_LABELS = {
@@ -76,7 +77,7 @@ def format_suggestion_status(stats: Dict[str, Any], guild: discord.Guild) -> str
         channel = guild.get_channel(channel_id)
         channel_display = channel.mention if channel else f"Not found ({channel_id})"
     else:
-        channel_display = "Not configured"
+        channel_display = NOT_SET
 
     sections: list[str] = [
         f"**Server:** {discord.utils.escape_markdown(guild.name)}\n"

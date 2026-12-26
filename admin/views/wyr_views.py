@@ -10,6 +10,7 @@ from typing import Any, Dict
 
 import discord
 
+from .panel_engine import NOT_SET
 from storage.settings.layout import label, option_labels, part_label
 from storage.settings.wyr_rules import (
     BLOCKED_CATEGORY,
@@ -62,13 +63,13 @@ def format_wyr_status(overview: Dict[str, Any], guild: discord.Guild) -> str:
         channel = guild.get_channel(channel_id)
         channel_display = channel.mention if channel else f"Not found ({channel_id})"
     else:
-        channel_display = "Not configured"
+        channel_display = NOT_SET
 
     if ping_role_id:
         role = guild.get_role(ping_role_id)
         ping_display = role.mention if role else f"Not found ({ping_role_id})"
     else:
-        ping_display = "Not configured"
+        ping_display = NOT_SET
 
     starter_display = f"{starter[:100]}{'...' if len(starter) > 100 else ''}"
 

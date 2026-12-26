@@ -22,7 +22,7 @@ import discord
 
 from ..auth import ensure_panel_access
 from ..layout import apply_layout, panel_options
-from ..views.panel_engine import PanelNode
+from ..views.panel_engine import NOT_SET, PanelNode
 from ..views.base import SupportAwareView, build_notice_layout
 from ..views.embed_views import TIER_NAMES, TIER_LABELS, FEATURE_OPTIONS
 from ..views.drops_views import format_drops_status
@@ -621,16 +621,15 @@ DESCRIPTION_LIMITS_CONFIG = PanelNode(
 # page with a second dropdown of the menu's settings
 # (``admin/actions/embed_section_nodes.py``). The menus stay the one definition of
 # their leaves; these nodes add what the section shows around them and the entry's
-# summary line. Each summary's empty state is one of the engine's unset summaries
-# ("Not assigned" / "Not set"), so the "N of M configured" badge stays honest: a new
-# server does not count Description Limits as configured just because the 500
-# character default applies.
+# summary line. Each summary's empty state is the engine's unset word (``NOT_SET``), so
+# the "N of M configured" badge stays honest: a new server does not count Description
+# Limits as configured just because the 500 character default applies.
 
 
 def _role_option(guild, child, values: list) -> str:
     """A tier in the Role Tier Mapping dropdown: its roles by name."""
     if not values:
-        return "Not assigned"
+        return NOT_SET
     names = []
     for rid in values:
         role = guild.get_role(int(rid)) if guild is not None else None
@@ -641,7 +640,7 @@ def _role_option(guild, child, values: list) -> str:
 def _limit_option(guild, child, values: list) -> str:
     """The default or a tier in the Description Limits dropdown: its limit."""
     if not values or not values[0]:
-        return "Not set, the default applies"
+        return f"{NOT_SET}, the default applies"
     return f"{values[0]} characters"
 
 
@@ -661,7 +660,7 @@ async def _mapped_tiers(guild_id: int) -> list:
 async def _role_tiers_summary(guild_id: int) -> str:
     mapped = await _mapped_tiers(guild_id)
     if not mapped:
-        return "Not assigned"
+        return NOT_SET
     return f"{len(mapped)} of {len(TIER_NAMES)} tiers have roles"
 
 
@@ -676,7 +675,7 @@ async def _customized_limits(guild_id: int) -> list:
 async def _description_limits_summary(guild_id: int) -> str:
     customized = await _customized_limits(guild_id)
     if not customized:
-        return "Not set"
+        return NOT_SET
     data = await EmbedConfigActions.get_description_limits(guild_id)
     tiers = len([k for k in customized if k != "default_limit"])
     text = f"Default {data.get('default_limit', DEFAULT_DESCRIPTION_LIMIT)} characters"
@@ -693,7 +692,7 @@ async def _limited_features(guild_id: int) -> list:
 async def _feature_access_summary(guild_id: int) -> str:
     limited = await _limited_features(guild_id)
     if not limited:
-        return "Not set"
+        return NOT_SET
     return f"{len(limited)} of {len(FEATURE_ACCESS_CONFIG.children)} features limited to tiers"
 
 

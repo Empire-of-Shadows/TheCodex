@@ -29,6 +29,7 @@ from Features.daily.wyr_bank import (
 from Features.daily.wyr_schema import parse_wyr_import
 
 from ..layout import panel_options
+from ..views.panel_engine import NOT_SET
 
 logger = get_logger("WYRQuestionActions")
 
@@ -263,9 +264,9 @@ class WYRQuestionActions:
             settings = await WYRQuestionActions.get_submission_settings(guild_id)
         except Exception:
             logger.debug("submission summary failed", exc_info=True)
-            return "Not configured"
+            return NOT_SET
         if not settings["enabled"]:
-            return "Not configured"
+            return NOT_SET
         if not settings["review_channel_id"] and not settings["moderator_role_id"]:
             return "Enabled, but nobody can review"
         try:

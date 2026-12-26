@@ -43,7 +43,7 @@ from storage.settings.embed_rules import (
     tiers_with_roles,
 )
 
-from ..views.panel_engine import PICKER_KINDS, ActionContext, PanelNode, validate_panel
+from ..views.panel_engine import NOT_SET, PICKER_KINDS, ActionContext, PanelNode, validate_panel
 from ..views.base import (
     AdminLayoutBuilder,
     build_failure_notice_layout,
@@ -230,7 +230,7 @@ class MenuSection:
         except Exception:
             logger.exception("Could not read %s for the %s dropdown", child.key, self.spec.key)
             text = "Could not read the current value"
-        text = text or "Not set"
+        text = text or NOT_SET
         return text if len(text) <= OPTION_TEXT_LIMIT else text[: OPTION_TEXT_LIMIT - 3] + "..."
 
     async def _dropdown_row(self) -> discord.ui.ActionRow:

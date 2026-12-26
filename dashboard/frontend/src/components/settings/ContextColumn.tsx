@@ -13,6 +13,7 @@ import {
   type LayoutFeature,
   type SettingsLayout,
 } from "../../_engine/api/layout";
+import { EMPTY, NOT_SET } from "../../_engine/components/settings/options";
 import { timezoneLabel } from "../../_engine/components/settings/timezone";
 import { PANEL_ACCESS_ROLE_MAX } from "./options";
 import { greetingOn, whitelistOn } from "./requirements";
@@ -123,12 +124,12 @@ export default function ContextColumn(props: ContextProps) {
 
 function ContextBody({ slug, layout, feature, draft, channels, roles, overview }: ContextProps) {
   const channelName = (id: string | null | undefined): string => {
-    if (!id) return "Not set";
+    if (!id) return NOT_SET;
     const hit = channels.find((c) => c.id === id);
     return hit ? `#${hit.name}` : "Already set";
   };
   const roleName = (id: string | null | undefined): string => {
-    if (!id) return "Not set";
+    if (!id) return NOT_SET;
     const hit = roles.find((r) => r.id === id);
     return hit ? hit.name : "Already set";
   };
@@ -169,7 +170,7 @@ function ContextBody({ slug, layout, feature, draft, channels, roles, overview }
         itemName("wyr_schedule"),
         `${pad2(w.post_hour)}:${pad2(w.post_minute)} ${timezoneLabel(w.timezone)}`,
       ],
-      [settingName("wyr.question_formats"), formats || "None ticked"],
+      [settingName("wyr.question_formats"), formats || EMPTY],
       [settingName("wyr.question_source"), choice("wyr_question_source", w.question_source)],
       [settingName("wyr.default_category"), choice("wyr_category", w.default_category)],
       [settingName("wyr.submissions_enabled"), stateWord(w.submissions_enabled)],

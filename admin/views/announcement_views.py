@@ -10,6 +10,7 @@ from typing import Any, Dict
 
 import discord
 
+from .panel_engine import NOT_SET
 from storage.settings.layout import label, option_labels
 
 # Archive option labels used by the status view: the setting's own choices.
@@ -36,7 +37,7 @@ def format_announcement_status(overview: Dict[str, Any], guild: discord.Guild) -
         channel = guild.get_channel(channel_id)
         channel_display = channel.mention if channel else f"Not found ({channel_id})"
     else:
-        channel_display = "Not configured"
+        channel_display = NOT_SET
 
     welcome_display = f"{welcome_message[:100]}{'...' if len(welcome_message) > 100 else ''}"
 

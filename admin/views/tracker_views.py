@@ -11,6 +11,7 @@ from typing import Callable, Awaitable, Dict, Any, List, Optional, Sequence, Tup
 from Features.trackers.boosts.boost_tracker import as_utc, boost_level_label, format_duration
 
 from .base import AdminLayoutBuilder, cid, notice_blocks, readonly_container, editable_container
+from .panel_engine import NOT_SET
 from storage.settings.layout import describe, label, part_label, readout
 
 # The names both trackers' screens use, from the layout (round J4, 2026-12-25).
@@ -109,7 +110,7 @@ def build_tag_tracker_settings_view(
         role = guild.get_role(role_id)
         role_display = role.mention if role else f"Not found ({role_id})"
     else:
-        role_display = "Not configured"
+        role_display = NOT_SET
 
     builder.add_header(f"## {TAG_TRACKER_LABEL}")
 
@@ -252,7 +253,7 @@ def build_boost_tracker_settings_view(
         channel = guild.get_channel(channel_id)
         channel_display = channel.mention if channel else f"Not found ({channel_id})"
     else:
-        channel_display = "Not configured"
+        channel_display = NOT_SET
 
     builder.add_header(f"## {BOOST_TRACKER_LABEL}")
     builder.add_item(readonly_container(discord.ui.TextDisplay(
@@ -378,7 +379,7 @@ def format_boosters_display(
         channel = guild.get_channel(channel_id)
         channel_display = channel.mention if channel else f"Not found ({channel_id})"
     else:
-        channel_display = "Not configured"
+        channel_display = NOT_SET
 
     # (label, started_at) pairs, longest-boosting first.
     if guild.chunked:
@@ -463,7 +464,7 @@ def format_tracker_status(overview: Dict[str, Any], guild: discord.Guild) -> str
         role = guild.get_role(tt_role_id)
         tt_role_display = role.mention if role else f"Not found ({tt_role_id})"
     else:
-        tt_role_display = "Not configured"
+        tt_role_display = NOT_SET
 
     # Boost tracker info
     bt_enabled = overview.get("boost_enabled", False)
@@ -472,7 +473,7 @@ def format_tracker_status(overview: Dict[str, Any], guild: discord.Guild) -> str
         channel = guild.get_channel(bt_channel_id)
         bt_channel_display = channel.mention if channel else f"Not found ({bt_channel_id})"
     else:
-        bt_channel_display = "Not configured"
+        bt_channel_display = NOT_SET
 
     boost_stats = overview.get("boost_stats", {})
 

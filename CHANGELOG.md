@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased] - 2026-12-26 (one word for a setting that is not set)
+
+### Changed
+- **A setting that has no value yet now always reads "Not set",** in the admin panel and on the
+  dashboard. The same empty channel or role used to read "Not configured", "Not assigned" or
+  "-- not set --" depending on the screen. A list with nothing in it still reads "Empty". Only
+  the words changed, no setting did. The Info Board's line on the panel's first screen follows
+  it too: with no board built it reads "Not set", as the board's own page does.
+
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 
 ### Changed

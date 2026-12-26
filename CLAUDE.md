@@ -92,8 +92,13 @@ TheHost's; unset means every house press reads as unavailable.
   **blank**), and `counts_as_setting=True` (or the category's "N of M configured" badge silently
   ignores it - and a category built entirely from such nodes shows *no badge at all*).
   A `summary_builder`'s empty state **must** return one of the engine's `_UNSET_SUMMARIES`
-  strings (`"Not configured"` / `"Not set"` / `"Not assigned"` / `"Empty"`) or the badge
-  over-counts.
+  words or the badge over-counts: `NOT_SET` ("Not set", an unset single value) or `EMPTY`
+  ("Empty", a list or map that holds nothing), imported from `admin/views/panel_engine.py`,
+  never typed out. Exceptions that read "Not set" though they are maps: Tracked Channels and the
+  engine's `dict_editor`. "Not configured" and "Not assigned" are no longer words for an unset value
+  (round J7, owner ruling 2026-12-26) and WOULD count as configured; the dashboard imports the
+  same two from `_engine/components/settings/options.ts`. Pinned by the last two tests of
+  `test_settings_layout.py`, which list the texts that are not an unset value's word.
 - **`action` nodes do not get the engine's permission pre-checks** that `role_select` /
   `channel_select` leaves get for free. Declare `requires_role_manage` /
   `required_channel_perms` and call `check_role_permissions` / `check_channel_permissions`

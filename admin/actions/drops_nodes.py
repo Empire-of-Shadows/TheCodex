@@ -52,7 +52,7 @@ from ..views.drops_views import (
     build_drops_channel_view,
     build_drops_tracker_view,
 )
-from ..views.panel_engine import ActionContext, PanelNode
+from ..views.panel_engine import NOT_SET, ActionContext, PanelNode
 from .drops_actions import DropsActions
 
 logger = get_logger("DropsNodes")
@@ -92,11 +92,11 @@ async def drops_channel_summary_text(guild_id: int) -> str:
         s = await DropsActions.get_drops_settings(guild_id)
     except Exception:
         logger.debug("drops_channel summary text failed", exc_info=True)
-        return "Not configured"
+        return NOT_SET
 
     channel_id = s.get("drops_channel_id")
     if not channel_id:
-        return "Not configured"
+        return NOT_SET
     state = "Enabled" if s.get("drops_enabled") else "Disabled"
     return f"{state}, <#{channel_id}>"
 
@@ -245,12 +245,12 @@ async def drops_tracker_summary_text(guild_id: int) -> str:
         s = await DropsActions.get_drops_settings(guild_id)
     except Exception:
         logger.debug("drops_tracker summary text failed", exc_info=True)
-        return "Not configured"
+        return NOT_SET
 
     tracked = s.get("drops_tracker_channels") or {}
     names = [cat for cat in TRACKER_CATEGORIES if tracked.get(cat)]
     if not names:
-        return "Not configured"
+        return NOT_SET
     if len(names) == len(TRACKER_CATEGORIES):
         return f"All {len(names)} tracked"
     return f"{len(names)} of {len(TRACKER_CATEGORIES)} tracked ({', '.join(names)})"

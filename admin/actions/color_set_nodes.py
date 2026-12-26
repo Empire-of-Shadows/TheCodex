@@ -41,7 +41,7 @@ import discord
 
 from storage.log import get_logger
 from storage.settings.layout import describe, label
-from ..views.panel_engine import PanelNode, ActionContext
+from ..views.panel_engine import NOT_SET, PanelNode, ActionContext
 from ..views.base import (
     AdminLayoutBuilder,
     build_failure_notice_layout,
@@ -169,10 +169,10 @@ async def color_tiers_summary_text(guild_id: int) -> str:
         free_access = await EmbedConfigActions.get_free_color_access(guild_id)
     except Exception:
         logger.debug("color_tiers summary text failed", exc_info=True)
-        return "Not configured"
+        return NOT_SET
 
     if default_color is None and not sets and not free_access:
-        return "Not configured"
+        return NOT_SET
     parts = []
     if default_color is not None:
         parts.append(f"default {color_int_to_hex(default_color)}")

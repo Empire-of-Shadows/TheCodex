@@ -20,6 +20,7 @@ import {
   Stat,
   Tile,
 } from "../../_engine/components/overview/Tile";
+import { NOT_SET } from "../../_engine/components/settings/options";
 import {
   discordLink,
   formatAge,
@@ -422,7 +423,7 @@ function ServerContent({
           )}
         </div>
         <div>
-          <Stat small value={content.greeting.exists ? "Set" : "Not set"} label="Greeting message" />
+          <Stat small value={content.greeting.exists ? "Set" : NOT_SET} label="Greeting message" />
           <EditedLine doc={content.greeting} missing="No greeting written yet" />
         </div>
       </div>
