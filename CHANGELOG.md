@@ -1,5 +1,37 @@
 # Changelog
 
+## [Unreleased] - 2026-12-25 (the last names that differed)
+
+### Changed
+- **The record of who changed what is called "Change History" everywhere:** on its own page, in
+  the staff copy of an anonymous suggestion, in `/privacy` and on the privacy pages. Only the
+  name changed. What is recorded, for how long and who can see it are the same.
+- The form for a new color set is titled "Create a set", like the option that opens it, and the
+  text you see before setting one up asks for the "Default color", as the setting is called.
+- Notices about the whitelist call it "Whitelist", as the status screens do.
+- **The same number now has the same name everywhere.** The admin panel, the dashboard's
+  settings page and the server overview used to call one count by different names. For example,
+  "Suggestions received" and "Submitted all time" are now "Total Suggestions", "Boosters" is
+  "Active Boosters", and "Suggestions waiting" for the daily question is "Member questions
+  waiting". The settings page also shows the number of pending suggestions once, not twice.
+- On the dashboard's settings page, the box that shows what is set now is headed "Current
+  setup", so it can no longer be mistaken for the "Set up" state beside a feature.
+
+### Fixed
+- **WYR Settings no longer reads "Enabled" while there is no question to post.** The dashboard's
+  settings list now says "Needs setup", like the server overview, and View Status in the admin
+  panel says that nothing can be posted and which setting to look at.
+- The server overview now also says "Needs setup" when the daily question is set to use only the
+  shared bank and that bank is empty, even if your server has questions of its own.
+- **"Needs setup" now also shows when there are questions, but none your server would post.** For
+  example, when they are all of a type you switched off, or outside your WYR Category. The server
+  overview says which it is, and View Status in the admin panel names the setting to look at.
+- "Questions available" on the server overview now counts only the questions your server can post.
+  It used to add your own questions even when only the shared bank is used, and questions of a
+  type or category you do not post. "Used" and the time left now go by the same questions.
+- Saving the daily question's settings twice in a row, or while the settings page is still
+  loading, can no longer bring back an older state in the settings list.
+
 ## [Unreleased] - 2026-12-25 (screens, forms and builders use the settings' own names)
 
 ### Changed

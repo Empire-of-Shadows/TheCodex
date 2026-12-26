@@ -65,7 +65,7 @@ async def list_audit_log(
 ):
     role = await require_panel_access(session, guild_id)
     if role != "admin":
-        raise HTTPException(status_code=403, detail="Audit log is admin-only")
+        raise HTTPException(status_code=403, detail="Change History is admin-only")
 
     try:
         # Validate as a snowflake; the collection is string-keyed (migration m8).
@@ -119,7 +119,7 @@ async def audit_log_summary(
     """
     role = await require_panel_access(session, guild_id)
     if role != "admin":
-        raise HTTPException(status_code=403, detail="Audit log is admin-only")
+        raise HTTPException(status_code=403, detail="Change History is admin-only")
 
     try:
         # Validate as a snowflake; the collection is string-keyed (migration m8).

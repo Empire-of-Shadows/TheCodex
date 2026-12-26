@@ -141,7 +141,7 @@ login as every Empire of Shadows site.
 | Page | Who sees it |
 |---|---|
 | **Home** and **Privacy** - opt-outs, export and erase | You |
-| **Server overview, Settings, Builder, Audit log** - everything in the panel, the guide/board/greeting builder, and who changed what | Admins (Manage Server or a panel admin role) |
+| **Server overview, Settings, Builder, Change History** - everything in the panel, the guide/board/greeting builder, and who changed what | Admins (Manage Server or a panel admin role) |
 | **Terms**, **Privacy policy** | Anyone, no login |
 
 ## Privacy

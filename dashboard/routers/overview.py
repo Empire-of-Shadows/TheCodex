@@ -77,4 +77,5 @@ async def guild_overview(guild_id: str, session: dict = Depends(get_current_user
         logger.error("Overview feature rail failed for guild %s", gid, exc_info=True)
         features = []
 
-    return {"guild_id": gid, "features": features, **sections}
+    return {"guild_id": gid, "features": features, "labels": overview_service.overview_labels(),
+            **sections}

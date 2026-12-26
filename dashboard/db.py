@@ -232,6 +232,11 @@ def serverdata_guilds():
     return _get_client()["ServerData"]["Guilds"]
 
 
+def serverdata_channels():
+    """ServerData.Channels - per-channel snapshot rows, keyed by (guild_id, id)."""
+    return _get_client()["ServerData"]["Channels"]
+
+
 def serverdata_members():
     """ServerData.Members - per-member snapshot rows, keyed by (guild_id, id)."""
     return _get_client()["ServerData"]["Members"]

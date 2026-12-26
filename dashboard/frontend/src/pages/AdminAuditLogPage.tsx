@@ -113,7 +113,7 @@ export default function AdminAuditLogPage() {
       setNextCursor(r.next_cursor);
     } catch (e) {
       console.error("Audit log load failed", e);
-      setError(formatError(e, "Failed to load audit entries."));
+      setError(formatError(e, "Failed to load the change history."));
     } finally {
       setLoading(false);
     }
@@ -314,7 +314,7 @@ export default function AdminAuditLogPage() {
             {loading && entries.length === 0 ? (
               <p className="ov-muted">Loading...</p>
             ) : filtered.length === 0 ? (
-              <p className="ov-muted">No audit entries.</p>
+              <p className="ov-muted">No changes recorded.</p>
             ) : (
               <div className="audit-scroll">
                 <table className="audit-table">

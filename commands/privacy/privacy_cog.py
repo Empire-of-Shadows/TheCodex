@@ -139,7 +139,7 @@ class PrivacyCog(commands.Cog):
                 "- Named suggestions, suggestion votes, boost history, member snapshots, and temporary edit/DM records"
             ),
             delete_keeps=(
-                "- Staff-authored whitelist entries and admin audit logs\n"
+                "- Staff-authored whitelist entries and the change history of admin actions\n"
                 "- Anonymous suggestions (unlinkable by design)\n"
                 "- Your privacy switches above"
             ),

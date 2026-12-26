@@ -5,7 +5,14 @@ import type {
   GuildSettings,
   Role,
 } from "../../api/types";
-import { optionText, optionsOf, walkNodes, type LayoutFeature } from "../../_engine/api/layout";
+import {
+  optionText,
+  optionsOf,
+  readoutLabel,
+  walkNodes,
+  type LayoutFeature,
+  type SettingsLayout,
+} from "../../_engine/api/layout";
 import { timezoneLabel } from "../../_engine/components/settings/timezone";
 import { PANEL_ACCESS_ROLE_MAX } from "./options";
 import { greetingOn, whitelistOn } from "./requirements";
@@ -22,7 +29,8 @@ import { stateWord } from "./stateWords";
  * Round J4 (2026-12-25, owner ruling: the panel and the dashboard use the same names for
  * everything): a row about a setting is named by the settings layout's label
  * (`settingName` / `itemName`), a switch reads Enabled or Disabled (`stateWord`), and a
- * picked value reads in its option's words (`choice`).
+ * picked value reads in its option's words (`choice`). A number or fact the panel or the
+ * overview shows too is named by the layout's readout (`readout`, round J6b).
  */
 
 function KvCard({
@@ -66,6 +74,7 @@ function whenText(iso: string | null): string {
 
 interface ContextProps {
   slug: string;
+  layout: SettingsLayout;
   /** The open entry of the settings layout: its labels name the rows, its choices the
    *  stored values. */
   feature: LayoutFeature;
@@ -112,7 +121,7 @@ export default function ContextColumn(props: ContextProps) {
   );
 }
 
-function ContextBody({ slug, feature, draft, channels, roles, overview }: ContextProps) {
+function ContextBody({ slug, layout, feature, draft, channels, roles, overview }: ContextProps) {
   const channelName = (id: string | null | undefined): string => {
     if (!id) return "Not set";
     const hit = channels.find((c) => c.id === id);
@@ -144,6 +153,8 @@ function ContextBody({ slug, feature, draft, channels, roles, overview }: Contex
   };
   /** The layout's name for an entry of its own (a group such as the schedule). */
   const itemName = (key: string): string => nodes.find((n) => n.key === key)?.label ?? key;
+  /** The layout's name for a number or fact the open entry shows (round J6b). */
+  const readout = (key: string): string => readoutLabel(layout, feature.key, key);
 
   // `slug` is the settings layout's feature key (round G1b, 2026-12-23).
   if (slug === "wyr_settings") {
@@ -173,15 +184,15 @@ function ContextBody({ slug, feature, draft, channels, roles, overview }: Contex
       liveRows.push(["Next post", whenText(ov.next_post_at)]);
       liveRows.push(["Days posted (30d)", String(ov.days_posted_30d)]);
       liveRows.push(["Shared questions", String(ov.bank.global)]);
-      liveRows.push(["This server's questions", String(ov.bank.guild)]);
+      liveRows.push([readout("own_questions"), String(ov.bank.guild)]);
       if (ov.bank.unpostable > 0) {
         liveRows.push(["Cannot be posted", String(ov.bank.unpostable)]);
       }
-      liveRows.push(["Suggestions waiting", String(ov.submissions_pending)]);
+      liveRows.push([readout("member_questions_waiting"), String(ov.submissions_pending)]);
     }
     return (
       <>
-        <KvCard title="Set up" rows={rows} />
+        <KvCard title="Current setup" rows={rows} />
         <KvCard
           title="Right now"
           rows={liveRows}
@@ -229,7 +240,7 @@ function ContextBody({ slug, feature, draft, channels, roles, overview }: Contex
     }
     return (
       <>
-        <KvCard title="Set up" rows={rows} />
+        <KvCard title="Current setup" rows={rows} />
         <KvCard
           title="Right now"
           rows={liveRows}
@@ -251,15 +262,18 @@ function ContextBody({ slug, feature, draft, channels, roles, overview }: Contex
     const ov = overview?.suggestions ?? null;
     const liveRows: [string, string][] = [];
     if (ov) {
-      liveRows.push(["Suggestions received", String(ov.total)]);
-      liveRows.push(["Waiting on a decision", String(ov.pending_total)]);
+      liveRows.push([readout("total"), String(ov.total)]);
+      // `pending_total` is the split's own "Pending", so that status has this one row, drawn
+      // when nothing waits too.
+      liveRows.push([readout("pending"), String(ov.pending_total)]);
       Object.entries(ov.by_status).forEach(([status, count]) => {
+        if (status === "Pending") return;
         liveRows.push([status.charAt(0).toUpperCase() + status.slice(1), String(count)]);
       });
     }
     return (
       <>
-        <KvCard title="Set up" rows={rows} />
+        <KvCard title="Current setup" rows={rows} />
         <KvCard title="Right now" rows={liveRows} />
       </>
     );
@@ -285,12 +299,12 @@ function ContextBody({ slug, feature, draft, channels, roles, overview }: Contex
     const liveRows: [string, string][] = [];
     if (ov) {
       // Every message in a tracked channel is counted, not only drops.
-      liveRows.push(["Posts in tracked channels this month", String(ov.this_month)]);
-      liveRows.push(["Posts in tracked channels all time", String(ov.all_time)]);
+      liveRows.push([`${readout("tracked_posts")} this month`, String(ov.this_month)]);
+      liveRows.push([`${readout("tracked_posts")} all time`, String(ov.all_time)]);
     }
     return (
       <>
-        <KvCard title="Set up" rows={rows} />
+        <KvCard title="Current setup" rows={rows} />
         <KvCard title="Right now" rows={liveRows} />
       </>
     );
@@ -307,7 +321,7 @@ function ContextBody({ slug, feature, draft, channels, roles, overview }: Contex
       ],
       [settingName("announcement.auto_delete_threads"), stateWord(a.auto_delete_threads)],
     ];
-    return <KvCard title="Set up" rows={rows} />;
+    return <KvCard title="Current setup" rows={rows} />;
   }
 
   // The Guide and the Info Board are two entries since round G1b (owner ruling 2026-12-23):
@@ -329,7 +343,7 @@ function ContextBody({ slug, feature, draft, channels, roles, overview }: Contex
     }
     return (
       <>
-        <KvCard title="Set up" rows={rows} />
+        <KvCard title="Current setup" rows={rows} />
         <KvCard title="Right now" rows={liveRows} />
       </>
     );
@@ -343,7 +357,7 @@ function ContextBody({ slug, feature, draft, channels, roles, overview }: Contex
         "Private responses",
         ov.board.exists ? String(ov.board.count) : "Nothing written yet",
       ]);
-      liveRows.push(["Board posted in", channelName(ov.board.posted_channel_id)]);
+      liveRows.push([readout("posted_in"), channelName(ov.board.posted_channel_id)]);
     }
     return <KvCard title="Right now" rows={liveRows} />;
   }
@@ -364,12 +378,12 @@ function ContextBody({ slug, feature, draft, channels, roles, overview }: Contex
       if (ov.tag.wearing !== null) liveRows.push(["Wearing the tag", String(ov.tag.wearing)]);
       // Members boosting now, one each however many boosts they gave ("Boosts" is the
       // panel's word for the server's boost count).
-      liveRows.push(["Boosters", String(ov.boost.count)]);
-      if (ov.boost.tier !== null) liveRows.push(["Boost level", String(ov.boost.tier)]);
+      liveRows.push([readout("boosters"), String(ov.boost.count)]);
+      if (ov.boost.tier !== null) liveRows.push([readout("boost_level"), String(ov.boost.tier)]);
     }
     return (
       <>
-        <KvCard title="Set up" rows={rows} />
+        <KvCard title="Current setup" rows={rows} />
         <KvCard title="Right now" rows={liveRows} />
       </>
     );
@@ -385,7 +399,7 @@ function ContextBody({ slug, feature, draft, channels, roles, overview }: Contex
     });
     return (
       <KvCard
-        title="Set up"
+        title="Current setup"
         rows={rows}
         footer="Anyone with Manage Server already has full access, with or without these roles."
       />

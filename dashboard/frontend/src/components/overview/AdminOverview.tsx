@@ -79,6 +79,11 @@ function featureLabel(overview: GuildOverview, key: string, other: string): stri
   return overview.features.find((f) => f.key === key)?.label ?? other;
 }
 
+/*
+ * A number or fact the panel or the settings page shows too is named by `overview.labels`,
+ * the settings layout's words (round J6b, 2026-12-25), never here.
+ */
+
 /** The admin home. Every section of the payload can be null on its own. */
 export default function AdminOverview({ overview }: { overview: GuildOverview }) {
   const guildId = overview.guild_id;
@@ -88,18 +93,27 @@ export default function AdminOverview({ overview }: { overview: GuildOverview })
       <IsItWorking overview={overview} />
       <TodaysQuestion guildId={guildId} wyr={overview.wyr} settingsLabel={wyrLabel} />
       <WaitingOnYou guildId={guildId} suggestions={overview.suggestions} wyr={overview.wyr} />
-      <ServerContent guildId={guildId} content={overview.content} />
+      <ServerContent
+        guildId={guildId}
+        content={overview.content}
+        boardSavedLabel={overview.labels.board_last_saved}
+      />
       <QuestionHealth guildId={guildId} wyr={overview.wyr} settingsLabel={wyrLabel} />
-      <Suggestions suggestions={overview.suggestions} />
+      <Suggestions
+        suggestions={overview.suggestions}
+        totalLabel={overview.labels.suggestions_total}
+      />
       <NewMembers
         guildId={guildId}
         members={overview.members}
         settingsLabel={featureLabel(overview, "new_members", "Settings")}
+        whitelistedLabel={overview.labels.whitelisted_members}
       />
       <Drops
         guildId={guildId}
         drops={overview.drops}
         featureName={featureLabel(overview, "updates_drops", "This feature")}
+        postsLabel={overview.labels.tracked_posts}
       />
       <FeatureUsage usage={overview.feature_usage} />
       <RecentChanges activity={overview.activity} />
@@ -325,7 +339,7 @@ function WaitingOnYou({
             >
               <span className="ov-qrow__dot" style={{ background: "var(--text-accent)" }} />
               <span className="ov-qrow__txt">
-                {reviews} member question{reviews === 1 ? "" : "s"} awaiting review
+                {reviews} member question{reviews === 1 ? "" : "s"} waiting
               </span>
               <span className="ov-qrow__meta">review</span>
             </a>
@@ -343,18 +357,35 @@ function WaitingOnYou({
 
 /* ── Server content ────────────────────────────────────────────────── */
 
-function EditedLine({ doc, missing }: { doc: ContentDoc; missing: string }) {
+/** `saved` is what the line calls the last save, "Edited" unless the panel names it too. */
+function EditedLine({
+  doc,
+  missing,
+  saved = "Edited",
+}: {
+  doc: ContentDoc;
+  missing: string;
+  saved?: string;
+}) {
   if (!doc.exists) return <p className="ov-muted">{missing}</p>;
   if (!doc.updated_at) return <p className="ov-muted">No edit recorded</p>;
   return (
     <p className="ov-muted">
-      Edited {formatRelative(doc.updated_at)}
+      {saved} {formatRelative(doc.updated_at)}
       {doc.updated_by ? ` by ${doc.updated_by}` : ""}
     </p>
   );
 }
 
-function ServerContent({ guildId, content }: { guildId: string; content: ContentOverview | null }) {
+function ServerContent({
+  guildId,
+  content,
+  boardSavedLabel,
+}: {
+  guildId: string;
+  content: ContentOverview | null;
+  boardSavedLabel: string;
+}) {
   if (!content) {
     return (
       <Tile span={7} title="Your server's own content">
@@ -383,7 +414,11 @@ function ServerContent({ guildId, content }: { guildId: string; content: Content
           {content.board.posted_at ? (
             <p className="ov-muted">Posted {formatShortDate(content.board.posted_at)}</p>
           ) : (
-            <EditedLine doc={content.board} missing="No board built yet" />
+            <EditedLine
+              doc={content.board}
+              missing="No board built yet"
+              saved={boardSavedLabel}
+            />
           )}
         </div>
         <div>
@@ -431,9 +466,7 @@ function QuestionHealth({
   }
 
   const bank = wyr.bank;
-  const available = bank.global + bank.guild;
-  const left = Math.max(0, available - bank.used_here);
-  const usedPercent = available > 0 ? Math.min(100, (bank.used_here / available) * 100) : 0;
+  const usedPercent = bank.available > 0 ? (bank.used_here / bank.available) * 100 : 0;
   const points = wyr.trend.map((point) => ({
     label: formatDayLabel(point.date),
     value: point.votes,
@@ -466,14 +499,16 @@ function QuestionHealth({
           <div className="ov-meter__fill" style={{ width: `${usedPercent}%` }} />
         </div>
         <p className="ov-muted">
-          {formatCount(available)} questions available · {formatCount(bank.used_here)} used ·{" "}
-          {formatRunway(left)}
+          {formatCount(bank.available)} questions available · {formatCount(bank.used_here)} used ·{" "}
+          {formatRunway(bank.left)}
         </p>
       </div>
       {bank.unpostable > 0 && (
         <p className="ov-muted">
-          {formatCount(bank.unpostable)} of them are in a format this server does not post, so
-          they can never appear.
+          {formatCount(bank.unpostable)} more{" "}
+          {bank.unpostable === 1
+            ? "is of a type this server does not post, so it can never appear."
+            : "are of a type this server does not post, so they can never appear."}
         </p>
       )}
     </Tile>
@@ -482,7 +517,13 @@ function QuestionHealth({
 
 /* ── Suggestions ───────────────────────────────────────────────────── */
 
-function Suggestions({ suggestions }: { suggestions: SuggestionsOverview | null }) {
+function Suggestions({
+  suggestions,
+  totalLabel,
+}: {
+  suggestions: SuggestionsOverview | null;
+  totalLabel: string;
+}) {
   if (!suggestions) {
     return (
       <Tile span={4} title="Suggestions">
@@ -495,7 +536,7 @@ function Suggestions({ suggestions }: { suggestions: SuggestionsOverview | null 
 
   return (
     <Tile span={4} title="Suggestions">
-      <Stat value={formatCount(suggestions.total)} label="Submitted all time" />
+      <Stat value={formatCount(suggestions.total)} label={totalLabel} />
       {statuses.length === 0 ? (
         <p className="ov-muted">Nobody has sent a suggestion in yet.</p>
       ) : (
@@ -666,10 +707,12 @@ function NewMembers({
   guildId,
   members,
   settingsLabel,
+  whitelistedLabel,
 }: {
   guildId: string;
   members: MembersOverview | null;
   settingsLabel: string;
+  whitelistedLabel: string;
 }) {
   if (!members) {
     return (
@@ -697,7 +740,7 @@ function NewMembers({
       <div className="ov-statrow">
         <Stat small value={formatCount(members.joined_30d)} label="Joined" />
         <Stat small value={formatCount(members.left_30d)} label="Left" />
-        <Stat small value={formatCount(members.whitelisted)} label="Whitelisted" />
+        <Stat small value={formatCount(members.whitelisted)} label={whitelistedLabel} />
       </div>
       <BarChart
         groups={groups}
@@ -722,21 +765,21 @@ function NewMembers({
 /* ── Drops ─────────────────────────────────────────────────────────── */
 
 /** The counts are every message in the tracked channels (`DropsOverview`), so the tile is
- *  named for that, not for drops posted (round J4, 2026-12-25). */
-const TRACKED_POSTS_TITLE = "Posts in tracked channels";
-
+ *  named for that (`postsLabel`), not for drops posted (round J4, 2026-12-25). */
 function Drops({
   guildId,
   drops,
   featureName,
+  postsLabel,
 }: {
   guildId: string;
   drops: DropsOverview | null;
   featureName: string;
+  postsLabel: string;
 }) {
   if (!drops) {
     return (
-      <Tile span={4} title={TRACKED_POSTS_TITLE}>
+      <Tile span={4} title={postsLabel}>
         <SectionUnavailable what="These counts" />
       </Tile>
     );
@@ -746,7 +789,7 @@ function Drops({
     return (
       <Tile
         span={4}
-        title={TRACKED_POSTS_TITLE}
+        title={postsLabel}
         chips={<span className="ov-chip">{DISABLED}</span>}
         action={
           <Link className="ov-link" to={settingsHref(guildId, "updates_drops")}>
@@ -771,7 +814,7 @@ function Drops({
   return (
     <Tile
       span={4}
-      title={TRACKED_POSTS_TITLE}
+      title={postsLabel}
       action={
         <Link className="ov-link" to={settingsHref(guildId, "updates_drops")}>
           Configure
@@ -785,7 +828,7 @@ function Drops({
       <BarChart
         groups={groups}
         series={series}
-        ariaLabel="Posts in tracked channels each month, split by category"
+        ariaLabel={`${postsLabel} each month, split by category`}
         unit="posts"
         emptyLabel="No posts counted yet."
       />

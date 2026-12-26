@@ -11,12 +11,30 @@ from typing import Any, Dict
 import discord
 
 from storage.settings.layout import label, option_labels, part_label
+from storage.settings.wyr_rules import (
+    BLOCKED_CATEGORY,
+    BLOCKED_CHANNEL,
+    BLOCKED_EMPTY,
+    BLOCKED_TYPE,
+)
 
 # The choices of the settings picked from a list, in the settings' own words.
 _ARCHIVE_LABELS = option_labels("wyr_settings/wyr_thread/wyr_thread_archive")
 _CATEGORY_LABELS = option_labels("wyr_settings/wyr_category")
 _CLEANUP_LABELS = option_labels("wyr_settings/wyr_cleanup")
 _THREAD_FORMAT = "wyr_settings/wyr_thread/wyr_thread_format"
+
+# Why nothing can be posted, and the setting to look at (the overview strip says the same).
+_NOTHING_TO_POST = {
+    BLOCKED_EMPTY: (f"the bank chosen in **{label('wyr_settings/wyr_questions/wyr_question_source')}** "
+                    "has no questions yet."),
+    BLOCKED_TYPE: ("the bank has no questions of a type this server posts. Look at "
+                   f"**{label('wyr_settings/wyr_questions/wyr_question_formats')}**."),
+    BLOCKED_CATEGORY: ("the bank has no questions of the category this server posts. Look at "
+                       f"**{label('wyr_settings/wyr_category')}**."),
+    BLOCKED_CHANNEL: ("only NSFW questions are left, and those need an age-restricted channel. "
+                      f"Look at **{label('wyr_settings/wyr_channel')}**."),
+}
 
 
 def format_wyr_status(overview: Dict[str, Any], guild: discord.Guild) -> str:
@@ -80,5 +98,9 @@ def format_wyr_status(overview: Dict[str, Any], guild: discord.Guild) -> str:
     if questions:
         from .wyr_question_views import format_question_bank_status
         body += "\n\n" + format_question_bank_status(questions)
+        # Switched on with a channel, and still nothing goes out.
+        blocked = _NOTHING_TO_POST.get(questions.get("blocked_by"))
+        if enabled and channel_id and blocked:
+            body += f"\n\n⚠️ Nothing can be posted: {blocked}"
 
     return body

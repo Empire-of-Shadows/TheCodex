@@ -1639,7 +1639,7 @@ async def _render_drops_status(cog, guild, ctx) -> str:
 
 
 async def _render_wyr_status(cog, guild, ctx) -> str:
-    overview = await WYRConfigActions.get_overview(guild.id)
+    overview = await WYRConfigActions.get_overview(guild.id, guild)
     return format_wyr_status(overview, guild)
 
 

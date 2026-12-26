@@ -7,6 +7,7 @@ WYR settings now live inside config.wyr on the GuildConfig dataclass.
 
 from typing import Any, Dict, Optional
 from storage.log import get_logger
+from storage.settings.wyr_rules import channel_allows_nsfw
 
 logger = get_logger("WYRConfigActions")
 
@@ -33,7 +34,7 @@ async def _get_gcm():
     return await get_guild_config_manager()
 
 
-async def _question_overview(guild_id: int) -> Optional[Dict[str, Any]]:
+async def _question_overview(guild_id: int, allow_nsfw: Optional[bool]) -> Optional[Dict[str, Any]]:
     """Question-content summary for the status screen, or None if unavailable.
 
     Imported lazily and failure-tolerant on purpose: the status screen's
@@ -41,7 +42,7 @@ async def _question_overview(guild_id: int) -> Optional[Dict[str, Any]]:
     """
     try:
         from .wyr_question_actions import WYRQuestionActions
-        return await WYRQuestionActions.get_overview(guild_id)
+        return await WYRQuestionActions.get_overview(guild_id, allow_nsfw=allow_nsfw)
     except Exception:
         logger.debug("WYR status: question overview unavailable", exc_info=True)
         return None
@@ -363,11 +364,18 @@ class WYRConfigActions:
     # -- Overview --------------------------------------------------------
 
     @staticmethod
-    async def get_overview(guild_id: int) -> Dict[str, Any]:
-        """Get a summary of all WYR settings for a guild."""
+    async def get_overview(guild_id: int, guild=None) -> Dict[str, Any]:
+        """Get a summary of all WYR settings for a guild.
+
+        ``guild`` (the Discord server) tells whether the WYR Channel is age-restricted, which
+        decides what can be posted there; without it, or its channel, that is not known.
+        """
         gcm = await _get_gcm()
         config = await gcm.get_config(guild_id)
         wyr = config.wyr
+        channel_id = wyr.get("channel_id")
+        channel = guild.get_channel(channel_id) if guild and channel_id else None
+        allow_nsfw = channel_allows_nsfw(channel) if channel else None
         return {
             "enabled": bool(wyr.get("enabled", False)),
             "wyr_channel_id": wyr.get("channel_id"),
@@ -385,7 +393,7 @@ class WYRConfigActions:
             # Nested rather than flattened so the status view can render it as
             # its own block, and so a failure to reach the bank cannot take the
             # scheduling half of the screen down with it.
-            "questions": await _question_overview(guild_id),
+            "questions": await _question_overview(guild_id, allow_nsfw),
         }
 
     # -- Enabled toggle --------------------------------------------------

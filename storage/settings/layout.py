@@ -43,11 +43,18 @@ values in their stored type; the panel's nodes take it through ``admin_engine.la
 stored value from ``option_labels(path)``. ``default`` is set only where the panel has always
 marked the default (Question Types, Where Questions Come From, Suggestions Per Member): the
 mark changes what the panel shows and counts, so do not add one in passing.
+
+Readouts (round J6b, 2026-12-25, owner ruling: the panel's wording is the starting text). The
+name beside a number or fact shown on more than one surface is a ``Readout`` of its FEATURE,
+with a key of its own within that feature: the panel's views ask ``readout(feature, key)``, the
+settings page ``readoutLabel`` over the payload, and the server overview, which gets no layout,
+the labels its answer carries (``dashboard/services/overview.py`` ``overview_labels``). Only the
+same number shares a name.
 """
 
 from __future__ import annotations
 
-from storage.layout import BOTH, PANEL, Divider, Feature, Item, Layout, Option, Part
+from storage.layout import BOTH, PANEL, Divider, Feature, Item, Layout, Option, Part, Readout
 from storage.settings.text_limits import TEXT_LIMITS
 
 #: The embed tiers, in order: the one declaration of their keys, read through
@@ -246,7 +253,9 @@ LAYOUT = Layout(entries=(
     )),
 
     Feature("board_settings", "Info Board",
-            description="A static info message with buttons that reply privately.", items=(
+            description="A static info message with buttons that reply privately.",
+            readouts=(Readout("posted_in", "Posted in"),
+                      Readout("last_saved", "Layout last saved")), items=(
         Item("board_builder", _BOARD_BUILDER, kind="link", panel_extra=_BOARD_UPLOAD_TEXT),
         Item("board_publish", _BOARD_PUBLISH, kind="action", sides=_PANEL_ONLY,
              description="Push the saved board layout live, or choose which channel it lives in."),
@@ -284,7 +293,9 @@ LAYOUT = Layout(entries=(
     )),
 
     Feature("updates_drops", "Updates & Drops", switch="drops.enabled",
-            description="Configure drops channel and tracked channels.", items=(
+            description="Configure drops channel and tracked channels.",
+            # Every message in a tracked channel is counted, not only drops.
+            readouts=(Readout("tracked_posts", "Posts in Tracked Channels"),), items=(
         Item("drops_channel", "Drops Channel", parts=(Part("drops.channel_id"),),
              description="Channel for daily Prime Gaming drops posts."),
         Item("drops_schedule", "Drops Schedule", kind="group",
@@ -310,7 +321,11 @@ LAYOUT = Layout(entries=(
     )),
 
     Feature("suggestions", "Suggestions",
-            description="Configure suggestion channel and view stats.", items=(
+            description="Configure suggestion channel and view stats.",
+            # The panel's View Status is the codex-only engine master's, which writes both
+            # names itself; test_settings_layout.py pins them to these.
+            readouts=(Readout("total", "Total Suggestions"),
+                      Readout("pending", "Pending")), items=(
         Item("sug_channel", "Suggestion Channel", parts=(Part("suggestions.channel_id"),),
              description="Suggestions come in through `/suggest`, and each one gets its own thread."),
         Item("sug_admin_channel", "Admin Channel", parts=(Part("server.admin_channel_id"),),
@@ -326,7 +341,10 @@ LAYOUT = Layout(entries=(
              description="View suggestion system stats."),
     )),
 
-    Feature("trackers", "Trackers", description="Configure boost tracker and tag tracker.", items=(
+    Feature("trackers", "Trackers", description="Configure boost tracker and tag tracker.",
+            # Members boosting, one each however many boosts they gave, and Discord's level.
+            readouts=(Readout("boosters", "Active Boosters"),
+                      Readout("boost_level", "Boost Level")), items=(
         Item("tag_tracker", "Tag Tracker", kind="group", switch="tag_tracker.enabled",
              parts=(Part("tag_tracker.role_id", "Tracked Role"),
                     Part("tag_tracker.server_tag", "Server Tag")),
@@ -344,7 +362,9 @@ LAYOUT = Layout(entries=(
     )),
 
     Feature("wyr_settings", "WYR Settings", switch="wyr.enabled",
-            description="Configure Would You Rather scheduling and behavior.", items=(
+            description="Configure Would You Rather scheduling and behavior.",
+            readouts=(Readout("own_questions", "This server's own questions"),
+                      Readout("member_questions_waiting", "Member questions waiting")), items=(
         # No description here (round J1): only the panel's Clear switches WYR off
         # (WYRConfigActions.clear_wyr_channel), while the dashboard leaves the switch as it
         # is and flags the missing channel (requirements.ts), so "Clearing it turns WYR off."
@@ -563,6 +583,11 @@ def part_label(path: str, setting: str) -> str:
     """The declared label of the stored ``setting`` (a dotted config path) the entry at
     ``path`` edits, for text naming one value of a screen that holds several (round J4)."""
     return LAYOUT.part_label(path, setting)
+
+
+def readout(feature: str, key: str) -> str:
+    """The declared name of the number or fact ``key`` that ``feature`` shows (round J6b)."""
+    return LAYOUT.readout_label(feature, key)
 
 
 def tier_label(tier: str) -> str:

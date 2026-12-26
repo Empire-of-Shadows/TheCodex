@@ -5,6 +5,7 @@ import datetime
 
 from storage.settings.collections import db_manager
 from storage.settings.config_manager import get_config
+from storage.settings.layout import readout
 from storage.log import get_logger
 from Features.channel_scope import in_guild
 from utils.assets import ART_BOOST, channel_can_attach, send_with_art
@@ -299,7 +300,7 @@ class BoostTracker(commands.Cog):
             f"**User:** {member.mention} (`{member}`)\n"
             f"**Action:** Started boosting the server!\n"
             f"**Total Boosts:** {member.guild.premium_subscription_count}\n"
-            f"**Boost Level:** {boost_level_label(member.guild.premium_subscription_count)}\n"
+            f"**{readout('trackers', 'boost_level')}:** {boost_level_label(member.guild.premium_subscription_count)}\n"
             f"**Time:** {now.strftime('%Y-%m-%d %H:%M:%S')} UTC",
             art=ART_BOOST,
         )
@@ -346,7 +347,7 @@ class BoostTracker(commands.Cog):
             f"**Action:** Stopped boosting the server\n"
             f"**Boost Duration:** {duration}\n"
             f"**Total Boosts:** {member.guild.premium_subscription_count}\n"
-            f"**Boost Level:** {boost_level_label(member.guild.premium_subscription_count)}\n"
+            f"**{readout('trackers', 'boost_level')}:** {boost_level_label(member.guild.premium_subscription_count)}\n"
             f"**Time:** {now.strftime('%Y-%m-%d %H:%M:%S')} UTC"
         )
 

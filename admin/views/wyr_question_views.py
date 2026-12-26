@@ -23,7 +23,7 @@ from Features.daily.wyr_bank import (
 # a question and a member submitting one fill in the same thing, and the member
 # flow must not have to import from admin/ to ask someone a question.
 from Features.daily.wyr_question_form import FORMAT_EMOJI
-from storage.settings.layout import label, option_labels
+from storage.settings.layout import label, option_labels, readout
 
 from .base import AdminLayoutBuilder, readonly_container, editable_container
 
@@ -237,7 +237,7 @@ def format_question_bank_status(overview: Dict[str, Any]) -> str:
         f"{', '.join(FORMAT_LABELS.get(f, f) for f in formats)}",
         f"**{label('wyr_settings/wyr_questions/wyr_question_source')}:** "
         f"{source_labels.get(overview.get('question_source'), 'Unknown')}",
-        f"**This server's own questions:** {overview.get('bank_total', 0)}",
+        f"**{readout('wyr_settings', 'own_questions')}:** {overview.get('bank_total', 0)}",
     ]
 
     by_format = overview.get("bank_by_format") or {}

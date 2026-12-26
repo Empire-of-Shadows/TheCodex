@@ -12,7 +12,7 @@ from typing import Callable, Awaitable, Dict, Any, Optional, Sequence, Tuple
 
 from .base import AdminLayoutBuilder, cid, notice_blocks, readonly_container, editable_container
 from .tracker_views import CLEAR_STILL_WORKS
-from storage.settings.layout import describe, label
+from storage.settings.layout import describe, label, readout
 
 
 TRACKER_CATEGORIES = ("Updates", "Free", "Prime")
@@ -349,5 +349,5 @@ def format_drops_status(overview: Dict[str, Any], guild: discord.Guild) -> str:
         f"**{label('updates_drops/drops_tracker')}:**\n" + "\n".join(tracker_lines) + "\n"
         # Every message in a tracked channel is counted (Features/updates-drops/
         # drops-tracker.py), not only drops, so the counts are named for that (round J4).
-        "**Posts in Tracked Channels:**\n" + "\n".join(stats_lines)
+        f"**{readout('updates_drops', 'tracked_posts')}:**\n" + "\n".join(stats_lines)
     )

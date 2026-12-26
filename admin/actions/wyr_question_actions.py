@@ -608,16 +608,34 @@ class WYRQuestionActions:
             return []
 
     @staticmethod
-    async def get_overview(guild_id: int) -> Dict[str, Any]:
-        """Everything the WYR status screen needs about question content."""
+    async def why_nothing_to_post(guild_id: int, wyr: Dict[str, Any], *,
+                                  allow_nsfw: Optional[bool]) -> Optional[str]:
+        """Why the daily post would find no question for this guild (``wyr_rules.BLOCKED_*``,
+        the overview's rule), or None when it would find one. None too when the bank could
+        not be counted: then nothing is claimed about it."""
+        try:
+            bank = await wyr_bank.count_banks(guild_id, wyr, allow_nsfw=allow_nsfw)
+        except Exception:
+            logger.warning(f"Could not count the question banks for guild {guild_id}",
+                           exc_info=True)
+            return None
+        return bank.blocked_by
+
+    @staticmethod
+    async def get_overview(guild_id: int, *, allow_nsfw: Optional[bool] = None) -> Dict[str, Any]:
+        """Everything the WYR status screen needs about question content. ``allow_nsfw`` is
+        whether the WYR Channel is age-restricted, None when that is not known."""
         try:
             formats = await WYRQuestionActions.get_question_formats(guild_id)
+            wyr = (await (await _get_gcm()).get_config(guild_id)).wyr
             return {
-                "question_source": await _read(guild_id, "question_source", "both"),
+                "question_source": wyr.get("question_source", "both"),
                 "question_formats": formats,
                 "bank_total": await WYRQuestionActions.count_bank_items(guild_id),
                 "bank_by_format": await wyr_bank.count_by_format(guild_id),
                 "unposted": await WYRQuestionActions.unposted_formats(guild_id),
+                "blocked_by": await WYRQuestionActions.why_nothing_to_post(
+                    guild_id, wyr, allow_nsfw=allow_nsfw),
             }
         except Exception:
             logger.debug("question bank overview failed", exc_info=True)

@@ -11,7 +11,7 @@ from typing import Callable, Awaitable, Dict, Any, List, Optional, Sequence, Tup
 from Features.trackers.boosts.boost_tracker import as_utc, boost_level_label, format_duration
 
 from .base import AdminLayoutBuilder, cid, notice_blocks, readonly_container, editable_container
-from storage.settings.layout import describe, label, part_label
+from storage.settings.layout import describe, label, part_label, readout
 
 # The names both trackers' screens use, from the layout (round J4, 2026-12-25).
 TAG_TRACKER_LABEL = label("trackers/tag_tracker")
@@ -483,6 +483,6 @@ def format_tracker_status(overview: Dict[str, Any], guild: discord.Guild) -> str
         f"- {SERVER_TAG_LABEL}: {tt_tag}\n"
         f"**{BOOST_TRACKER_LABEL}:** {'Enabled' if bt_enabled else 'Disabled'}\n"
         f"- {BOOST_CHANNEL_LABEL}: {bt_channel_display}\n"
-        f"- Active Boosters: {boost_stats.get('active_boosters', 0)}\n"
+        f"- {readout('trackers', 'boosters')}: {boost_stats.get('active_boosters', 0)}\n"
         f"- Total Boost Events: {boost_stats.get('total_events', 0)}"
     )

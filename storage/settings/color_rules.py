@@ -198,10 +198,13 @@ def _plural(count: int) -> str:
     return "" if count == 1 else "s"
 
 
+#: The default color by its layout label (round J6a).
+_DEFAULT_LABEL = LAYOUT.part_label("embed_settings/color_tiers", "embed.default_color")
+
 #: The setup text a server sees before its default color is set.
 SETUP_TEXT = (
     "**Color Sets - Setup Required**\n"
-    "Before managing Color Sets, you must set a **server default color**.\n\n"
+    f"Before managing Color Sets, you must set the **{_DEFAULT_LABEL}**.\n\n"
     "This is a base color that **every member** always has access to, "
     "regardless of their tier or role assignments. Think of it as your server's theme color.\n\n"
     "You can change it at any time from the Color Sets section."

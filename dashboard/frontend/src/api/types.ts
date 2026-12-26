@@ -240,13 +240,23 @@ export interface WyrBank {
   global: number;
   /** Questions private to this guild. */
   guild: number;
+  /** Questions the daily post can pick for this guild; `used_here` and `left` add up to it. */
+  available: number;
+  /** Those of `available` this guild has posted. */
   used_here: number;
+  /** Those of `available` this guild has not posted yet. */
+  left: number;
   formats: string[];
   /**
    * Questions in the bank whose format this guild does not post - they can
-   * never appear. Zero unless the guild narrowed question_formats.
+   * never appear, and are not part of `available`. Zero unless the guild
+   * narrowed question_formats.
    */
   unpostable: number;
+  /** The daily post would find no question for this guild, so none can go out. */
+  nothing_to_post: boolean;
+  /** Why (`BLOCKED_*` in storage/settings/wyr_rules.py); null when a question can go out. */
+  blocked_by: "empty" | "type" | "category" | "channel" | null;
 }
 
 export interface WyrOverview {
@@ -396,6 +406,17 @@ export interface ActivityOverview {
 }
 
 /**
+ * The settings layout's names for the numbers and facts the admin home shares with the panel
+ * and the settings page (round J6b, 2026-12-25). Always present, whatever section failed.
+ */
+export interface OverviewLabels {
+  suggestions_total: string;
+  whitelisted_members: string;
+  board_last_saved: string;
+  tracked_posts: string;
+}
+
+/**
  * Everything the admin home renders, in one round trip.
  *
  * Every section is independently nullable: a section that fails returns null
@@ -405,6 +426,7 @@ export interface ActivityOverview {
 export interface GuildOverview {
   guild_id: string;
   features: FeatureStatus[];
+  labels: OverviewLabels;
   wyr: WyrOverview | null;
   suggestions: SuggestionsOverview | null;
   members: MembersOverview | null;

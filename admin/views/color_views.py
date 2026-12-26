@@ -157,7 +157,7 @@ class DefaultColorModal(SupportAwareModal):
         await self._callback(interaction, self.color_input.value.strip())
 
 
-class ColorSetCreateModal(SupportAwareModal, title="Create Color Set"):
+class ColorSetCreateModal(SupportAwareModal, title="Create a set"):
     """Modal to create a new color set (name + initial named colors).
 
     ``name`` / ``colors`` pre-fill the boxes (Try Again after a refused submit)."""

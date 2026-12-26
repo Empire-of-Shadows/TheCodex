@@ -15,7 +15,6 @@ from Features.daily import wyr_notify
 from Features.daily.wyr_bank import (
     FORMAT_LABELS,
     FORMAT_OPEN,
-    FORMATS,
     MAX_OPTIONS,
     normalize_text_key,
     question_options,
@@ -34,6 +33,14 @@ from startup.bot import s
 from storage.log import get_logger, PerformanceLogger
 from storage.settings.collections import db_manager
 from storage.settings.config_manager import get_config, get_guild_config_manager
+from storage.settings.wyr_rules import (
+    category_clause,
+    channel_allows_nsfw,
+    daily_category,
+    formats_clause,
+    question_query,
+    scope_clause,
+)
 from admin.actions.wyr_question_actions import WYRQuestionActions
 from admin.setup_notice import send_setup_notice
 from Features.interaction_errors import SupportAwareViewMixin
@@ -111,10 +118,6 @@ VOTE_FAILED = "failed"
 
 #: What a member is told when the question they voted on has left the bank.
 VOTE_QUESTION_GONE_NOTICE = "This question is no longer open for votes."
-
-#: What a guild posts when its format list is missing or unusable. Mirrors
-#: config_manager's own default so the two layers cannot disagree.
-DEFAULT_QUESTION_FORMATS = ("wyr",)
 
 logger = get_logger("WYR")
 
@@ -260,19 +263,6 @@ async def _opted_out(client, user_id, feature: str = "wyr", guild_id=None) -> bo
         logger.error(
             f"Could not read privacy preferences for {user_id}: {e}", exc_info=True
         )
-        return False
-
-
-def _channel_allows_nsfw(channel) -> bool:
-    """Whether NSFW questions may be posted in this channel.
-
-    Only Discord's own age-restriction flag counts. Threads inherit the flag
-    from their parent channel. Anything that cannot answer the question (DMs,
-    a partially-resolved channel) is treated as not age-restricted.
-    """
-    try:
-        return bool(channel.is_nsfw())
-    except AttributeError:
         return False
 
 
@@ -1306,13 +1296,14 @@ class WYR(commands.Cog):
                 # a channel that is not age-restricted falls back to SFW rather
                 # than skipping the day entirely. A "mixed" category needs no
                 # special case - the fetch narrows it to SFW on its own.
-                allow_nsfw = _channel_allows_nsfw(channel)
-                if category == "nsfw" and not allow_nsfw:
+                allow_nsfw = channel_allows_nsfw(channel)
+                daily = daily_category(category, allow_nsfw)
+                if daily != category:
                     logger.warning(
                         f"Guild {guild_id} has WYR category 'nsfw' but channel "
                         f"{channel.id} is not age-restricted - posting an SFW question instead"
                     )
-                    category = "sfw"
+                    category = daily
 
                 question = await self.get_next_question(
                     category,
@@ -1409,7 +1400,7 @@ class WYR(commands.Cog):
         # NSFW questions only go to age-restricted channels. An explicit NSFW
         # request is refused outright rather than quietly answered with an SFW
         # question, so the admin knows why.
-        allow_nsfw = _channel_allows_nsfw(channel)
+        allow_nsfw = channel_allows_nsfw(channel)
         if category == "nsfw" and not allow_nsfw:
             return False, (
                 f"{channel.mention} is not age-restricted, so NSFW questions "
@@ -1975,39 +1966,11 @@ class WYR(commands.Cog):
 
     @staticmethod
     def _build_category_query(category: str, allow_nsfw: bool) -> dict | None:
-        """Build the question filter for a category.
+        """The question filter for a category (``wyr_rules.category_clause``)."""
+        return category_clause(category, allow_nsfw)
 
-        `allow_nsfw` reflects the destination channel's age restriction and is
-        the last word: unless it is True the filter always pins `nsfw: False`,
-        so no category (including tag categories, which can name anything) can
-        pull an NSFW question into a channel that is not age-restricted.
-        Returns None when the category itself is NSFW-only and NSFW is not
-        allowed, since there is no safe question to serve.
-        """
-        if category == "sfw":
-            query = {"nsfw": False}
-        elif category == "nsfw":
-            if not allow_nsfw:
-                return None
-            query = {"nsfw": True}
-        elif category == "mixed":
-            query = {}
-        else:
-            query = {"tags": category}
-
-        if not allow_nsfw:
-            query["nsfw"] = False
-        return query
-
-    #: Matches the shared bank. A question with no ``scope`` at all predates
-    #: private banks, and the bank was shared by every guild for its whole life
-    #: before then - so missing means global. Without this the daily post would
-    #: stop dead for every guild between deploying the code and running the
-    #: backfill migration, which is an ordering dependency worth not having.
-    _GLOBAL_SCOPE = {"$or": [{"scope": "global"}, {"scope": {"$exists": False}}]}
-
-    @classmethod
-    def _build_scope_clause(cls, gid_str: str | None, question_source: str) -> dict | None:
+    @staticmethod
+    def _build_scope_clause(gid_str: str | None, question_source: str) -> dict | None:
         """Build the filter deciding WHICH bank a guild draws from.
 
         Returns None when there is nothing this guild may ever be served, which
@@ -2016,84 +1979,24 @@ class WYR(commands.Cog):
         This clause is what keeps one server's private questions out of every
         other server. It is never optional, and never omitted on any code path.
         """
-        if question_source == "global_only":
-            return dict(cls._GLOBAL_SCOPE)
-        if question_source == "guild_only":
-            # A private question always carries both keys, so this branch needs
-            # no legacy allowance - and must not have one, or a missing scope
-            # would match every guild.
-            return {"scope": "guild", "guild_id": gid_str} if gid_str else None
-        if gid_str is None:
-            return dict(cls._GLOBAL_SCOPE)
-        return {"$or": [{"scope": "global"},
-                        {"scope": {"$exists": False}},
-                        {"scope": "guild", "guild_id": gid_str}]}
+        return scope_clause(gid_str, question_source)
 
     @staticmethod
     def _build_formats_clause(question_formats) -> dict:
-        """Restrict selection to the formats this guild posts.
+        """Restrict selection to the formats this guild posts (``wyr_rules.formats_clause``)."""
+        return formats_clause(question_formats)
 
-        A question predating the format field is a Would You Rather, so when
-        "wyr" is enabled the clause also accepts documents with no format at
-        all - otherwise every question in the bank today would stop being
-        selectable the moment this shipped.
-
-        An empty or unrecognizable list falls back to the same default
-        ``config_manager`` uses, NOT to "post everything". Treating no
-        selection as every selection would let a corrupt value post a format
-        the server had deliberately switched off, and would put the runtime at
-        odds with the config layer, which already normalizes empty to ["wyr"].
-        """
-        wanted = [f for f in (question_formats or []) if f in FORMATS]
-        if not wanted:
-            wanted = list(DEFAULT_QUESTION_FORMATS)
-        if len(wanted) == len(FORMATS):
-            # Every format is wanted, so there is nothing to narrow.
-            return {}
-        if "wyr" in wanted:
-            return {"$or": [{"format": {"$in": wanted}}, {"format": {"$exists": False}}]}
-        return {"format": {"$in": wanted}}
-
-    @classmethod
-    def _assemble_question_query(cls, category, allow_nsfw, gid_str,
+    @staticmethod
+    def _assemble_question_query(category, allow_nsfw, gid_str,
                                  question_source, question_formats,
                                  used_path=None, exclude_used=False) -> dict | None:
         """Combine the category, scope, format and usage filters into one query.
 
-        Deliberately an explicit ``$and`` of independent clauses rather than one
-        merged dict. Several of these clauses want a top-level ``$or``, and a
-        dict can only hold one - merging them would let the last writer silently
-        drop an earlier clause. If that clause were the scope filter, the result
-        is a guild being served another server's private questions, with no
-        error anywhere. Keep the clauses separate.
+        ``wyr_rules.question_query``, which the overview and the panel's View Status also
+        count by, so neither can call a server ready that this finds nothing for.
         """
-        base = cls._build_category_query(category, allow_nsfw)
-        if base is None:
-            return None
-
-        scope = cls._build_scope_clause(gid_str, question_source)
-        if scope is None:
-            return None
-
-        clauses = [base, scope]
-
-        formats = cls._build_formats_clause(question_formats)
-        if formats:
-            clauses.append(formats)
-
-        if exclude_used and used_path:
-            # Treat missing nested key (never posted in this guild) as zero.
-            clauses.append({"$or": [
-                {used_path: {"$exists": False}},
-                {used_path: 0},
-            ]})
-
-        clauses = [c for c in clauses if c]
-        if not clauses:
-            return {}
-        if len(clauses) == 1:
-            return clauses[0]
-        return {"$and": clauses}
+        return question_query(category, allow_nsfw, gid_str, question_source, question_formats,
+                              used_path=used_path, exclude_used=exclude_used)
 
     async def _find_least_used(self, category, allow_nsfw, gid_str, question_source,
                                question_formats, used_path, exclude_used=False):

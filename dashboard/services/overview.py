@@ -40,10 +40,20 @@ from typing import Any
 import pytz
 
 from dashboard import db
+from dashboard._engine.discord_cache import discord_cache
 from dashboard.services import staff
 from storage.log import get_logger
 from storage.settings.embed_rules import TIERS, resolve_embed, tiers_with_roles
-from storage.settings.layout import LAYOUT, label, part_label
+from storage.settings.layout import LAYOUT, label, part_label, readout
+from storage.settings.wyr_rules import (
+    BLOCKED_CATEGORY,
+    BLOCKED_CHANNEL,
+    BLOCKED_EMPTY,
+    BLOCKED_TYPE,
+    daily_query,
+    posted_formats,
+    read_daily_bank,
+)
 from storage.usage import split_feature_key
 
 logger = get_logger("dashboard.services.overview")
@@ -54,27 +64,28 @@ TREND_DAYS = 30
 MONTHS_BACK = 6
 #: Newest pending suggestions surfaced on the overview.
 PENDING_SUGGESTIONS_LIMIT = 5
+#: Seconds the overview waits for Discord before it uses what the bot stored. The engine's own
+#: waits (a slow answer, a rate limit) are longer than this page may take.
+_DISCORD_WAIT = 3.0
+#: Asks of Discord the overview stopped waiting for, held so each can finish and fill the
+#: engine's cache: a cancelled ask would keep nothing, and every later load would wait again.
+_slow_asks: set[asyncio.Future] = set()
 
-# ── Mirrored bank rules ──────────────────────────────────────────────────────
-#
-# Copied, not imported: ``Features.daily.wyr_bank`` pulls in
-# ``storage.settings.collections``, which builds the bot's own db_manager (a
-# second Mongo client pool) at import time. The dashboard has its own client.
-# Keep these in step with:
-#   Features/daily/wyr_bank.py   FORMATS
-#   Features/daily/WYR.py        DEFAULT_QUESTION_FORMATS,
-#                                WYR._GLOBAL_SCOPE,
-#                                WYR._build_scope_clause,
-#                                WYR._build_formats_clause
 
-#: Every format the bank accepts, in display order.
-FORMATS: tuple[str, ...] = ("wyr", "poll", "open")
-#: What a guild posts when its ``question_formats`` list is empty or unusable.
-DEFAULT_QUESTION_FORMATS: tuple[str, ...] = ("wyr",)
+def _ask_ended(ask: asyncio.Future) -> None:
+    _slow_asks.discard(ask)
+    if not ask.cancelled() and ask.exception() is not None:
+        logger.warning("A late answer about a WYR channel failed: %s",
+                       type(ask.exception()).__name__)
 
-#: Matches the shared bank. A question with no ``scope`` predates private banks,
-#: and the bank was shared by every guild before then - so missing means global.
-_GLOBAL_SCOPE: dict[str, Any] = {"$or": [{"scope": "global"}, {"scope": {"$exists": False}}]}
+#: What the strip says when the daily post would find no question, by the rule's own reason
+#: (``storage/settings/wyr_rules.py``). The panel's View Status says the same.
+NOTHING_TO_POST: dict[str, str] = {
+    BLOCKED_EMPTY: "No questions in the bank yet",
+    BLOCKED_TYPE: "No questions of a type this server posts",
+    BLOCKED_CATEGORY: "No questions of the category this server posts",
+    BLOCKED_CHANNEL: f"NSFW questions need an age-restricted {label('wyr_settings/wyr_channel')}",
+}
 
 #: Drop tracker categories, in the order the panel declares them
 #: (``admin/actions/drops_actions.py`` TRACKER_CATEGORIES). The order is part of
@@ -201,45 +212,6 @@ def consecutive_day_streak(day_keys: set[str]) -> int:
     return streak
 
 
-# ── WYR question-bank filters (mirrored from the cog) ────────────────────────
-
-
-def build_scope_clause(gid: str | None, question_source: str) -> dict | None:
-    """Which bank this guild draws from. ``None`` means "nothing, ever".
-
-    Mirrors ``WYR._build_scope_clause``. This clause is what keeps one server's
-    private questions out of every other server; do not re-derive it differently.
-    """
-    if question_source == "global_only":
-        return dict(_GLOBAL_SCOPE)
-    if question_source == "guild_only":
-        return {"scope": "guild", "guild_id": gid} if gid else None
-    if gid is None:
-        return dict(_GLOBAL_SCOPE)
-    return {"$or": [{"scope": "global"},
-                    {"scope": {"$exists": False}},
-                    {"scope": "guild", "guild_id": gid}]}
-
-
-def normalize_question_formats(question_formats: Any) -> list[str]:
-    """The formats this guild actually posts, normalized the way the cog does."""
-    wanted = [f for f in (question_formats or []) if f in FORMATS]
-    return wanted or list(DEFAULT_QUESTION_FORMATS)
-
-
-def build_formats_clause(wanted: list[str]) -> dict:
-    """Restrict to the formats this guild posts. Mirrors ``WYR._build_formats_clause``.
-
-    A question with no ``format`` predates the field and is a Would You Rather,
-    so it is postable whenever "wyr" is wanted.
-    """
-    if len(wanted) == len(FORMATS):
-        return {}
-    if "wyr" in wanted:
-        return {"$or": [{"format": {"$in": wanted}}, {"format": {"$exists": False}}]}
-    return {"format": {"$in": wanted}}
-
-
 # ── WYR ──────────────────────────────────────────────────────────────────────
 
 
@@ -298,48 +270,73 @@ async def _wyr_today(gid: str, wyr_cfg: dict) -> dict | None:
     }
 
 
+async def _wyr_channel_allows_nsfw(gid: str, wyr_cfg: dict) -> bool | None:
+    """Whether the WYR Channel is age-restricted: Discord's own answer (the channel list the
+    pickers read, up to a minute old), as the panel asks it. Only when Discord does not say,
+    the flag the bot last stored, which it writes when a channel of the server changes and so
+    can be old. None when neither knows."""
+    if wyr_cfg.get("default_category", "sfw") == "sfw":
+        return False  # SFW questions go to any channel, so there is nothing to ask
+    channel_id = wyr_cfg.get("channel_id")
+    if not channel_id:
+        return None
+    ask = asyncio.ensure_future(discord_cache.channel_is_age_restricted(gid, str(channel_id)))
+    try:
+        live = await asyncio.wait_for(asyncio.shield(ask), _DISCORD_WAIT)
+    except asyncio.TimeoutError:
+        # The ask goes on without this page, so the next load finds the answer cached.
+        _slow_asks.add(ask)
+        ask.add_done_callback(_ask_ended)
+        logger.warning("Discord was slow about the WYR channel of guild %s", gid)
+        live = None
+    except Exception:
+        logger.warning("Could not ask Discord about the WYR channel of guild %s", gid,
+                       exc_info=True)
+        live = None
+    if live is not None:
+        return live
+    try:
+        row = await db.serverdata_channels().find_one(
+            {"guild_id": gid, "id": str(channel_id)}, {"nsfw": 1})
+    except Exception:
+        logger.warning("Could not read the WYR channel of guild %s", gid, exc_info=True)
+        return None
+    flag = (row or {}).get("nsfw")
+    return flag if isinstance(flag, bool) else None
+
+
 async def _wyr_bank(gid: str, wyr_cfg: dict) -> dict:
-    """Bank sizes as this guild sees them, plus what it can never post."""
-    question_source = wyr_cfg.get("question_source", "both")
-    wanted = normalize_question_formats(wyr_cfg.get("question_formats"))
+    """Bank sizes as this guild sees them, and what the daily post can pick from them.
 
-    # "global" is what this guild MAY draw from, so it is gated on the source
-    # setting: a guild_only server can see the shared bank exists but never
-    # posts from it, and reporting its size as available would be wrong.
-    draws_global = question_source in ("both", "global_only")
-
+    Counted by the daily post's own query (``storage/settings/wyr_rules.py``), so
+    ``available``, ``used_here`` and ``left`` are about the same questions: the ones this
+    guild can post, those of them it has posted, and those it has not.
+    """
     collection = db.daily_wyr()
-
-    global_count = 0
-    if draws_global:
-        global_count = await collection.count_documents(dict(_GLOBAL_SCOPE))
-
-    # The guild's own private questions are a fact about the guild, so they are
-    # counted whether or not question_source currently draws from them.
-    guild_count = await collection.count_documents({"scope": "guild", "guild_id": gid})
-
-    used_here = await collection.count_documents(
-        {f"guilds.{gid}.used_count": {"$exists": True}}
-    )
-
-    # Unpostable: inside the visible bank, but in a format this guild switched
-    # off. Zero unless the guild narrowed question_formats.
-    unpostable = 0
-    scope = build_scope_clause(gid, question_source)
-    formats_clause = build_formats_clause(wanted)
-    if scope is not None and formats_clause:
-        unpostable = await collection.count_documents(
-            {"$and": [scope, {"$nor": [formats_clause]}]}
-        )
+    allow_nsfw = await _wyr_channel_allows_nsfw(gid, wyr_cfg)
+    bank = await read_daily_bank(collection.count_documents, gid, wyr_cfg, allow_nsfw=allow_nsfw)
+    left = 0
+    if bank.postable:
+        left = min(bank.postable, await collection.count_documents(
+            daily_query(gid, wyr_cfg, allow_nsfw=allow_nsfw, unposted=True)))
 
     return {
-        "global": global_count,
+        # What this guild MAY draw from, so it is gated on the source setting: a guild_only
+        # server never posts from the shared bank, and reporting its size would be wrong.
+        "global": 0 if wyr_cfg.get("question_source", "both") == "guild_only" else bank.shared,
         # The guild's own bank is a fact about the guild, reported whether or not
         # question_source currently draws from it.
-        "guild": guild_count,
-        "used_here": used_here,
-        "formats": wanted,
-        "unpostable": unpostable,
+        "guild": bank.own,
+        "available": bank.postable,
+        "used_here": bank.postable - left,
+        "left": left,
+        "formats": posted_formats(wyr_cfg.get("question_formats")),
+        # In the bank this guild draws from, but of a type it switched off; never part of
+        # ``available``. Zero unless the guild narrowed question_formats.
+        "unpostable": bank.other_type,
+        # What the settings rail reads, so it agrees with the overview strip.
+        "nothing_to_post": bank.nothing_to_post,
+        "blocked_by": bank.blocked_by,
     }
 
 
@@ -923,6 +920,21 @@ async def build_feature_usage(gid: str) -> dict | None:
     }
 
 
+# ── Names ────────────────────────────────────────────────────────────────────
+
+
+def overview_labels() -> dict[str, str]:
+    """``OverviewLabels`` - the settings layout's names for the numbers and facts this page
+    shares with the panel and the settings page (round J6b, 2026-12-25). The page gets no
+    layout, so it draws these and writes none of them itself."""
+    return {
+        "suggestions_total": readout("suggestions", "total"),
+        "whitelisted_members": label("new_members/nm_whitelist_browse"),
+        "board_last_saved": readout("board_settings", "last_saved"),
+        "tracked_posts": readout("updates_drops", "tracked_posts"),
+    }
+
+
 # ── Feature status rail ──────────────────────────────────────────────────────
 
 
@@ -998,11 +1010,11 @@ def build_features(
     else:
         state = "on"
         today = (wyr or {}).get("today")
+        bank = (wyr or {}).get("bank") or {}
         if today:
             detail = f"Posted today - {_plural(int(today.get('votes') or 0), 'vote')}"
-        elif wyr is not None and (wyr.get("bank") or {}).get("global", 0) == 0 \
-                and (wyr.get("bank") or {}).get("guild", 0) == 0:
-            state, detail = "needs_setup", "No questions in the bank yet"
+        elif bank.get("nothing_to_post"):
+            state, detail = "needs_setup", NOTHING_TO_POST[bank["blocked_by"]]
         else:
             detail = "Nothing posted yet today"
     status["wyr_settings"] = (state, detail)

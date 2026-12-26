@@ -383,7 +383,7 @@ export default function PrivacyPage() {
                 hours after your last change
               </li>
               <li>Your whitelist entry, if staff added one</li>
-              <li>Admin audit entries, if you have taken admin actions</li>
+              <li>Change history entries, if you have taken admin actions</li>
             </ul>
             <p className="ov-muted">
               Suggestions you sent anonymously are not in the file - nothing links them to
@@ -420,7 +420,7 @@ export default function PrivacyPage() {
                 It is still included in your export.
               </li>
               <li>
-                Audit entries for admin actions you took, so a server keeps a complete
+                Change history entries for admin actions you took, so a server keeps a complete
                 history of who changed what.
               </li>
               <li>
@@ -575,8 +575,8 @@ function DeleteConfirm({
           profile snapshots, your boost history, the count of new-account messages the
           bot sent you, your right to edit embeds you just made and any embed you started
           in the builder and have not posted yet in {scopeLabel}. Your whitelist entry,
-          admin audit entries, anonymous suggestions and your data collection choices
-          stay. This cannot be undone.
+          change history entries for admin actions, anonymous suggestions and your data
+          collection choices stay. This cannot be undone.
         </p>
 
         <div className="eos-field">

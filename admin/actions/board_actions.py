@@ -23,7 +23,7 @@ from Features.Board.board_publisher import fetch_posted_message, publish
 from Features.Board.board_schema import validate_board_schema
 from Features.Board.board_store import board_store
 from storage.log import get_logger
-from storage.settings.layout import describe, label as layout_label
+from storage.settings.layout import describe, label as layout_label, readout
 
 from ..views.panel_engine import PanelNode, ActionContext
 from ..views.base import AdminLayoutBuilder, build_notice_layout, cid, readonly_container
@@ -286,7 +286,8 @@ def build_board_status_node() -> PanelNode:
         doc = await board_store.get_document(guild.id)
         message = await fetch_posted_message(guild, doc)
         if message is not None:
-            lines.append(f"**Posted in:** {message.channel.mention} - [jump]({message.jump_url})")
+            lines.append(f"**{readout('board_settings', 'posted_in')}:** "
+                         f"{message.channel.mention} - [jump]({message.jump_url})")
         elif status["message_id"]:
             lines.append(
                 f"**Posted:** the stored message is gone - use **{PUBLISH_LABEL}** "
@@ -298,7 +299,8 @@ def build_board_status_node() -> PanelNode:
             )
 
         if status["updated_at"]:
-            lines.append(f"**Layout last saved:** <t:{int(status['updated_at'].timestamp())}:R>")
+            lines.append(f"**{readout('board_settings', 'last_saved')}:** "
+                         f"<t:{int(status['updated_at'].timestamp())}:R>")
 
         return "\n".join(lines)
 

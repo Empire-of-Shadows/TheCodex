@@ -46,6 +46,7 @@ import { SEARCH_WORDS, settingsRenderers } from "../components/settings/sections
 import { refusedDraft, refusedShapeOf } from "../components/settings/refusedDraft";
 import { SAVE_COLOR_SETS, useColorSets } from "../components/settings/ColorSetsEditor";
 import { COLOR_SET_PATHS } from "../components/settings/colorSetsDraft";
+import { useServerOverview } from "../components/settings/useServerOverview";
 
 /*
  * Admin settings.
@@ -191,19 +192,24 @@ function setUpBadge(ready: boolean): RailBadge {
  * cannot run without, which is the state that looks fine and silently does
  * nothing. A feature with no switch of its own reads "Set up" or "Needs setup", by the
  * overview strip's rule (`build_features` in services/overview.py). `board` is the saved
- * board as the overview answers it; null while that is not known, and then no badge.
+ * board as the overview answers it; null while that is not known, and then no badge. `wyr`
+ * is the overview's daily question section: a bank with nothing to post needs setup, as on
+ * the strip, unless a question went out today; null while not known, and then nothing is
+ * claimed about the bank.
  */
 function railBadge(
   slug: Slug,
   d: GuildSettings,
   board: ContentOverview["board"] | null,
+  wyr: GuildOverview["wyr"],
 ): RailBadge | null {
   switch (slug) {
     case "wyr_settings":
       if (!d.wyr.enabled) return OFF_BADGE;
-      return d.wyr.channel_id
-        ? ON_BADGE
-        : NEEDS_BADGE;
+      if (!d.wyr.channel_id) return NEEDS_BADGE;
+      return wyr && !wyr.today && wyr.bank.nothing_to_post
+        ? NEEDS_BADGE
+        : ON_BADGE;
     case "new_members":
       // No "Needs setup" (round E2, owner ruling 2026-12-22): the greeting and the whitelist
       // have no switch, so an unset channel or role is simply off, never a gap.
@@ -266,7 +272,8 @@ export default function AdminSettingsPage() {
   const [roles, setRoles] = useState<Role[]>([]);
   const [channelsFailed, setChannelsFailed] = useState(false);
   const [rolesFailed, setRolesFailed] = useState(false);
-  const [overview, setOverview] = useState<GuildOverview | null>(null);
+  // Optional. The context column drops the rows it cannot fill.
+  const { overview, rereadWyr } = useServerOverview(guildId);
   // What the bot may create (Create role / Create channel buttons). Null while
   // loading; on failure every Create button is greyed out with the reason.
   const [abilities, setAbilities] = useState<CreateAbilities | null>(null);
@@ -381,12 +388,6 @@ export default function AdminSettingsPage() {
         setRoles([]);
         setRolesFailed(true);
       });
-
-    // Optional. The context column drops the rows it cannot fill.
-    api
-      .getGuildOverview(guildId)
-      .then((o) => setOverview(o))
-      .catch(() => setOverview(null));
 
     setAbilities(null);
     setAbilitiesFailed(false);
@@ -514,6 +515,9 @@ export default function AdminSettingsPage() {
     // incidents read again, B8).
     save.afterSave(target, result);
     switchReadiness.reload().catch(() => undefined);
+    // The daily question's settings decide whether there is anything to post, so its
+    // overview is read again; until it is, nothing is claimed about the bank.
+    if (section === "wyr") rereadWyr(guildId);
   };
 
   const saveSection = async (s: EntrySave) => {
@@ -700,7 +704,7 @@ export default function AdminSettingsPage() {
               badge={(key) => {
                 const feature = features.find((f) => f.key === key);
                 const dirty = feature ? entryDirty(feature) : false;
-                return dirty ? { text: "Unsaved", tone: "warn" } : railBadge(key, draft, overview?.content?.board ?? null);
+                return dirty ? { text: "Unsaved", tone: "warn" } : railBadge(key, draft, overview?.content?.board ?? null, overview?.wyr ?? null);
               }}
               after={{
                 main: auditMatches ? (
@@ -801,6 +805,7 @@ export default function AdminSettingsPage() {
           <aside className="set-ctx" aria-label="Current state">
             <ContextColumn
               slug={slug}
+              layout={layout}
               feature={active}
               draft={draft}
               channels={channels}

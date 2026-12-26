@@ -884,6 +884,40 @@ TheHost's; unset means every house press reads as unavailable.
   Disabled: their parts are switches. A tracker's part is stored in the change history as the
   dashboard stores it (`audit_section` "tag_tracker" / "boost", `key="tag_tracker.role_id"`);
   entries stored under ("trackers", "tag_tracker") before still resolve.
+- **Whether the daily question has anything to post is one rule, and it is the daily post's own
+  query** (rounds J6a and J6c, 2026-12-25): `storage/settings/wyr_rules.py`, no discord and no
+  database. `question_query` (category, scope, format and usage clauses) is what `WYR.py`
+  selects by; `daily_query(gid, wyr, allow_nsfw=)` is every question the post could pick now.
+  Questions already posted count, since the post starts over with the least used.
+  `read_daily_bank(count, gid, wyr, allow_nsfw=)` counts by it and says why there is none
+  (`DailyBank.blocked_by`: empty, type, category, channel). Change selection there and nowhere
+  else. The overview strip says the reason (`NOTHING_TO_POST`), the settings rail reads the
+  overview's answer (`wyr.bank.nothing_to_post`; `railBadge` claims nothing while that is
+  unknown), and the panel's WYR View Status warns by it (`_NOTHING_TO_POST` in `wyr_views.py`)
+  through `WYRBank.count_banks`, which RAISES on a failed read: the bank's other counts answer 0
+  then, which would read as empty. A new reason needs its line in both maps. Whether the WYR
+  Channel is age-restricted both ask Discord (round J6d): the panel through the bot, the dashboard
+  through the engine's `discord_cache.channel_is_age_restricted` (up to a minute old), waiting at
+  most `_DISCORD_WAIT`. Only when Discord does not say does the dashboard use the flag the bot
+  stored in `ServerData.Channels` (written when a channel of that server changes, so it can be
+  old), and None (not known) counts a question postable either way. A test that reaches
+  `_wyr_bank` with a category other than SFW must fake the engine cache (`_discord_says` in
+  `test_round_j6a_codex.py`). The overview's question tile draws `available`,
+  `used_here` and `left`, counted by the same query. The settings page reads the overview only
+  through `useServerOverview`, where the latest read wins. Pinned over the same servers, the
+  real daily post included, by `test_round_j6a_codex.py`.
+- **The name beside a number or fact more than one surface shows is a readout of the settings
+  layout** (round J6b, 2026-12-25, owner ruling: the panel's words). `Feature.readouts` in
+  `storage/settings/layout.py`, always on the FEATURE (a panel-only item's readouts never reach
+  the dashboard) with keys distinct within it. Panel views ask `readout("suggestions", "total")`,
+  `ContextColumn.tsx` `readout("total")` (the engine's `readoutLabel` over the payload), and the
+  server overview, which gets no layout, draws `overview.labels` (`overview_labels()` in
+  `services/overview.py`, `OverviewLabels` in `types.ts`). The engine's codex-only suggestion
+  view keeps "Total Suggestions" and "Pending" written out, pinned by `test_settings_layout.py`,
+  which fails on a readout's name written in any bot-owned file, a key nothing declares and a
+  declared one nothing reads. Give two numbers one name only when they are the same number: the
+  panel's "N not being posted" and the page's "Cannot be posted" are not, nor are "Active
+  entries" and "Whitelisted Members".
 - **Modal submits: respond with `modal_interaction.response.edit_message(...)`.** UPDATE_MESSAGE
   is legal because every panel modal opens from a component on message 2. Do **not** copy
   `_handle_inline_modal`'s pattern of deferring the modal interaction and then calling

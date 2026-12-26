@@ -170,7 +170,7 @@ NEW_MEMBERS_GREETING = Feature(
 # bot then stores its id). Clearing the role blanks the name too, which stops it.
 NEW_MEMBERS_WHITELIST = Feature(
     key="new_members_whitelist",
-    label="Whitelist System",
+    label="Whitelist",
     when=(Switch("new_members.enabled"),),
     on_while_set=("new_members.whitelist_role_id", "new_members.whitelist_role_name"),
     roles=(RoleNeed(setting="new_members.whitelist_role_id", use="assign", label="Whitelist Role"),),

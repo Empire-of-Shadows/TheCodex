@@ -65,6 +65,7 @@ from pymongo.errors import BulkWriteError, DuplicateKeyError
 from storage.log import get_logger
 from storage.settings.collections import db_manager
 from storage.settings.layout import option_labels
+from storage.settings.wyr_rules import FORMATS, DailyBank, read_daily_bank
 
 logger = get_logger("WYRBank")
 
@@ -74,9 +75,6 @@ logger = get_logger("WYRBank")
 FORMAT_WYR = "wyr"
 FORMAT_POLL = "poll"
 FORMAT_OPEN = "open"
-
-#: Every format the bank accepts, in display order.
-FORMATS: Tuple[str, ...] = (FORMAT_WYR, FORMAT_POLL, FORMAT_OPEN)
 
 #: Human labels, used by the panel, the submission builder and every warning: the choices of
 #: the Question Types setting, as the settings layout declares them (round J2, 2026-12-25).
@@ -350,6 +348,17 @@ class WYRBank:
         except Exception as e:
             logger.error(f"Failed to count questions for guild {guild_id}: {e}", exc_info=True)
             return 0
+
+    async def count_banks(self, guild_id: int, wyr: Dict[str, Any], *,
+                          allow_nsfw: Optional[bool]) -> DailyBank:
+        """This guild's questions as the daily post sees them (``wyr_rules.read_daily_bank``),
+        by its stored ``wyr`` settings and whether its WYR Channel is age-restricted.
+
+        Raises when they cannot be counted: a caller that warns about an empty bank must
+        not take a failed read for one (``count_questions`` answers 0 for both).
+        """
+        return await read_daily_bank(self._col.count_documents, str(guild_id), wyr,
+                                     allow_nsfw=allow_nsfw)
 
     async def count_by_format(self, guild_id: Optional[int], *,
                               owned_only: bool = True) -> Dict[str, int]:

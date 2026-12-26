@@ -80,7 +80,7 @@ export default function PrivacyPolicyPage() {
               is newer than it asks for. These are written by server staff, not by you.
             </li>
             <li>
-              <strong>An audit log</strong> of admin actions, recording who changed a setting and
+              <strong>A change history</strong> of admin actions, recording who changed a setting and
               when, for servers you help manage.
             </li>
             <li>
@@ -186,8 +186,8 @@ export default function PrivacyPolicyPage() {
             We keep the records described above until you delete them from the Privacy &amp; Data
             panel (see your choices below). Two kinds of records are kept even then: whitelist
             entries, which are written by staff and also control your access to the server, and
-            the admin audit log, which expires on its own after one year. Turning data collection
-            off stops new records from being written but does not remove existing ones. Login
+            the change history of admin actions, which expires on its own after one year. Turning
+            data collection off stops new records from being written but does not remove existing ones. Login
             sessions expire automatically.
           </p>
           <p>
@@ -199,8 +199,8 @@ export default function PrivacyPolicyPage() {
             while it was offline, or something from an earlier removal was left behind, the bot
             finds it after it starts up (and checks again every few hours) and deletes it 48 hours
             after it finds it. Adding the bot back within that time keeps everything. Two things
-            are kept: the admin audit log, which expires on its own after one year, and your own
-            privacy choices, which stay so that the bot keeps respecting them if it is added back.
+            are kept: the change history of admin actions, which expires on its own after one year,
+            and your own privacy choices, which stay so that the bot keeps respecting them if it is added back.
           </p>
         </section>
 
@@ -236,8 +236,8 @@ export default function PrivacyPolicyPage() {
           <p>
             Two things survive a delete request. Your whitelist entry, if a server's staff added
             one, is a moderation record they wrote and is also what grants your access, so only
-            staff can remove it - it is still included in your export. Audit entries for admin
-            actions stay so servers keep a complete history of who changed what. Suggestions you
+            staff can remove it - it is still included in your export. Change history
+            entries for admin actions stay so servers keep a complete history of who changed what. Suggestions you
             sent anonymously cannot be exported or deleted either, because nothing links them to
             you.
           </p>

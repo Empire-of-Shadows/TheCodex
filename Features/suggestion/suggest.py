@@ -1783,8 +1783,8 @@ class SuggestionCog(commands.Cog):
                     # name sitting in a channel every admin can read.
                     admin_embed.set_author(name="Anonymous (privacy opt-out)")
                     admin_embed.set_footer(
-                        text="Author withheld. Look this Suggestion ID up in the "
-                             "audit log if you need it."
+                        text="Author withheld. Look this Suggestion ID up in Change "
+                             "History on the dashboard if you need it."
                     )
                 else:
                     user_avatar_url = user.avatar.url if user.avatar else None
