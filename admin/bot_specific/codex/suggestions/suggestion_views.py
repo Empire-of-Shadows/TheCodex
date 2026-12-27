@@ -24,18 +24,8 @@ from ....auth import ensure_panel_access
 from ....views.base import SupportAwareModal, cid
 from ....views.panel_engine import NOT_SET
 
-# Display labels for suggestion statuses
-_STATUS_LABELS = {
-    "pending": "Pending",
-    "under_review": "Under Review",
-    "approved": "Approved",
-    "implemented": "Implemented",
-    "rejected": "Rejected",
-    "on_hold": "On Hold",
-}
-
-# Display order
-_STATUS_ORDER = ["pending", "under_review", "approved", "implemented", "rejected", "on_hold"]
+# Display order, in the spellings the bot stores
+_STATUS_ORDER = ["Pending", "Under Review", "Approved", "Implemented", "Rejected", "On Hold"]
 
 # Suggestions offered per page of the Update Status dropdown (Discord's cap on a select).
 PAGE_SIZE = 25
@@ -87,14 +77,14 @@ def format_suggestion_status(stats: Dict[str, Any], guild: discord.Guild) -> str
     ]
 
     if status_breakdown:
-        status_lines = []
-        for key in _STATUS_ORDER:
-            count = status_breakdown.get(key, 0)
-            if count:
-                status_lines.append(f"**{_STATUS_LABELS.get(key, key)}:** {count}")
+        counts: Dict[str, int] = {}
         for key, count in status_breakdown.items():
-            if key not in _STATUS_LABELS and count:
-                status_lines.append(f"**{key.replace('_', ' ').title()}:** {count}")
+            # A record with no status is Pending, as everywhere else in this file.
+            name = str(key).replace("_", " ").title() if key else "Pending"
+            counts[name] = counts.get(name, 0) + count
+        # A status this file does not know comes after the known ones.
+        ordered = _STATUS_ORDER + [name for name in counts if name not in _STATUS_ORDER]
+        status_lines = [f"**{name}:** {counts[name]}" for name in ordered if counts.get(name)]
         if status_lines:
             sections.append("**Status Breakdown**\n" + "\n".join(status_lines))
 

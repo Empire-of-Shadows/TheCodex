@@ -45,6 +45,8 @@
   refused or dropped when you posted.
 - `/help` still opens when Discord refuses a page's picture: you get the page without the picture
   instead of an error.
+- Suggestions View Status lists the statuses in review order, from Pending to On Hold, and no
+  longer fails to load when an old suggestion has no status.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 
