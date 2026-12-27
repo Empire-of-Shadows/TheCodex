@@ -253,6 +253,9 @@ class SuggestionActions:
         top_contributors with resolved display names. Raises when a read fails.
         """
         config = await get_config(guild_id)
+        if getattr(config, "_load_failed", False):
+            # A failed settings read answers the defaults, which would say "Not set".
+            raise RuntimeError("the server's settings could not be read")
         channel_id = config.suggestions.get("channel_id")
 
         status_breakdown: Dict[str, int] = {}
