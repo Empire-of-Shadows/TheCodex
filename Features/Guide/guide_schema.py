@@ -9,6 +9,7 @@ Error messages use human-readable paths:
   Page "Getting Started" -> Action Row #1 -> Button "Click Here" - target is required for navigate buttons.
 """
 
+import copy
 import json
 import re
 from typing import Any, Dict, List, Set, Tuple
@@ -78,10 +79,14 @@ _PLACEHOLDER_LENGTHS = {
 def validate_guide_schema(data: Any) -> Tuple[bool, str]:
 	"""Validate a complete guide JSON config.
 
+	Judged as it will be stored, with the ids and orders normalize_pages adds, so the answer
+	is the same before and after that step. ``data`` itself is not changed.
+
 	Returns (True, "") on success or (False, human-readable error) on first failure.
 	"""
 	if not isinstance(data, dict):
 		return False, "Top-level value must be a JSON object."
+	data = normalize_pages(copy.deepcopy(data))
 
 	try:
 		size = len(json.dumps(data, default=str))
@@ -318,7 +323,7 @@ def _validate_page(
 			return False, f"{prefix} - id \"{page_id}\" is duplicated. Page IDs must be unique."
 		all_ids.add(page_id)
 	else:
-		# Generate and register
+		# Only a null gets here (normalize_pages names a page with no id). Generate and register
 		generated = slugify(label)
 		base = generated
 		counter = 0

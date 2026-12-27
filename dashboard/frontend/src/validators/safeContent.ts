@@ -13,6 +13,8 @@
  *     syntax (<@id>, <#id>, <:emoji:>, <a:emoji:>, </cmd:id>, <t:ts>), and allows
  *     ordinary markdown / mentions / non-Latin scripts.
  *   - Invisible / bidirectional control characters used for spoofing (Trojan Source).
+ *   - What the database cannot store, so the save would fail: half of an emoji (a lone
+ *     surrogate), a whole number over 64 bits, a property name with a null character.
  */
 
 import type { ValidationResult } from "./componentValidator";
@@ -52,8 +54,14 @@ const EVENT_HANDLER = new RegExp(`(?:^|[${PYTHON_SPACE}/;])on[a-z]{3,}${S}=`, "i
 // Dangerous URL schemes.
 const DANGEROUS_SCHEME = new RegExp(`(?:javascript|vbscript)${S}:|data${S}:${S}text/html`, "iu");
 
+// Half of a two-part character (with the u flag a whole pair does not match).
+const LONE_SURROGATE = /[\ud800-\udfff]/u;
+
 /** Check a single string value for unsafe markup / control characters. */
 export function checkSafeString(value: string, path: string): ValidationResult {
+  if (LONE_SURROGATE.test(value)) {
+    return { valid: false, error: `${path} contains a broken character (half of an emoji).` };
+  }
   if (INVISIBLE_CTRL.test(value)) {
     return { valid: false, error: `${path} contains a disallowed invisible or bidirectional control character.` };
   }
@@ -72,6 +80,12 @@ export function checkNoDangerousContent(value: unknown, path = "value"): Validat
   if (typeof value === "string") {
     return checkSafeString(value, path);
   }
+  // From 1e21 on JSON writes a whole number as a float, which can be stored. -(2 ** 63) itself
+  // is written rounded, as -9223372036854776000, which no longer fits.
+  if (Number.isInteger(value) && ((value as number) <= -(2 ** 63) || (value as number) >= 2 ** 63)
+      && Math.abs(value as number) < 1e21) {
+    return { valid: false, error: `${path} contains a number that is too large.` };
+  }
   if (Array.isArray(value)) {
     for (let i = 0; i < value.length; i++) {
       const r = checkNoDangerousContent(value[i], `${path}[${i}]`);
@@ -83,6 +97,9 @@ export function checkNoDangerousContent(value: unknown, path = "value"): Validat
     for (const key of Object.keys(value as Record<string, unknown>)) {
       if (DANGEROUS_KEYS.has(key)) {
         return { valid: false, error: `${path} contains a disallowed property name "${key}".` };
+      }
+      if (key.includes("\0") || LONE_SURROGATE.test(key)) {
+        return { valid: false, error: `${path} contains a property name with a broken character.` };
       }
       const childPath = path === "value" ? key : `${path}.${key}`;
       const r = checkNoDangerousContent((value as Record<string, unknown>)[key], childPath);

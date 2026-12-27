@@ -13,6 +13,8 @@ Rejects:
     Discord mention syntax (<@id>, <#id>, <:emoji:>, <a:emoji:>, </cmd:id>, <t:ts>),
     and allows ordinary markdown / mentions / non-Latin scripts.
   - Invisible / bidirectional control characters used for spoofing (Trojan Source).
+  - What the database cannot store, so the save would fail: half of an emoji (a lone
+    surrogate), a whole number over 64 bits, a property name with a null character.
 """
 
 import re
@@ -36,10 +38,14 @@ _EVENT_HANDLER = re.compile(r"(?:^|[\s/;])on[a-z]{3,}\s*=", re.IGNORECASE)
 _DANGEROUS_SCHEME = re.compile(
     r"(?:javascript|vbscript)\s*:|data\s*:\s*text/html", re.IGNORECASE
 )
+# Half of a two-part character, as "\\ud83d" alone in a JSON file.
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 def check_safe_string(value: str, path: str) -> Tuple[bool, str]:
     """Check a single string for unsafe markup / control characters."""
+    if _LONE_SURROGATE.search(value):
+        return False, f"{path} contains a broken character (half of an emoji)."
     if _INVISIBLE_CTRL.search(value):
         return False, f"{path} contains a disallowed invisible or bidirectional control character."
     if _UNSAFE_HTML_TAG.search(value) or _EVENT_HANDLER.search(value) or _DANGEROUS_SCHEME.search(value):
@@ -55,6 +61,8 @@ def check_no_dangerous_content(value: Any, path: str = "value") -> Tuple[bool, s
     """
     if isinstance(value, str):
         return check_safe_string(value, path)
+    if isinstance(value, int) and not -(2 ** 63) <= value < 2 ** 63:
+        return False, f"{path} contains a number that is too large."
     if isinstance(value, list):
         for i, item in enumerate(value):
             ok, msg = check_no_dangerous_content(item, f"{path}[{i}]")
@@ -65,6 +73,8 @@ def check_no_dangerous_content(value: Any, path: str = "value") -> Tuple[bool, s
         for key, child in value.items():
             if key in _DANGEROUS_KEYS:
                 return False, f'{path} contains a disallowed property name "{key}".'
+            if "\x00" in key or _LONE_SURROGATE.search(key):
+                return False, f"{path} contains a property name with a broken character."
             child_path = key if path == "value" else f"{path}.{key}"
             ok, msg = check_no_dangerous_content(child, child_path)
             if not ok:

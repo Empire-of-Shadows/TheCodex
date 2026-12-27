@@ -87,11 +87,30 @@ function slugify(label: string): string {
   return slug || "page";
 }
 
+/** The pages with the ids and orders the save adds (_auto_id_pages in guide_schema.py): one
+ *  number for every repeated name in the guide, and anything that is no page left alone. */
+function asSaved(pages: unknown[], seenIds = new Set<string>(), counter = { n: 0 }): unknown[] {
+  return pages.map((page, i) => {
+    if (!isObject(page)) return page;
+    const saved = { ...page };
+    if (!has(page, "id")) {
+      const base = slugify(typeof page.label === "string" ? page.label : "page");
+      let slug = base;
+      while (seenIds.has(slug)) slug = `${base}-${++counter.n}`;
+      saved.id = slug;
+    }
+    if (typeof saved.id === "string") seenIds.add(saved.id);
+    if (!has(page, "order")) saved.order = i + 1;
+    if (Array.isArray(page.children)) saved.children = asSaved(page.children, seenIds, counter);
+    return saved;
+  });
+}
+
 export function validateGuideSchema(data: unknown): ValidationResult {
   if (!isObject(data)) {
     return { valid: false, error: "Top-level value must be a JSON object." };
   }
-  const d = data;
+  const d = Array.isArray(data.pages) ? { ...data, pages: asSaved(data.pages) } : data;
 
   const size = payloadSize(d);
   if (size > MAX_GUIDE_BYTES) {
@@ -143,7 +162,7 @@ export function validateGuideSchema(data: unknown): ValidationResult {
   }
 
   // Content-safety scan runs last so structural errors keep their specific messages.
-  const safe = checkNoDangerousContent(data);
+  const safe = checkNoDangerousContent(d);
   if (!safe.valid) return safe;
 
   return OK;
@@ -277,7 +296,7 @@ function validatePage(
     }
     allIds.add(p.id);
   } else {
-    // The id it will get, so a button can already point at it.
+    // Only a null gets here (asSaved names a page with no id).
     const base = slugify(p.label);
     let generated = base;
     for (let n = 1; allIds.has(generated); n++) generated = `${base}-${n}`;
