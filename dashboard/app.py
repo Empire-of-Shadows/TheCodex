@@ -179,8 +179,9 @@ app.include_router(
 )
 
 
-# Each database gets this long to answer. Both pings run at once, so /health stays inside
-# HealthCheck's 5 second poll timeout even when both are down.
+# Each database gets this long to answer. Both pings run at once, so /health stays well
+# inside the container healthcheck's 10 second timeout (docker-compose.yml) even when both
+# are down.
 _HEALTH_PING_TIMEOUT = 2.5
 
 

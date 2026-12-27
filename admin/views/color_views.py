@@ -66,7 +66,7 @@ SELECT_OPTION_LIMIT = 25
 SETS_PER_PAGE = SELECT_OPTION_LIMIT - 3
 # Colors listed (and offered for removal) per page of an open set.
 COLORS_PER_PAGE = SELECT_OPTION_LIMIT
-# The member-facing color picker (``embed_confirm.py``) shows MAX_COLORS_PER_SET colors
+# The member-facing color picker (``embed_builder.py``) shows MAX_COLORS_PER_SET colors
 # of a set, so a set may not be given more from the panel (declared in
 # storage/settings/color_rules.py, pinned equal to the builder's MAX_SELECT_OPTIONS).
 

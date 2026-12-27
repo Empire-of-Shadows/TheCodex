@@ -13,8 +13,8 @@ Keys are the panel's children-dict keys. ``sides`` says truthfully which surface
 entry today: since round G2 (owner ruling 2026-12-23, "every setting on both sides") every
 setting is on both, Holiday Artwork, the two extra WYR thread texts, the Whitelist Role Name
 and the Suggestions Admin Channel included. Panel only are the actions and status screens
-(the panel runs them; coordinator ruling Q6) and Embed Settings' Color Sets until round G3b
-(the rest of Embed Settings is on both since round G3a). Master switches drawn as the
+(the panel runs them; coordinator ruling Q6). Embed Settings is on both since round G3a, its
+Color Sets since round G3b. Master switches drawn as the
 panel's Enable / Disable button are a feature's or a group's ``switch``, not an item.
 
 Nothing here imports discord or the database, so the dashboard can import it: the

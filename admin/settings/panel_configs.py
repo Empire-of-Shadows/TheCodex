@@ -301,9 +301,10 @@ _FEATURE_AUTO_ENABLE = {
     # feature's settings, that feature needs to be on first"): its channel can only be
     # picked while WYR is on, so a channel save never switches it on. The first channel
     # picked offers the skip-first-post button instead (``_wyr_channel_saved``).
-    # New Members is deliberately NOT here: screening has its own Enable switch and auto-kick
-    # defaults on, so switching it on because a greeting channel was saved would start kicking
-    # accounts nobody chose to screen. (An unused entry for it was removed 2026-11-22.)
+    # New Members is deliberately NOT here: screening has its own Enable button, and
+    # switching it on because a greeting channel was saved would also start whatever else is
+    # set, Auto-Kick (off by default since 2026-12-21) included: kicking accounts nobody
+    # chose to screen. (An unused entry for it was removed 2026-11-22.)
 }
 
 
@@ -1762,9 +1763,9 @@ _WYR_SETTINGS_GROUP = PanelNode(
     # (``permission_lock``, the manifest's ``SettingsLock`` on ``wyr.enabled``).
     toggle_get=WYRConfigActions.get_enabled,
     toggle_set=_set_wyr_enabled,
-    # Enable is also refused while the bot is missing a permission in the stored
-    # WYR Channel or cannot hand out the stored ping role, and the page says so
-    # while WYR is on (2026-12-17). Both come from manifest feature "wyr", whose
+    # What the bot is missing in the stored WYR Channel, or to hand out the stored ping
+    # role, never refuses Enable (the manifest's ``saved_never_blocks``, 2026-12-23): the
+    # page says it while WYR is on. Both come from manifest feature "wyr", whose
     # ping-role warning (a role the daily post could not ping) is shown on the page
     # too. Member Suggestions' runtime failures show here as well.
     permission_feature="wyr",
@@ -1793,11 +1794,11 @@ _NEW_MEMBERS_GROUP = PanelNode(
     # owner ruling: a feature's master switch is a real button, as on the Guide and WYR
     # menus; it was the General Settings option ``nm_enabled``). It starts several
     # features and is none of them, so it names its manifest switch in
-    # ``permission_switch`` (no ``permission_feature``): Enable is judged exactly as the
-    # option was ("Cannot Enable" with the Grant link, every feature the switch starts:
-    # Auto-Kick if on, the greeting and whitelist while their channel or role is set),
-    # greyed out before the press when it is not ready (the note names the saved setting
-    # that causes it), and Disable closes the incidents of every feature it switches off.
+    # ``permission_switch`` (no ``permission_feature``). What a feature it starts lacks
+    # because of a saved setting (Auto-Kick if on, the greeting and whitelist while their
+    # channel or role is set) never refuses Enable (the manifest's ``saved_never_blocks``,
+    # 2026-12-23): this page says it, with the Grant link, once Processing is on. Disable
+    # closes the incidents of every feature it switches off.
     toggle_get=NewMemberActions.get_enabled,
     toggle_set=NewMemberActions.set_enabled,
     permission_switch="new_members.enabled",

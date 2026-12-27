@@ -655,9 +655,9 @@ def build_wyr_submissions_group() -> PanelNode:
         toggle_get=WYRQuestionActions.get_submissions_enabled,
         toggle_set=WYRQuestionActions.set_submissions_enabled,
         # Manifest feature ``wyr_submissions`` (2026-12-21, the approved "permission
-        # feature everywhere" plan item): Enable re-checks the bot's permissions in the
-        # STORED review channel, as Tag, Boost and Drops do, and this page shows a
-        # "Missing permissions" note while suggestions are on.
+        # feature everywhere" plan item): this page shows a "Missing permissions" note for
+        # the STORED review channel while suggestions are on. It never refuses Enable (the
+        # manifest's ``saved_never_blocks``, 2026-12-23).
         permission_feature="wyr_submissions",
         permission_lock="wyr.submissions_enabled",
         summary_builder=WYRQuestionActions.submissions_summary,

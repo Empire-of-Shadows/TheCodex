@@ -60,9 +60,9 @@ async def get_allowed_colors(guild_id: int, user_roles: Set[int]) -> dict[str, i
 async def get_user_color_sets(guild_id: int, user_roles: Set[int]) -> list[dict]:
     """Get the color sets a user's roles/tiers grant, dropping empty ones.
 
-    An empty result means no set restricts the member, which is what puts the
-    free-rein hex field in the modal instead of the color pickers on the
-    confirm step.
+    The embed builder's Color panel offers these as dropdowns. An empty result means no
+    dropdown, and no Color button at all unless the server switched free colors on
+    (``get_free_color_access``), which is what offers the "Type a color" form.
     """
     if _embed_config is None:
         raise RuntimeError("Embed config not initialized. Call set_embed_config() first.")
