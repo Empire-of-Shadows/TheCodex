@@ -295,8 +295,8 @@ function validatePage(
     if (!r.valid) return r;
   }
 
-  // Must have content or children
-  if (p.content === undefined && p.children === undefined) {
+  // Must have content or children (a null is neither, as in guide_schema.py)
+  if ((p.content ?? null) === null && (p.children ?? null) === null) {
     return { valid: false, error: `${prefix} - must have "content", "children", or both.` };
   }
 

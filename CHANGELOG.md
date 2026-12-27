@@ -56,6 +56,8 @@
   update, and the panel's link opens the right channel.
 - The server guide no longer fails to open its Home page when a top-level page has no position
   set.
+- The Guide Builder on the dashboard now points out an empty page straight away, instead of only
+  when the save fails.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 
