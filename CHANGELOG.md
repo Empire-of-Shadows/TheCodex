@@ -30,6 +30,10 @@
   does. Your own page on the dashboard now tells the two apart as well: it says embed creation
   is switched off when an admin switched it off, and not set up only when it never was.
 
+### Fixed
+- Skip First Post now works on servers that have posted daily questions before, and its
+  confirmation says when posts begin: tomorrow at the scheduled time.
+
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 
 ### Changed

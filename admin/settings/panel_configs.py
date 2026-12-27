@@ -247,10 +247,11 @@ def _guide_template_data() -> tuple[bytes, str]:
 
 
 class _SkipInitialPostView(SupportAwareView):
-    """One-shot view attached to the WYR auto-enable message.
+    """One-shot view attached to the message a first WYR channel gets.
 
-    Lets the admin skip the first catch-up post that would fire immediately
-    when WYR is enabled after the scheduled time has already passed today.
+    Lets the admin skip today's daily question: the catch-up post that would fire
+    at once when the scheduled time has already passed today, or today's scheduled
+    post when it has not. Posts begin the next day (``WYR._evaluate_guild_due``).
 
     Sent as a message of its own, outside the panel session, so it carries the panel's
     two checks itself: only the admin whose save sent it can press it, and only while
@@ -281,7 +282,7 @@ class _SkipInitialPostView(SupportAwareView):
         button.label = "First Post Skipped"
         await interaction.response.edit_message(view=self)
         await interaction.followup.send(
-            "The first daily question has been skipped. Posts will begin at the next scheduled time.",
+            "The first daily question has been skipped. Posts begin tomorrow at the scheduled time.",
             ephemeral=True,
         )
         self.stop()
