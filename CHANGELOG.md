@@ -87,6 +87,9 @@
   as a role with moderator powers or one above the bot, is refused with the reason and nothing is
   saved. Roles already on your saved guide or board never block an upload. The dashboard also
   catches such a role when its id is written with extra zeros in front.
+- When a guide or Info Board uploaded in the admin panel is refused because the bot is missing the
+  Manage Roles permission, the message now has a "Grant permissions" button, as the dashboard's
+  does.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 
