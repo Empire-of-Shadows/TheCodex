@@ -59,7 +59,7 @@ _ACTION_ENCODERS = {
 }
 
 
-def _page_order(page: Dict[str, Any]) -> int:
+def page_order(page: Dict[str, Any]) -> int:
 	"""A page's place among its siblings; one without an order (or a null) goes last."""
 	order = page.get("order")
 	return 999 if order is None else order
@@ -383,7 +383,7 @@ class GuideRenderer:
 	) -> discord.ui.ActionRow:
 		"""Build a select dropdown for child pages (or top-level sections)."""
 		# Sort by order
-		sorted_children = sorted(children, key=_page_order)
+		sorted_children = sorted(children, key=page_order)
 
 		options = []
 		for child in sorted_children[:25]:  # Discord max 25 options

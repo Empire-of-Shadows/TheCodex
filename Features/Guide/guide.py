@@ -17,7 +17,7 @@ from startup.bot import bot
 from storage.log import get_logger, PerformanceLogger
 from storage.settings.collections import db_manager
 from Features.Guide.guide_store import guide_store
-from Features.Guide.guide_renderer import GuideRenderer
+from Features.Guide.guide_renderer import GuideRenderer, page_order
 from Features.Guide.guide_search import SearchEngine
 from Features.Guide.guide_sessions import (
 	guide_sessions,
@@ -188,7 +188,7 @@ class GuideManager:
 		"""Return the Home page id - the top-level page with the lowest ``order``."""
 		if not pages:
 			return None
-		return sorted(pages, key=lambda p: p.get("order", 999))[0].get("id")
+		return min(pages, key=page_order).get("id")
 
 	async def get_page_view(
 		self, guild_id: int, path: List[str], page_id: str,

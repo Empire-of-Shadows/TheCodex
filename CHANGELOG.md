@@ -54,6 +54,8 @@
 - Change History now shows who changed a suggestion's status, from what to what.
 - Changing the Suggestion Channel no longer leaves older suggestions behind. Their posts still
   update, and the panel's link opens the right channel.
+- The server guide no longer fails to open its Home page when a top-level page has no position
+  set.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 
