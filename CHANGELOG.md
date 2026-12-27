@@ -49,6 +49,8 @@
   longer fails to load when an old suggestion has no status.
 - View Status on Suggestions no longer shows zeros or an unset channel when the database cannot be
   read. It says the information could not be loaded.
+- Changing a suggestion's status now tells you when its post could not be updated. The status
+  itself is saved.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 

@@ -382,7 +382,8 @@ class SuggestionActions:
         from a list, so nobody types an id any more), resolved inside this server by
         one indexed read.
 
-        Returns ``{"success": bool, "message": str}``.
+        Returns ``{"success": bool, "message": str}``. A saved status whose post could not
+        be found or edited is a success, and the message says the post was not updated.
         """
         short_id = str(suggestion_id)[:8]
         try:
@@ -412,8 +413,10 @@ class SuggestionActions:
                 except Exception as notif_err:
                     logger.warning("Failed to queue notification: %s", notif_err)
 
-            # Update the suggestion embed in the channel
+            # Update the suggestion embed in the channel. None: there is no post to update.
+            post_updated: Optional[bool] = None
             if suggestion and suggestion.get("message_id"):
+                post_updated = False
                 try:
                     sug_guild_id = suggestion.get("guild_id") or guild_id
                     sug_config = await get_config(sug_guild_id)
@@ -425,6 +428,9 @@ class SuggestionActions:
                             # Status field and colour
                             apply_status_to_embed(embed, status)
                             await _edit_status_post(message, embed, status, channel)
+                            post_updated = True
+                    if not post_updated:
+                        logger.warning("The post of suggestion %s could not be found", full_id)
                 except Exception as edit_err:
                     logger.error("Failed to update suggestion embed for %s: %s", full_id, edit_err, exc_info=True)
 
@@ -455,7 +461,10 @@ class SuggestionActions:
                         logger.warning("Could not rename thread %s: %s", suggestion["thread_id"], thread_err)
 
             logger.info("Admin %s updated suggestion %s to %s", admin_id, short_id, status)
-            return {"success": True, "message": f"Updated suggestion `{short_id}` to **{status}**."}
+            message_text = f"Updated suggestion `{short_id}` to **{status}**."
+            if post_updated is False:
+                message_text += " The status is saved, but its post could not be updated."
+            return {"success": True, "message": message_text}
 
         except Exception as e:
             logger.error("Error updating suggestion status: %s", e, exc_info=True)
