@@ -279,9 +279,16 @@ class _ExportSection(_Section):
                 ephemeral=True,
             )
             return
-        file, count = result
+        file, exported, total = result
+        if exported < total:
+            content = (
+                f"Exported {exported} of {total} suggestion(s) as {format_type}. "
+                "Only the newest fit in one export."
+            )
+        else:
+            content = f"Exported {exported} suggestion(s) as {format_type}."
         await interaction.followup.send(
-            content=f"Exported {count} suggestion(s) as {format_type}.",
+            content=content,
             file=file,
             ephemeral=True,
         )

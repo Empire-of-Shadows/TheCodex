@@ -25,7 +25,7 @@ from storage.log import get_logger
 from storage.settings.config_manager import get_config, get_guild_config_manager
 from storage.settings.collections import db_manager
 
-from ....actions.collections.documents import count_documents
+from ....actions.collections.documents import count_documents, list_documents
 from ....actions.collections.export import export_documents
 from ....views.base import with_support_line
 
@@ -481,10 +481,12 @@ class SuggestionActions:
     async def export_suggestions(
         guild_id: int,
         format_type: str,
-    ) -> Optional[Tuple[discord.File, int]]:
-        """Export all suggestions for a guild as CSV or JSON.
+    ) -> Optional[Tuple[discord.File, int, int]]:
+        """Export a guild's suggestions as CSV or JSON, at most ``_EXPORT_LIMIT`` of them:
+        a server with more gets its newest ones.
 
-        Returns ``(discord.File, count)`` or ``None`` if there are no suggestions.
+        Returns ``(discord.File, exported, total)`` or ``None`` if there are no
+        suggestions; ``exported`` below ``total`` means the export was cut.
         A failure is logged and re-raised rather than returned as ``None``: ``None``
         reads as "nothing to export", which told the admin their suggestions were
         missing when the export had broken. The panel layout's support-aware
@@ -492,9 +494,20 @@ class SuggestionActions:
         """
         try:
             query = {"guild_id": str(guild_id)}
-            count = await count_documents("suggestions_suggestions", query)
-            if not count:
+            total = await count_documents("suggestions_suggestions", query)
+            if not total:
                 return None
+
+            exported = total
+            if total > _EXPORT_LIMIT:
+                # The exporter takes a limit but no sort, so the ones to keep are picked
+                # here and the exporter is asked for exactly those.
+                newest = await list_documents(
+                    "suggestions_suggestions", query,
+                    sort=[("created_at", -1)], limit=_EXPORT_LIMIT,
+                )
+                query = {**query, "_id": {"$in": [doc["_id"] for doc in newest]}}
+                exported = len(newest)
 
             file = await export_documents(
                 "suggestions_suggestions", query,
@@ -503,7 +516,7 @@ class SuggestionActions:
                 fields=_EXPORT_FIELDS,
                 limit=_EXPORT_LIMIT,
             )
-            return file, min(count, _EXPORT_LIMIT)
+            return file, exported, total
 
         except Exception as e:
             logger.error("Error exporting suggestions: %s", e, exc_info=True)
