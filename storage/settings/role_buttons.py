@@ -36,24 +36,32 @@ from .permissions import MANIFEST
 logger = get_logger("RoleButtons")
 
 
+def canonical_role_id(value: Any) -> str | None:
+    """The role id as Discord writes it (no spaces around it, no leading zeros), or None for
+    a value that is no role id. A press reads its target as a number, so " 60 " and "0060"
+    both give role 60: compare ids, and key by them, only in this form."""
+    text = str(value).strip()
+    if not (text.isascii() and text.isdigit()):
+        return None
+    return text.lstrip("0") or "0"
+
+
 def role_targets(node: Any) -> set[str]:
-    """Every role id a guide or board layout lets members toggle, at any depth."""
+    """Every role id a guide or board layout lets members toggle, at any depth, each as
+    ``canonical_role_id`` writes it. The one scanner of role buttons: the save checks, the
+    board's own button, and the incidents of both the panel and the dashboard ask it."""
     found: set[str] = set()
     if isinstance(node, dict):
         if node.get("action") == "role" and node.get("target"):
-            found.add(str(node["target"]))
+            role_id = canonical_role_id(node["target"])
+            if role_id is not None:
+                found.add(role_id)
         for v in node.values():
             found |= role_targets(v)
     elif isinstance(node, list):
         for v in node:
             found |= role_targets(v)
     return found
-
-
-def _role_id(target: str) -> str:
-    """The id as Discord writes it. The schemas take leading zeros, and a press reads the
-    target as a number, so "0060" gives role 60 and is judged as role 60."""
-    return target.lstrip("0") or target
 
 
 async def judge_role_buttons(feature_key: str, data: Any, *,
@@ -65,9 +73,9 @@ async def judge_role_buttons(feature_key: str, data: Any, *,
     ``read_stored()`` answers the stored content (raise when it cannot be read);
     ``read_facts()`` answers the server's ``Facts`` and is asked only when a role was added.
     """
-    wanted = {_role_id(target) for target in role_targets(data)}
+    wanted = role_targets(data)
     try:
-        stored = {_role_id(target) for target in role_targets(await read_stored())}
+        stored = role_targets(await read_stored())
     except Exception as exc:
         logger.warning("Stored %s unreadable, judging every role button (%s)",
                        feature_key, type(exc).__name__)

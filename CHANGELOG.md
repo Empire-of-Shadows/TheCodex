@@ -90,6 +90,9 @@
 - When a guide or Info Board uploaded in the admin panel is refused because the bot is missing the
   Manage Roles permission, the message now has a "Grant permissions" button, as the dashboard's
   does.
+- An Info Board role button whose role ID was typed with extra zeros in front now gives the role
+  instead of saying the board no longer offers it, and open permission problems for roles written
+  that way, or with stray spaces, now show on both the admin panel and the dashboard.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 

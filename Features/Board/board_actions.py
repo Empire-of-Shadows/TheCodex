@@ -39,6 +39,7 @@ from Features.house_join import join_house
 from commands.help.help_content import SUPPORT_LINE
 from Features.role_safety import blocked_role_reason, is_blocked
 from storage.permissions.guard import GuardRefused, guarded, note_refusal
+from storage.settings.role_buttons import canonical_role_id, role_targets
 from utils.component_builders import strip_duplicate_suffix
 
 logger = get_logger("BoardActions")
@@ -251,12 +252,12 @@ async def _handle_role(interaction: discord.Interaction, role_id: str) -> None:
             # commit's security review: any board at all was not enough, an old message
             # could still hand out a role the admin had taken off the board). Taking a
             # role back off, above, stays possible.
-            from Features.Board.board_store import board_store, role_button_targets
+            from Features.Board.board_store import board_store
             board_data = await board_store.get_board(guild.id)
             if not board_data:
                 await interaction.response.send_message(BOARD_GONE_NO_ROLE, ephemeral=True)
                 return
-            if str(role.id) not in role_button_targets(board_data):
+            if canonical_role_id(role.id) not in role_targets(board_data):
                 await interaction.response.send_message(BOARD_ROLE_REMOVED, ephemeral=True)
                 return
             if is_blocked(role, where="info board"):

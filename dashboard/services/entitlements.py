@@ -33,6 +33,7 @@ from storage.settings.embed_rules import (
     feature_label,
 )
 from storage.settings.color_rules import UNNAMED_SET
+from storage.settings.role_buttons import role_targets
 
 logger = get_logger("dashboard.services.entitlements")
 
@@ -195,18 +196,6 @@ async def _capabilities_section(
     ]
 
 
-def _walk_role_actions(node: Any, found: set[str]) -> None:
-    """Collect every {"action": "role", "target": <id>} in a component tree."""
-    if isinstance(node, dict):
-        if node.get("action") == "role" and node.get("target"):
-            found.add(str(node["target"]))
-        for value in node.values():
-            _walk_role_actions(value, found)
-    elif isinstance(node, list):
-        for item in node:
-            _walk_role_actions(item, found)
-
-
 async def _self_serve_section(
     guild_id: str, config: dict, roles: frozenset[str]
 ) -> dict:
@@ -221,11 +210,11 @@ async def _self_serve_section(
     board_doc = await db.board_content().find_one({"guild_id": str(guild_id)})
     if board_doc:
         board_doc.pop("_id", None)
-        _walk_role_actions(board_doc, board_targets)
+        board_targets = role_targets(board_doc)
     guide_doc = await db.guide_content().find_one({"guild_id": str(guild_id)})
     if guide_doc:
         guide_doc.pop("_id", None)
-        _walk_role_actions(guide_doc, guide_targets)
+        guide_targets = role_targets(guide_doc)
 
     # Best-effort role names via the engine cache; ids alone still render.
     names: dict[str, str] = {}

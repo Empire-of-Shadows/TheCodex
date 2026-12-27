@@ -137,29 +137,22 @@ def PERMISSION_INCIDENTS():
     return get_incidents()
 
 
-def _role_button_targets(node) -> set[str]:
-    """Every role id a guide or board layout's buttons toggle, at any depth. The rule
-    itself lives in ``Features/Board/board_store.py`` ``role_button_targets`` since
-    2026-12-23, so the board's role button and this page read the same one."""
-    from Features.Board.board_store import role_button_targets
-
-    return role_button_targets(node)
-
-
 async def PERMISSION_TARGETS(guild_id: int, feature_key: str):
     """The roles the Info Board (``board``) and the Guide (``guide``) role buttons hand
     out in this server, read from their uploaded content (owner ruling 2026-12-21,
     "Notice per role"): a role's incident closes on the panel once it is on no button.
     None for any other feature, and when the content cannot be read (nothing is
     closed then). A server with no board or guide offers no role."""
+    from storage.settings.role_buttons import role_targets
+
     if feature_key == "board":
         from Features.Board.board_store import board_store
 
-        return _role_button_targets(await board_store.get_board(guild_id) or {})
+        return role_targets(await board_store.get_board(guild_id) or {})
     if feature_key == "guide":
         from Features.Guide.guide_store import guide_store
 
-        return _role_button_targets(await guide_store.get_guide(guild_id) or {})
+        return role_targets(await guide_store.get_guide(guild_id) or {})
     return None
 
 # The Codex panel is admin-only: there is no Mod tier. resolve_panel_role below
