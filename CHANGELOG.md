@@ -82,6 +82,11 @@
   always answered that there was nothing to export, even when the server had suggestions; it now
   sends you the CSV or JSON file, with the newest 1000 when there are more, and text that looks
   like a spreadsheet formula kept as plain text.
+- Uploading a guide or Info Board in the admin panel now checks the roles its buttons give, as the
+  dashboard does. A file with a new button for a role the bot should not or cannot hand out, such
+  as a role with moderator powers or one above the bot, is refused with the reason and nothing is
+  saved. Roles already on your saved guide or board never block an upload. The dashboard also
+  catches such a role when its id is written with extra zeros in front.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 

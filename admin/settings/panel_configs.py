@@ -86,6 +86,7 @@ from ..actions.board_actions import (
     build_board_publish_node,
     build_board_status_node,
 )
+from ..actions.role_button_uploads import role_button_upload_check
 from .setup_gatekeeper import setup_gatekeeper
 from Features.announcements.thread_name import thread_name_format_error
 from Features.NewMembers.greeting_schema import validate_greeting_schema
@@ -1552,6 +1553,8 @@ GUIDE_UPLOAD_CONFIG = PanelNode(
     set_values=GuideActions.set_guide_json_from_list,
     clear_values=GuideActions.clear_guide_json,
     schema_validator=validate_guide_schema,
+    # The roles its buttons give, judged as the dashboard's Guide Builder save judges them.
+    upload_check=role_button_upload_check("guide"),
     template_data=_guide_template_data,
 )
 
@@ -1937,6 +1940,8 @@ BOARD_UPLOAD_CONFIG = PanelNode(
     set_values=BoardActions.set_board_json_from_list,
     clear_values=BoardActions.clear_board_json,
     schema_validator=validate_board_schema,
+    # The roles its buttons give, judged as the dashboard's Board Builder save judges them.
+    upload_check=role_button_upload_check("board"),
     template_data=_board_template_data,
 )
 

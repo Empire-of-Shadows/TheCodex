@@ -13,8 +13,10 @@ from dashboard._engine.permission_save import permission_values, resolve_section
 from dashboard._engine.permissions import (
     LOCKED_MESSAGE,
     clear_absent_target_incidents,
-    enforce_action_roles,
+    dashboard_facts,
+    detail_for,
     permission_problem_detail,
+    refusal_message,
 )
 from dashboard.auth.panel_role import require_guild_admin, require_guild_admin_for_write
 from storage.log import get_logger
@@ -33,6 +35,7 @@ from Features.Board.board_schema import validate_board_schema  # noqa: E402
 from storage.permissions import Problem, Verdict, active_locks  # noqa: E402
 from storage.settings.config_manager import DEFAULT_CONFIG  # noqa: E402
 from storage.settings.permissions import MANIFEST  # noqa: E402
+from storage.settings.role_buttons import judge_role_buttons, role_targets  # noqa: E402
 
 logger = get_logger("dashboard.routers.builder")
 
@@ -80,50 +83,13 @@ async def _refuse_while_locked(guild_id: str, switch: str, setting: str | None) 
 
 # ── Role buttons: the bot must be able to give the role (2026-12-21) ─────────
 #
-# A guide or board button with action "role" lets ANY member give themselves
-# that role. The save is refused for exactly what the bot would be refused when a
-# member presses the button: the permission core's assign rules for the manifest's
-# per-role ``guide`` / ``board`` features (owner ruling 2026-12-21, "no drift"; the
-# runtime guard checks each press the same way). That is Manage Roles missing, the
-# @everyone role, a role an integration manages, a role at or above the bot's top
-# role, and a role with moderator powers (Administrator, Manage Server, Manage
-# Roles, Manage Channels, Ban or Kick Members: owner ruling 2026-11-20, it would
-# hand those powers to whoever clicks). The bot also refuses at click time
-# (Features/role_safety.py), which covers a role that gains a permission after the
-# button was saved.
-#
-# A button with action "house" (board, guide or greeting) is deliberately NOT checked
-# here: this bot never gives that role. TheHost does, and it refuses a house role with those
-# permissions both when an admin picks it and when a member joins.
-#
-# The check FAILS CLOSED (owner ruling 2026-12-21, design note "Permission System
-# Design" section 5: anything that gives a role fails closed): a layout with role
-# buttons is refused while the server's role list, the bot's permissions or its
-# place cannot be read. A role id that is not in the server is skipped, as before.
-# The refusal is the engine's 422 detail, with a Grant permissions link when the bot
-# lacks Manage Roles server-wide.
-#
-# Only the role buttons a save ADDS are judged (2026-12-21, B11, as the settings save
-# judges only changed values): a role already on a button in the stored guide or board
-# is not judged again, so a server whose bot lost Manage Roles can still save a text
-# edit. An added role still fails closed, and so does every role when the stored
-# content cannot be read. A save that went through closes the incidents of the role
-# buttons it no longer has (B12, the engine's ``clear_absent_target_incidents``), as the
-# panel's page does when drawn.
-
-
-def _role_targets(node: Any) -> set[str]:
-    """Every role id a guide or board layout lets members toggle, at any depth."""
-    found: set[str] = set()
-    if isinstance(node, dict):
-        if node.get("action") == "role" and node.get("target"):
-            found.add(str(node["target"]))
-        for v in node.values():
-            found |= _role_targets(v)
-    elif isinstance(node, list):
-        for v in node:
-            found |= _role_targets(v)
-    return found
+# The rule itself (which roles are judged, against what, failing closed) is
+# ``storage/settings/role_buttons.py`` ``judge_role_buttons``, which the panel's Guide
+# Builder and Board Builder uploads ask too since 2026-12-26. Here its refusal is the
+# engine's 422 detail, with a Grant permissions link when the bot lacks Manage Roles
+# server-wide. A save that went through closes the incidents of the role buttons it no
+# longer has (B12, the engine's ``clear_absent_target_incidents``), as the panel's page
+# does when drawn.
 
 
 async def _stored_content(guild_id: str, feature_key: str) -> Any:
@@ -147,7 +113,7 @@ async def present_role_targets(guild_id: str, feature_key: str) -> set[str] | No
     if feature_key not in ("guide", "board"):
         return None
     try:
-        return _role_targets(await _stored_content(guild_id, feature_key))
+        return role_targets(await _stored_content(guild_id, feature_key))
     except Exception as exc:
         logger.warning("Stored %s unreadable for the incidents route (%s)",
                        feature_key, type(exc).__name__)
@@ -157,26 +123,28 @@ async def present_role_targets(guild_id: str, feature_key: str) -> set[str] | No
 async def _refuse_unusable_role_buttons(guild_id: str, feature_key: str, data: Any) -> None:
     """422 with the engine's detail when the bot could not give a role button's role
     (``feature_key`` is ``guide`` or ``board``); every problem of the layout at once.
-    Only the roles this save adds to the stored content are judged (B11); every role
-    when the stored content cannot be read (fails closed)."""
-    wanted = _role_targets(data)
-    try:
-        stored = _role_targets(await _stored_content(guild_id, feature_key))
-    except Exception as exc:
-        logger.warning("Stored %s unreadable, judging every role button (%s)",
-                       feature_key, type(exc).__name__)
-        stored = set()
-    targets = sorted(wanted - stored, key=lambda rid: (len(rid), rid))
-    if not targets:
-        return
-    await enforce_action_roles(MANIFEST, feature_key, targets, str(int(guild_id)))
+    Judged by ``judge_role_buttons``, as the panel's upload is."""
+    gid = str(int(guild_id))
+    facts = None
+
+    async def _facts():
+        nonlocal facts
+        facts = await dashboard_facts(gid, need_channels=False)
+        return facts
+
+    verdict = await judge_role_buttons(
+        feature_key, data, read_stored=lambda: _stored_content(guild_id, feature_key), read_facts=_facts,
+    )
+    if not verdict.ok:
+        raise HTTPException(status_code=422, detail=await detail_for(
+            verdict, gid, facts=facts, message=refusal_message(MANIFEST, verdict)))
 
 
 async def _clear_dropped_role_buttons(guild_id: str, feature_key: str, data: Any) -> None:
     """After a save that went through: close the incidents of the role buttons the saved
     content no longer has (B12). Never fails the save."""
     await clear_absent_target_incidents(
-        MANIFEST, str(int(guild_id)), feature_key, _role_targets(data),
+        MANIFEST, str(int(guild_id)), feature_key, role_targets(data),
         incidents_collection=db.permission_incidents,
     )
 

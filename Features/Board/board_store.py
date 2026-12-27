@@ -31,7 +31,7 @@ DEFAULT_BOARD_ID = "main"
 
 def role_button_targets(node) -> set[str]:
     """Every role id a board or guide layout's buttons and menu options toggle, at any
-    depth (the content shape the dashboard builder's ``_role_targets`` reads). Pure: no
+    depth (the content shape ``storage/settings/role_buttons.role_targets`` reads). Pure: no
     Discord and no database. Moved here from ``admin/settings/bindings.py`` on 2026-12-23
     so the board's own role button can ask it."""
     found: set[str] = set()
