@@ -37,6 +37,8 @@
   when there are more top-level pages than the Home menu can list, or when a button points at
   something that is not a real channel or role ID. Pages can be dragged or duplicated down to the
   fifth level, the same as the + button. Guides already saved keep working.
+- The Board Builder's upload instructions now mention that a button or menu option can also put a
+  member in one of TheHost's houses.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 
