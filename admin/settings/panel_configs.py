@@ -1719,12 +1719,11 @@ _EMBED_SETTINGS_GROUP = PanelNode(
     label=_label("embed_settings"),
     kind="menu",
     description=_describe("embed_settings"),
-    # Enable/Disable: the one runtime reader is ``/embed create``
-    # (``Features/ce_utilities/create_embed.py``), which refuses everyone, admins
-    # included, while it is off. ``/embed edit``, ``/embed colors``,
-    # ``/embed features`` and the Clone Embed right-click command
-    # (``clone_embed.py``) do not read it and keep working, and no setting is
-    # deleted. No guard: with
+    # Enable/Disable: read at runtime through ``Features/ce_utilities/embed_switch.py``
+    # (owner ruling 2026-12-26: off covers everything). While it is off every ``/embed``
+    # command, the Clone Embed right-click command and every later step of a builder or
+    # clone picker already open refuse everyone, admins included, and no setting, draft
+    # or posted embed is deleted. No guard: with
     # no tier mapped yet, switching it on still lets Manage Server and Panel Access
     # holders use ``/embed create``, so there is nothing it must wait for.
     toggle_get=EmbedConfigActions.get_enabled,

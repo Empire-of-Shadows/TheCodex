@@ -193,15 +193,6 @@ class NewMemberActions:
     # -- Enabled toggle --------------------------------------------------
 
     @staticmethod
-    async def get_enabled_as_list(guild_id: int) -> list:
-        config = await get_config(guild_id)
-        return ["true" if config.new_members.get("enabled", False) else "false"]
-
-    @staticmethod
-    async def set_enabled_from_list(guild_id: int, values: list) -> bool:
-        return await NewMemberActions.set_enabled(guild_id, values[0] == "true")
-
-    @staticmethod
     async def get_enabled(guild_id: int) -> bool:
         """Get whether New Members processing is enabled for a guild."""
         config = await get_config(guild_id)

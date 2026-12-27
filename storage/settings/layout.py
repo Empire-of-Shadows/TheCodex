@@ -526,7 +526,7 @@ LAYOUT = Layout(entries=(
     # own collections, not in the config, so no layout path claims them.
     Feature("embed_settings", "Embed Settings", switch="embed.enabled",
             description=("Configure embed colors, tiers, limits, and features. The switch covers "
-                         "`/embed create` only."), items=(
+                         "every embed command."), items=(
         Item("role_tiers", "Role Tier Mapping", kind="group",
              parts=(Part("embed.role_tier"),),
              description="Choose which roles unlock each tier.",

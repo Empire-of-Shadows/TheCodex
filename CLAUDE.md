@@ -1150,6 +1150,20 @@ model and layout (no Discord calls), `helpers/embed_builder_flow.py` the presses
 `embed_drafts.py` the stored draft. The one-form `EmbedModal`, `EmbedConfirmView` and
 `EditEmbedModal` are gone.
 
+- **The Embed Settings switch covers everything** (owner ruling 2026-12-26, "off should cover
+  everything"; until then it stopped `/embed create` only). `Features/ce_utilities/embed_switch.py`
+  is the one home of the rule and the message (`EMBEDS_SWITCHED_OFF_NOTICE`): tiers mapped but off
+  reads "switched off", never set up reads the setup notice. `/embed` commands are refused in
+  `EmbedGroup.interaction_check`, which discord.py runs BEFORE the tier check, so a new `/embed`
+  subcommand is covered by itself (and a test that calls `command.callback` directly skips it);
+  Clone Embed is a context menu with no cog, so it asks first in its body and again in
+  `_clone_to`. A builder already open is refused in the dispatcher, in the chooser and in every
+  form's `on_submit`, and once more just before Post / Save takes the draft: the notice is drawn on
+  the builder and nothing is stored, not even what a form had typed. Only Discard still works
+  (`_PRESSES_WHILE_OFF`). A new way into embeds that is not one of these must ask `embed_switch`.
+  Settings that could not be read (`_load_failed`) RAISE there, so an outage is answered as an
+  unexpected failure, never as "switched off" or "not set up", and opens nothing.
+  Pinned by `test_embed_switch_covers_everything.py`.
 - **The draft is the state, the message is only a view of it.** A press is answered by the raw
   listener `dispatch_builder_interaction` from `Settings.EmbedDrafts` (custom ids
   `eb:<action>:<slot>`; slot `new`, or the id of the message being edited), never from a view

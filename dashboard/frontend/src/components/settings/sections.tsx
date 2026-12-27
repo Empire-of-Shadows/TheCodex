@@ -1118,7 +1118,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
 
     // -- Embed Settings (round G3a, 2026-12-23) --------------------------------------------
     // No lock, as on the panel: every section shows and saves while Embed creation is off
-    // (the switch covers /embed create only). Color Sets are here too since round G3b,
+    // (the switch covers the embed commands, not these settings). Color Sets are here too since round G3b,
     // with a draft and a Save of their own (below).
     "embed.enabled": () => [
       field(
@@ -1128,7 +1128,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           label={ENABLED}
           value={embed.enabled}
           onChange={(v) => setEmbed({ enabled: v })}
-          description="Covers /embed create only: /embed edit, /embed colors, /embed features and Clone Embed keep working while it is off, and no setting is deleted."
+          description="Covers every embed command: while it is off, /embed create, /embed edit, /embed colors, /embed features and Clone Embed are refused for everyone, admins included. No setting, unfinished embed or posted embed is deleted."
         />,
       ),
     ],

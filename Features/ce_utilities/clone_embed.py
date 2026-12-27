@@ -23,6 +23,11 @@ import discord
 from discord import app_commands
 
 from storage.log import get_logger
+from Features.ce_utilities.embed_switch import (
+    answer_embeds_off,
+    embeds_off_notice,
+    embeds_off_state,
+)
 from Features.interaction_errors import SupportAwareViewMixin
 from commands.help.help_content import SUPPORT_LINE
 
@@ -49,6 +54,12 @@ class _CloneDestinationView(SupportAwareViewMixin, discord.ui.View):
                 pass
 
     async def _clone_to(self, interaction: discord.Interaction, channel) -> None:
+        # Embeds may have been switched off since the picker was opened.
+        off = await embeds_off_notice(interaction.guild_id)
+        if off is not None:
+            await interaction.response.edit_message(content=off, view=None)
+            self.stop()
+            return
         # The bot must be able to post embeds in the destination...
         bot_perms = channel.permissions_for(interaction.guild.me)
         if not (bot_perms.send_messages and bot_perms.embed_links):
@@ -122,6 +133,11 @@ class _CloneDestinationView(SupportAwareViewMixin, discord.ui.View):
 @app_commands.guild_only()
 async def clone_embed(interaction: discord.Interaction, message: discord.Message):
     """Ask where to clone, then re-post the target message's embed(s) cleanly."""
+    off = await embeds_off_state(interaction.guild_id)
+    if off is not None:
+        await answer_embeds_off(interaction, off)
+        return
+
     if not message.embeds:
         await interaction.response.send_message(
             "That message has no embed to clone.", ephemeral=True

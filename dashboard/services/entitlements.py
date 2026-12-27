@@ -119,6 +119,9 @@ async def _embed_section(
     return {
         "access": access,
         "enabled": bool(enabled),
+        # Off with a tier mapped is an admin's choice, off with none is missing setup
+        # (the bot's rule, Features/ce_utilities/embed_switch.py): the page says which.
+        "set_up": bool(role_tier),
         "tiers": sorted(tiers),
         "features": features,
         "colors": {

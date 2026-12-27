@@ -166,6 +166,8 @@ export interface EmbedEntitlements {
   /** May open the embed builder at all (admin, or holds any tier role). */
   access: boolean;
   enabled: boolean;
+  /** A role is mapped to a tier: off with this true means an admin switched embeds off. */
+  set_up: boolean;
   tiers: string[];
   features: EmbedFeatureEntitlement[];
   colors: {

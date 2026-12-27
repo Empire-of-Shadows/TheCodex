@@ -21,7 +21,9 @@ and on an older copy of the builder. No view ``on_error`` runs for a raw
 dispatcher, so it calls ``send_unexpected_failure`` itself.
 
 Access is resolved again on EVERY press and every form submit: a role can be
-taken away while a builder is open.
+taken away while a builder is open. So is the Embed Settings switch
+(``embed_switch``): while embeds are off a press or a form changes nothing and
+the builder says so; only closing it (``_PRESSES_WHILE_OFF``) still works.
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ import discord
 
 from Features.ce_utilities.embed_drafts import NEW_SLOT, drafts
 from Features.ce_utilities.embed_edit_rights import SAVE_GRACE_SECONDS, edit_rights
+from Features.ce_utilities.embed_switch import embeds_off_notice
 from Features.ce_utilities.helpers import components_builder as cb
 from Features.ce_utilities.helpers import embed_builder as eb
 from Features.ce_utilities.helpers.embed_builder import BuilderAccess
@@ -54,7 +57,6 @@ from Features.ce_utilities.helpers.embed_modal import (
 from Features.interaction_errors import SupportAwareModalMixin, send_unexpected_failure
 from commands.help.help_content import SUPPORT_LINE
 from storage.log import get_logger
-from storage.settings.config_manager import get_config
 
 logger = get_logger("EmbedBuilder")
 
@@ -67,7 +69,6 @@ NOTHING_CHANGED_NOTICE = "Nothing has changed yet, so there is nothing to save."
 CHANGED_ELSEWHERE_NOTICE = (
     "This builder was changed from another copy of it. Here is where it stands now."
 )
-EMBEDS_OFF_NOTICE = "Embed creation is switched off on this server, so this cannot be posted."
 NO_ACCESS_NOTICE = (
     "Your roles no longer include embed creation, so this cannot be posted. "
     "Press **Discard** to close this builder."
@@ -512,7 +513,11 @@ class _BuilderModal(SupportAwareModalMixin, discord.ui.Modal):
         _forget_form(self.nonce)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        off = await embeds_off_notice(interaction.guild.id)
         access = await resolve_access(interaction.guild.id, interaction.user)
+        if off is not None:
+            await self._refuse(interaction, access, off, keep_typed=False)
+            return
         data = copy.deepcopy(self.draft["data"])
         problem = self.apply(data, access, interaction)
         if problem is None:
@@ -526,8 +531,9 @@ class _BuilderModal(SupportAwareModalMixin, discord.ui.Modal):
         await _redraw(interaction, self.draft, access, data=data, ui=ui,
                       retry=self.retry_record())
 
-    async def _refuse(self, interaction, access, problem: str) -> None:
-        """Say what is wrong over the draft as it is stored NOW, keeping what was typed."""
+    async def _refuse(self, interaction, access, problem: str, *, keep_typed: bool = True) -> None:
+        """Say what is wrong over the draft as it is stored NOW, keeping what was typed
+        (``keep_typed=False`` stores nothing at all: embeds are switched off)."""
         current = await drafts.load(self.draft["guild_id"], self.draft["user_id"], self.draft["slot"])
         if current is None:
             await _show_closed(interaction, eb.EXPIRED_TEXT)
@@ -535,7 +541,7 @@ class _BuilderModal(SupportAwareModalMixin, discord.ui.Modal):
         if cb.is_components(current["data"]) != isinstance(self, _ComponentsModal):
             await _show_closed(interaction, OTHER_KIND_CLOSED)
             return
-        ui = {**(current.get("ui") or {}), "retry": self.retry_record()}
+        ui = {**(current.get("ui") or {}), "retry": self.retry_record()} if keep_typed else None
         await _redraw(interaction, current, access, ui=ui, notice=problem)
 
     def apply(self, data: dict, access: BuilderAccess, interaction) -> Optional[str]:
@@ -1272,11 +1278,8 @@ async def _may_still_edit(interaction, message_id) -> bool:
 async def _finish_problem(interaction, draft, access, shown: dict) -> Optional[str]:
     """Why this draft cannot be posted or saved right now, or None."""
     from Features.ce_utilities.create_embed import has_embed_access
-    config = await get_config(interaction.guild.id)
     if not eb.is_edit(draft):
         # /embed edit never asked for these, so Save does not either.
-        if not config.embed.get("enabled", False):
-            return EMBEDS_OFF_NOTICE
         if not await has_embed_access(interaction) or not access.has("basic_embed"):
             return NO_ACCESS_NOTICE
     elif not eb.has_content(shown):
@@ -1412,6 +1415,12 @@ async def _press_post(interaction, draft, access):
         if shown == base:
             await _redraw(interaction, draft, access, notice=NOTHING_CHANGED_NOTICE)
             return
+
+    # Asked again after the waits above: embeds may have been switched off meanwhile.
+    off = await embeds_off_notice(interaction.guild.id)
+    if off is not None:
+        await _redraw(interaction, draft, access, notice=off)
+        return
 
     if not await _take_draft(interaction, draft, access, editing=editing):
         return
@@ -1697,10 +1706,7 @@ async def _press_post_components(interaction, draft, access):
     if not editing:
         # /embed edit never asked for these, so Save does not either.
         from Features.ce_utilities.create_embed import has_embed_access
-        config = await get_config(interaction.guild.id)
-        if not config.embed.get("enabled", False):
-            problem = EMBEDS_OFF_NOTICE
-        elif not await has_embed_access(interaction) or not access.has(KIND_FEATURES[cb.KIND]):
+        if not await has_embed_access(interaction) or not access.has(KIND_FEATURES[cb.KIND]):
             problem = NO_COMPONENTS_NOTICE
     problem = problem or cb.components_problem(shown, base, access)
     if problem is not None:
@@ -1724,6 +1730,12 @@ async def _press_post_components(interaction, draft, access):
         if shown.get("blocks") == base.get("blocks"):
             await _redraw(interaction, draft, access, notice=NOTHING_CHANGED_NOTICE)
             return
+
+    # Asked again after the waits above: embeds may have been switched off meanwhile.
+    off = await embeds_off_notice(interaction.guild.id)
+    if off is not None:
+        await _redraw(interaction, draft, access, notice=off)
+        return
 
     if not await _take_draft(interaction, draft, access, editing=editing):
         return
@@ -1757,6 +1769,10 @@ async def _press_post_components(interaction, draft, access):
 
 async def _press_kind(interaction, action: str) -> None:
     """A press on the chooser: open the builder for the kind that was picked."""
+    off = await embeds_off_notice(interaction.guild.id)
+    if off is not None:
+        await _show_closed(interaction, off)
+        return
     kind = cb.KIND if action == "kcmp" else "embed"
     guild_id, user_id = interaction.guild.id, interaction.user.id
     access = await resolve_access(guild_id, interaction.user)
@@ -1827,6 +1843,11 @@ _PRESSES = {
     "reset": _press_reset,
     "close": _press_close,
 }
+
+
+#: The presses that still work while embeds are switched off: Discard only closes the
+#: member's own builder, nothing is posted or changed on the server.
+_PRESSES_WHILE_OFF = frozenset({"close", "bclose"})
 
 
 _FORMS = {
@@ -1945,6 +1966,9 @@ async def dispatch_builder_interaction(interaction: discord.Interaction) -> None
         if draft is None:
             await _show_closed(interaction, eb.EXPIRED_TEXT)
             return
+        off = (
+            None if action in _PRESSES_WHILE_OFF else await embeds_off_notice(interaction.guild.id)
+        )
         access = await resolve_access(interaction.guild.id, interaction.user)
         if cb.is_components(draft["data"]) != from_components:
             # A copy of the builder for the other kind than the one stored
@@ -1954,6 +1978,9 @@ async def dispatch_builder_interaction(interaction: discord.Interaction) -> None
                 await _show_closed(interaction, OTHER_KIND_CLOSED)
             else:
                 await _show(interaction, **_render(draft, access, notice=OTHER_KIND_NOTICE))
+            return
+        if off is not None:
+            await _redraw(interaction, draft, access, notice=off)
             return
         await press(interaction, draft, access)
     except Exception as e:

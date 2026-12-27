@@ -8,6 +8,7 @@ from discord.ext import commands, tasks
 
 from Features.ce_utilities.embed_drafts import drafts
 from Features.ce_utilities.embed_edit_rights import SAVE_GRACE_SECONDS, edit_rights
+from Features.ce_utilities.embed_switch import EmbedsOff, answer_embeds_off, embeds_off_state
 from Features.ce_utilities.helpers.embed_builder_flow import (
     dispatch_builder_interaction,
     editable_kind,
@@ -23,7 +24,7 @@ from Features.ce_utilities.helpers.embed_modal import (
 )
 from storage.log import get_logger, log_context, log_performance
 from storage.settings.config_manager import get_config
-from admin.setup_notice import send_setup_notice, setup_notice_embed
+from admin.setup_notice import setup_notice_embed
 from Features.error_handler import mark_error_handled
 from commands.help.help_content import SUPPORT_LINE
 
@@ -31,13 +32,6 @@ logger = get_logger("CreateEmbed")
 
 # Global embed config loader - initialized on cog load (no db_manager needed)
 embed_config: Optional[EmbedConfigLoader] = None
-
-#: What /embed create answers when an admin switched embeds off (an expected
-#: refusal, so no support line).
-EMBEDS_SWITCHED_OFF_NOTICE = (
-    "Embed creation is switched off on this server. An admin can switch it back on "
-    "in /admin panel -> Embed Settings."
-)
 
 
 async def is_admin_check(interaction: Interaction) -> bool:
@@ -265,10 +259,27 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
         self.cleanup_cache.cancel()
         self.bot.remove_listener(dispatch_builder_interaction, "on_interaction")
 
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        """The Embed Settings switch, asked for every ``/embed`` command.
+
+        discord.py runs this before a command's own checks, so while embeds are off
+        nothing about tiers, roles or permissions is read or answered (admins included).
+        """
+        if interaction.guild is not None:
+            try:
+                state = await embeds_off_state(interaction.guild.id)
+            except Exception as e:
+                # Only an app command error reaches the handlers that answer the member.
+                raise app_commands.AppCommandError(f"Could not read the embed switch: {e!r}") from e
+            if state is not None:
+                raise EmbedsOff(state)
+        return True
+
     async def cog_app_command_error(
         self, interaction: discord.Interaction, error: app_commands.AppCommandError
     ):
-        """Turn a failed embed-permission check into a message that explains the fix.
+        """Answer an ``/embed`` command refused before it ran: embeds are switched off,
+        or the embed-permission check failed.
 
         Without this the global handler answers a bare "Command Unavailable", which
         on a fresh server is misleading - nothing is wrong, embed access simply has
@@ -280,6 +291,9 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
 
         mark_error_handled(interaction)
         try:
+            if isinstance(error, EmbedsOff):
+                await answer_embeds_off(interaction, error.state)
+                return
             embed = await setup_notice_embed(
                 interaction.guild,
                 what="embed access for your roles",
@@ -345,28 +359,6 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
             guild_id = interaction.guild.id
 
             try:
-                _embed_config = await get_config(guild_id)
-                if not _embed_config.embed.get("enabled", False):
-                    # Tiers mapped but off means an admin used the Embed Settings
-                    # switch: that is a choice, not missing setup, so the setup
-                    # notice (which points at Role Tier Mapping) would be untrue.
-                    if _embed_config.embed.get("role_tier"):
-                        await interaction.response.send_message(
-                            EMBEDS_SWITCHED_OFF_NOTICE, ephemeral=True
-                        )
-                        return
-                    await send_setup_notice(
-                        interaction,
-                        what="embed creation",
-                        path="Embed Settings -> Role Tier Mapping",
-                        detail=(
-                            "Embeds unlock once at least one role is mapped to a tier, "
-                            "which is what decides who can build embeds and how long "
-                            "their descriptions can be."
-                        ),
-                    )
-                    return
-
                 # The builder makes two kinds of message, each behind its own
                 # feature. Guild-keyed: a feature nobody was granted is open to
                 # everyone, but once it names roles only those role holders

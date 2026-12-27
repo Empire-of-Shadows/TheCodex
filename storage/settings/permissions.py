@@ -389,8 +389,8 @@ PANEL_ACCESS = Feature(
 # Owner ruling: "To edit a feature's settings, that feature needs to be on first." While a
 # master switch is off, the settings below cannot be changed (panel and dashboard, refused
 # server-side by the engine's ``evaluate_locks``); the master switch itself always can.
-# Embed Settings is not locked: its switch only gates /embed create, and its first tier
-# save switching it on is how it is set up. Announcements, Suggestions, the Info Board and
+# Embed Settings is not locked: its switch gates the embed commands, not the settings, and
+# its first tier save switching it on is how it is set up. Announcements, Suggestions, the Info Board and
 # Panel Access have no master switch.
 # A lock line names its feature by the layout's label (round J4, 2026-12-25).
 LOCKS = (

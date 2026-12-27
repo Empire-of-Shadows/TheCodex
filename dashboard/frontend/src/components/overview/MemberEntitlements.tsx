@@ -31,7 +31,11 @@ function EmbedBuilder({ entitlements }: { entitlements: UserEntitlements }) {
   if (!embed.enabled) {
     return (
       <Tile span={7} title="Embed builder">
-        <p className="ov-muted">The embed builder is not set up on this server.</p>
+        <p className="ov-muted">
+          {embed.set_up
+            ? "Embed creation is switched off on this server."
+            : "The embed builder is not set up on this server."}
+        </p>
       </Tile>
     );
   }

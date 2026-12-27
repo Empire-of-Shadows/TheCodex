@@ -112,7 +112,7 @@ question, and runs a suggestion box.
 | `/question submit` `stats` `notify` `results` `leaderboard` | Everyone | Daily Questions: submit one, see stats, toggle the ping, see results and rankings. |
 | `/drop` | Everyone | Browse current Prime Gaming drops. |
 | `/embed create` `edit` `colors` `features` | By role | Build and edit embeds. What you can use depends on your roles. |
-| **Clone Embed** (right-click a message) | Manage Messages | Copy an existing embed into the editor. |
+| **Clone Embed** (right-click a message) | Manage Messages | Post a copy of an existing embed in a channel you pick. |
 | `/whitelist <user>` | Manage Server | Let an account in past the account-age check. |
 | `/help` | Everyone | How everything works. |
 | `/admin panel` | Manage Server or a panel admin role | Configure the bot for this server. |

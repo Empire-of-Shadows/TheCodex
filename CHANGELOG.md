@@ -18,6 +18,17 @@
   Category", "Thread Settings" and "Cleanup". Your settings, votes and stats are unchanged.
 - **The `/wyr` commands are now `/question`:** `/question submit`, `stats`, `notify`, `results`
   and `leaderboard` do what they did before. `/wyr` itself is gone.
+- **Switching embeds off now switches off every embed command.** Until now the switch on Embed
+  Settings stopped `/embed create` only. Now it also stops `/embed edit`, the Clone Embed
+  right-click command, and the lists `/embed colors` and `/embed features`, for admins too.
+  Anyone who tries is told embeds are switched off and where an admin turns them back on. A
+  builder or clone screen that was already open stops as well: nothing can be posted, changed or
+  copied from it. Nothing is deleted. Posted embeds, unfinished ones and every embed setting stay
+  as they are, and switching embeds back on brings everything back. The usual time limits still
+  run: an hour to edit your own embed, a day for an unfinished one. On a server where embeds were
+  never set up, all of these commands now say so and point to the setting, as `/embed create`
+  does. Your own page on the dashboard now tells the two apart as well: it says embed creation
+  is switched off when an admin switched it off, and not set up only when it never was.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 
