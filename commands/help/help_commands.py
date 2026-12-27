@@ -14,8 +14,10 @@ same file name), unless the server switched holiday artwork off: /help and each
 category pick ask ``utils/holiday_art.holiday_for_guild`` and hand the answer to the view.
 """
 
+from functools import partial
 from pathlib import Path
 import secrets
+from typing import Any, Awaitable, Callable
 
 import discord
 from discord import ui, app_commands
@@ -34,7 +36,7 @@ from commands.help.help_content import (
     WIKI_URL,
 )
 from Features.interaction_errors import SupportAwareViewMixin
-from utils.assets import art_path
+from utils.assets import art_path, rejected_before_anything_changed
 from utils.holiday_art import holiday_for_guild
 
 logger = get_logger("Help")
@@ -72,6 +74,7 @@ class CodexHelpView(SupportAwareViewMixin, ui.LayoutView):
         can_attach: bool = True,
         timeout: float = 300.0,
         holiday: str | None = None,
+        with_picture: bool = True,
     ):
         super().__init__(timeout=timeout)
         self.bot = bot
@@ -84,6 +87,9 @@ class CodexHelpView(SupportAwareViewMixin, ui.LayoutView):
         self.current_key = current_key
         # False when the bot lacks Attach Files here: pictures are dropped.
         self.can_attach = can_attach
+        # False once Discord refused this page's picture (send_help_page): it is dropped
+        # without the note, because a missing permission is not why.
+        self.with_picture = with_picture
         # Files the sender must attach alongside this view (page thumbnail).
         self.files: list[discord.File] = []
         self._populate()
@@ -102,7 +108,7 @@ class CodexHelpView(SupportAwareViewMixin, ui.LayoutView):
         crest = art_path(category.thumbnail, self.holiday) if category.thumbnail else None
         if crest is None and category.thumbnail and (ASSETS_DIR / category.thumbnail).is_file():
             crest = ASSETS_DIR / category.thumbnail
-        if crest is not None and self.can_attach:
+        if crest is not None and self.can_attach and self.with_picture:
             media = f"attachment://{category.thumbnail}"
             self.files = [discord.File(crest, filename=category.thumbnail)]
         else:
@@ -157,7 +163,8 @@ class CodexHelpView(SupportAwareViewMixin, ui.LayoutView):
         # Asked again on every pick, never taken from when /help opened: a member who
         # lost panel access since then gets the pages everyone gets.
         is_admin = await has_panel_access(interaction.user)
-        refreshed = CodexHelpView(
+        build = partial(
+            CodexHelpView,
             self.bot,
             is_admin,
             current_key=selected,
@@ -165,9 +172,9 @@ class CodexHelpView(SupportAwareViewMixin, ui.LayoutView):
             timeout=self.timeout or 300.0,
             holiday=await holiday_for_guild(interaction.guild_id),
         )
-        await interaction.response.edit_message(
-            view=refreshed, attachments=refreshed.files
-        )
+        await send_help_page(build, lambda page: interaction.response.edit_message(
+            view=page, attachments=page.files
+        ))
         self.stop()
 
     async def _on_close(self, interaction: discord.Interaction) -> None:
@@ -175,6 +182,25 @@ class CodexHelpView(SupportAwareViewMixin, ui.LayoutView):
         closed.add_item(ui.TextDisplay("Help closed. Run /help any time."))
         await interaction.response.edit_message(view=closed, attachments=[])
         self.stop()
+
+
+async def send_help_page(
+    build: Callable[..., CodexHelpView], send: Callable[[CodexHelpView], Awaitable[Any]],
+) -> None:
+    """Send the page ``build()`` makes, and once more without its picture when Discord
+    refuses the send that carries it: any 4xx changed nothing (the rule in
+    ``utils/assets.py``). A 5xx, and a refusal of a page with no file, is raised as is."""
+    page = build()
+    try:
+        await send(page)
+    except discord.HTTPException as e:
+        if not page.files or not rejected_before_anything_changed(e):
+            raise
+        logger.warning(
+            f"Help page {page.current_key} with its picture rejected ({e.status}/{e.code}); "
+            "retrying once without it"
+        )
+        await send(build(with_picture=False))
 
 
 async def has_panel_access(member) -> bool:
@@ -211,13 +237,14 @@ class HelpCommands(commands.Cog):
     async def help(self, interaction: discord.Interaction):
         try:
             is_admin = await has_panel_access(interaction.user)
-            view = CodexHelpView(
+            build = partial(
+                CodexHelpView,
                 self.bot, is_admin, can_attach=can_attach_files(interaction),
                 holiday=await holiday_for_guild(interaction.guild_id),
             )
-            await interaction.response.send_message(
-                view=view, files=view.files, ephemeral=True
-            )
+            await send_help_page(build, lambda page: interaction.response.send_message(
+                view=page, files=page.files, ephemeral=True
+            ))
             logger.info(
                 f"Help command invoked by {interaction.user} (Admin: {is_admin})",
                 extra={

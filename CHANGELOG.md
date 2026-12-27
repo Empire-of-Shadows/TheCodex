@@ -43,6 +43,8 @@
   saved, instead of showing Greeting Messages as Enabled while nothing is posted.
 - When two of your embed colors share a name, you can now use both. Before, one of them was
   refused or dropped when you posted.
+- `/help` still opens when Discord refuses a page's picture: you get the page without the picture
+  instead of an error.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 
