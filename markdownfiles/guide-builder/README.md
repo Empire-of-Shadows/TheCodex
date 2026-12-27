@@ -38,7 +38,8 @@ the pages.
 - **Import JSON / Export JSON** - save a backup to your computer, or load one back
   in. Handy for copying a guide between servers.
 - **Save** - writes your guide to the bot. It stays greyed out until you have
-  changes, and it will not let you save while there are errors.
+  changes, and it will not let you save while there are errors. A server with no guide of
+  its own opens with the starter guide, and there you can save it as it is.
 
 **Left sidebar**
 - **Components** - the blocks you can drag onto the page.

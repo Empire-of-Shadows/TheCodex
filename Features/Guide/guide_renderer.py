@@ -190,15 +190,14 @@ class GuideRenderer:
 	@classmethod
 	def render_closed(cls, guide_data: Optional[Dict[str, Any]] = None) -> discord.ui.LayoutView:
 		"""The card a guide message turns into when it closes. Nothing to click."""
-		from commands.help.help_content import SUPPORT_INVITE_URL
-
+		# No support link here: the guide is the server's own, and the bot's support server
+		# cannot answer a question about it (owner, 2026-12-26).
 		layout = discord.ui.LayoutView(timeout=None)
 		container = discord.ui.Container(
 			discord.ui.TextDisplay("## 📖 Guide closed"),
 			discord.ui.TextDisplay(
 				f"This guide closed after {SESSION_TTL_SECONDS // 60} minutes without use. "
-				"Mention me to open it again, or ask in the "
-				f"[support server](<{SUPPORT_INVITE_URL}>)."
+				"Mention me to open it again."
 			),
 		)
 		container.accent_colour = resolve_color((guide_data or {}).get("accent_color", "#4D0EB3"))

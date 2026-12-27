@@ -99,8 +99,10 @@ export const api = {
 
   // `locked`: the lock line while the Guide (or, for the greeting, New Members
   // Processing) is off, when the builder cannot save; null when unlocked (round E2).
+  // `starter`: the server has no guide of its own, so this is the starter guide the bot
+  // serves its members, not stored until someone saves it.
   getGuide: (guildId: string) =>
-    apiFetch<{ guide_data: GuideData | null; locked?: string | null }>(`/api/guilds/${guildId}/guide`),
+    apiFetch<{ guide_data: GuideData | null; starter?: boolean; locked?: string | null }>(`/api/guilds/${guildId}/guide`),
   putGuide: (guildId: string, guide_data: GuideData) =>
     apiFetch<{ ok: boolean; guide_data: GuideData }>(`/api/guilds/${guildId}/guide`, {
       method: "PUT",

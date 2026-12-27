@@ -34,7 +34,7 @@ import { validateGreetingSchema } from "../validators/greetingValidator";
 import { validateBoardSchema } from "../validators/boardValidator";
 import { checkNoDangerousContent } from "../validators/safeContent";
 import { useRefetchOnReturn } from "../_engine/hooks/useRefetchOnReturn";
-import { BUILDER_NAMES } from "../components/builder/builderNames";
+import { BUILDER_NAMES, STARTER_GUIDE_NOTE } from "../components/builder/builderNames";
 import ComponentPalette, { paletteLabel } from "../components/builder/ComponentPalette";
 import PageTreeEditor from "../components/builder/PageTreeEditor";
 import ResponseListEditor, { BOARD_MAIN_ID } from "../components/builder/ResponseListEditor";
@@ -508,6 +508,8 @@ export default function BuilderPage() {
     guide: null,
     greeting: null,
   });
+  /** The guide shown is the starter guide, which the server has not saved (2026-12-26). */
+  const [starterGuide, setStarterGuide] = useState(false);
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
   // Where the palette item being dragged lands if released now (see paletteDropIndex).
   const [dropIndex, setDropIndex] = useState<number | null>(null);
@@ -628,6 +630,7 @@ export default function BuilderPage() {
         setRoles(rolesRes);
         setGuild(allGuilds.find((g) => g.id === guildId) ?? null);
         setLocks({ guide: guideRes.locked ?? null, greeting: greetingRes.locked ?? null });
+        setStarterGuide(guideRes.starter ?? false);
         // Hydrate guide cache
         if (guideRes.guide_data) {
           const normalizedDbPages = normalizePages(guideRes.guide_data.pages);
@@ -1403,6 +1406,11 @@ export default function BuilderPage() {
   /** The open builder's lock line, or null (the board never locks). */
   const lockedText = mode === "board" ? null : locks[mode];
 
+  // An untouched starter guide is no unsaved work, so leaving asks nothing, but Save is
+  // offered so the admin can adopt it as it is.
+  const showsStarter = starterGuide && mode === "guide" && !lockedText;
+  const canSave = dirty || showsStarter;
+
   // The server picker asks before a switch would drop these edits.
   useUnsavedGuard(dirty);
 
@@ -1457,6 +1465,7 @@ export default function BuilderPage() {
         }
       }
       setSavedSigs((prev) => ({ ...prev, guide: currentGuideSig }));
+      setStarterGuide(false);
       pushToast(`Guide saved to ${serverName}!`, "success");
     } else if (mode === "board") {
       const folded = foldBoard(boardMain, boardResponses, boardCurrentId, components);
@@ -1524,7 +1533,7 @@ export default function BuilderPage() {
       // Ctrl/Cmd+S - save (always intercept)
       if (mod && (e.key === "s" || e.key === "S")) {
         e.preventDefault();
-        if (!saving && errors.length === 0 && dirty && !lockedText) save();
+        if (!saving && errors.length === 0 && canSave && !lockedText) save();
         return;
       }
       // Skip remaining shortcuts when typing in form fields
@@ -1557,7 +1566,7 @@ export default function BuilderPage() {
 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [saving, errors.length, dirty, lockedText, selectedId, simulating, duplicateComponent, deleteComponent]);
+  }, [saving, errors.length, canSave, lockedText, selectedId, simulating, duplicateComponent, deleteComponent]);
 
   // ── Render ─────────────────────────────────────────────────────────────
 
@@ -1643,7 +1652,7 @@ export default function BuilderPage() {
           <button
             className={`btn btn-success save-btn save-btn--${saveState}`}
             onClick={save}
-            disabled={saving || errors.length > 0 || !dirty || !!lockedText}
+            disabled={saving || errors.length > 0 || !canSave || !!lockedText}
             title={`Save to ${serverName} (Ctrl+S)`}
             style={{ maxWidth: 280, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
           >
@@ -1653,12 +1662,18 @@ export default function BuilderPage() {
                 ? "Saved ✓"
                 : saveState === "error"
                   ? "Retry"
-                  : dirty
+                  : canSave
                     ? `Save to ${serverName}`
                     : "Saved"}
           </button>
         </div>
       </header>
+
+      {showsStarter && (
+        <p className="eos-muted eos-locked-settings__line builder-locked-line" role="note">
+          {STARTER_GUIDE_NOTE}
+        </p>
+      )}
 
       {/* Round E2 (2026-12-22): a locked builder says why under the header, in the
           lock's words, and takes no edits. Round F2 (2026-12-23, owner ruling "until

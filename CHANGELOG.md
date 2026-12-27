@@ -3,6 +3,19 @@
 ## [Unreleased] - 2026-12-26 (one word for a setting that is not set)
 
 ### Changed
+- **The Guide Builder no longer opens empty on a server that has not written a guide.** It
+  now opens with the starter guide your members already see, and says so. Nothing is saved
+  until you press Save, so you can keep it as it is, change it, or leave without touching
+  anything.
+- **The starter guide is now a guide to the guide.** Each section shows a feature in use
+  (formatting, boxes, sections, buttons, dropdown menus, pages inside pages, names that
+  fill themselves in) and says what servers use it for. Servers that already saved or
+  opened their guide keep the one they have. The panel's Download Template hands out the
+  new one.
+- **A closed guide no longer points to the bot's support server.** When a guide closes after
+  10 minutes without use, its card now only says to mention the bot to open it again. The
+  guide belongs to your server, so the support server could not have answered questions
+  about it.
 - **A Guide that is switched on no longer reads "Needs setup" on the dashboard.** With no guide
   of your own written, the bot serves its starter guide, so the overview and the settings page
   now read "Enabled" with "Starter guide, not yet edited".

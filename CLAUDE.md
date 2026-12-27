@@ -1295,6 +1295,22 @@ It shares the draft store, the listener and the rules above. What differs:
   can rebuild all of it; one with buttons, files, a spoiler, a described picture, or more
   than the builder holds is refused, because a Save would drop those parts.
 
+### The starter guide
+
+A server with no stored guide gets the starter guide from `load_starter_guide()`
+(`Features/Guide/starter_guide.py`, no discord, the one loader the bot's
+`get_or_create_guide` and the dashboard's guide GET share; 2026-12-26). The GET answers it
+with `starter: true` and writes nothing; `BuilderPage.tsx` shows `STARTER_GUIDE_NOTE`
+(`builderNames.ts`) and offers Save without counting it as unsaved work, until a save
+succeeds. While the Guide is off the builder is locked as before (round F2: only the lock
+line), so the starter guide is not drawn then. Pinned by `test_starter_guide_builder.py`
+and `test_starter_guide_adoption.py`. Its content, `defaults/guide_template.json` (also the
+panel's Download Template), is a guide to the Guide feature itself (owner, 2026-12-26):
+each section shows a feature in use and says what it is for. It is served to EVERY server,
+so it holds only navigate and link actions: no channel, role or house target, and no
+picture gallery (it has no hosted image). Houses are left out on the owner's word. The
+closed-guide card names no support server: the guide is the server's own.
+
 ### Guide search
 
 Rewritten 2026-12-19 (`Features/Guide/guide_search.py`, no Discord or database in it; the

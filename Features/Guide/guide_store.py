@@ -2,23 +2,17 @@
 Guide Store - DB CRUD for guide_content collection.
 
 One document per guild containing the entire guide page tree.
-Loads the default template from defaults/guide_template.json on first access.
+Saves the starter guide (starter_guide.py) for a server on first access.
 """
 
-import json
-import os
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
+from Features.Guide.starter_guide import load_starter_guide
 from storage.settings.collections import db_manager
 from storage.log import get_logger
 
 logger = get_logger("GuideStore")
-
-_TEMPLATE_PATH = os.path.join(
-	os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
-	"defaults", "guide_template.json",
-)
 
 
 class GuideStore:
@@ -48,7 +42,7 @@ class GuideStore:
 			return data
 
 		logger.info(f"No guide found for guild {guild_id}, loading default template")
-		data = self._load_default_template()
+		data = load_starter_guide()
 		await self.save_guide(guild_id, data, updated_by=0)
 		return data
 
@@ -85,30 +79,6 @@ class GuideStore:
 	async def get_raw_document(self, guild_id: int) -> Optional[Dict[str, Any]]:
 		"""Get the full document including metadata."""
 		return await self._col.find_one({"guild_id": str(guild_id)})
-
-	def _load_default_template(self) -> Dict[str, Any]:
-		"""Load the default guide template JSON."""
-		try:
-			with open(_TEMPLATE_PATH, "r", encoding="utf-8") as f:
-				return json.load(f)
-		except Exception as e:
-			logger.error(f"Failed to load default guide template: {e}", exc_info=True)
-			# Return minimal fallback
-			return {
-				"accent_color": "#4D0EB3",
-				"pages": [
-					{
-						"id": "welcome",
-						"label": "Welcome",
-						"description": "Welcome to the server guide",
-						"content": {
-							"components": [
-								{"type": "text", "content": "# Server Guide\nThis guide is being set up. Check back soon!"}
-							]
-						}
-					}
-				]
-			}
 
 
 # Global instance

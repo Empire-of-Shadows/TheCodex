@@ -2,119 +2,636 @@
   "accent_color": "#4D0EB3",
   "pages": [
     {
-      "id": "getting-started",
-      "label": "Getting Started",
-      "description": "New here? Start with this guide",
-      "icon": "👋",
+      "id": "start-here",
+      "label": "Start Here",
+      "description": "What this guide is and how to use it",
+      "icon": "🧭",
       "order": 1,
       "content": {
         "components": [
-          {"type": "text", "content": "# Welcome to the Server Guide!\nThis guide will help you get familiar with our community. Use the navigation below to explore different topics."},
-          {"type": "separator"},
-          {"type": "text", "content": "**Quick Tips:**\n- Read the rules to stay in good standing\n- Check out our channels to find your interests\n- Join voice channels when they're active\n- Have fun and be respectful!"}
+          {
+            "type": "section",
+            "accessory": {
+              "type": "thumbnail",
+              "media": "member_avatar"
+            },
+            "content": [
+              {
+                "type": "text",
+                "content": "# Welcome to {guild_name}\nHello {member_name}. This is the starter guide: a short tour of what a server guide can do, built out of the very features it explains."
+              }
+            ]
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "type": "text",
+            "content": "**How to get around**\nThe menu below lists every section. **Back** goes up one page, **Main Menu** returns here, and **Search** finds a page by what it is about."
+          },
+          {
+            "type": "text",
+            "content": "**For the people who run this server**\nEvery page here can be rewritten, removed or replaced with your own: rules, channel tours, role menus, FAQs. The last section, Make It Yours, says how."
+          },
+          {
+            "type": "action_row",
+            "buttons": [
+              {
+                "type": "button",
+                "style": "primary",
+                "label": "Text and Layout",
+                "action": "navigate",
+                "target": "text-and-layout",
+                "emoji": "📝"
+              },
+              {
+                "type": "button",
+                "style": "primary",
+                "label": "Buttons and Menus",
+                "action": "navigate",
+                "target": "buttons-and-menus",
+                "emoji": "🔘"
+              },
+              {
+                "type": "button",
+                "style": "success",
+                "label": "Make It Yours",
+                "action": "navigate",
+                "target": "make-it-yours",
+                "emoji": "🛠️"
+              }
+            ]
+          }
         ]
-      },
-      "children": [
-        {
-          "id": "about-us",
-          "label": "About Us",
-          "description": "Learn about our community",
-          "content": {
-            "components": [
-              {"type": "text", "content": "# About Us\nWelcome to our community! We're a group of passionate gamers and friends who enjoy hanging out, playing games, and having fun together."}
-            ]
-          }
-        },
-        {
-          "id": "server-rules",
-          "label": "Server Rules",
-          "description": "Community guidelines and rules",
-          "icon": "📜",
-          "content": {
-            "components": [
-              {"type": "text", "content": "# Server Rules\nPlease follow these guidelines to keep our community welcoming:\n1. **Be Respectful** - Treat everyone with kindness\n2. **No Spam** - Keep channels clean and on-topic\n3. **No NSFW** - Keep content appropriate\n4. **Have Fun** - That's what we're here for!"}
-            ]
-          }
-        }
-      ]
+      }
     },
     {
-      "id": "channels",
-      "label": "Channels Guide",
-      "description": "Overview of server channels and categories",
-      "icon": "📺",
+      "id": "text-and-layout",
+      "label": "Text and Layout",
+      "description": "How a page is written and arranged",
+      "icon": "📝",
       "order": 2,
       "content": {
         "components": [
-          {"type": "text", "content": "# Channel Guide\nHere's an overview of our server channels. Select a category below to learn more."}
+          {
+            "type": "text",
+            "content": "# Text and Layout\nA page is built from blocks: text, dividers, boxes and sections. Up to 10 blocks fit on one page."
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "type": "text",
+            "content": "Pick a topic from the menu below. That menu was not built by hand: any page that has pages inside it gets one automatically."
+          }
         ]
       },
       "children": [
         {
-          "id": "general-channels",
-          "label": "General Channels",
-          "description": "Social and casual discussion channels",
+          "id": "formatting",
+          "label": "Formatting",
+          "description": "Headings, bold, lists, quotes and small text",
+          "icon": "✏️",
+          "order": 1,
           "content": {
             "components": [
-              {"type": "text", "content": "# General Channels\nOur social channels are open to everyone. Come hang out, share memes, and chat about anything!"}
+              {
+                "type": "text",
+                "content": "# Formatting\nA text block takes Discord's own formatting. Everything on this page is one feature shown in use."
+              },
+              {
+                "type": "text",
+                "content": "## Headings\nA heading starts a topic. There are three sizes; this one is the middle size.\n### A smaller heading\nUse it for a step or a sub-topic."
+              },
+              {
+                "type": "text",
+                "content": "**Bold** marks the word that matters, *italic* adds stress, __underline__ and ~~strikethrough~~ work too, and `code` sets a command apart."
+              },
+              {
+                "type": "text",
+                "content": "A list keeps steps or rules easy to scan:\n- Read the rules\n- Pick your roles\n- Say hello\n> A quote sets one line apart, such as a motto or a reminder."
+              },
+              {
+                "type": "text",
+                "content": "-# Small grey text is good for footnotes, dates and credits."
+              },
+              {
+                "type": "separator"
+              },
+              {
+                "type": "text",
+                "content": "**Good uses:** server rules as a list, a how-to with a heading per step, an FAQ with each question in bold."
+              }
             ]
           }
         },
         {
-          "id": "gaming-channels",
-          "label": "Gaming Channels",
-          "description": "Game discussion and media channels",
+          "id": "dividers-and-boxes",
+          "label": "Dividers and Boxes",
+          "description": "Split a page up and set parts of it apart",
+          "icon": "📦",
+          "order": 2,
           "content": {
             "components": [
-              {"type": "text", "content": "# Gaming Channels\nDedicated spaces for game discussions, clips, strategies, and finding people to play with."}
+              {
+                "type": "text",
+                "content": "# Dividers and Boxes\nA long page reads better in parts. The thin line below this text is a **divider**."
+              },
+              {
+                "type": "separator"
+              },
+              {
+                "type": "container",
+                "accent_color": "#2ECC71",
+                "components": [
+                  {
+                    "type": "text",
+                    "content": "## This is a box\nA box groups blocks together and has a colored stripe of its own. This one is green."
+                  },
+                  {
+                    "type": "text",
+                    "content": "**Good uses:** one box per event, per game or per rule set, each in its own color."
+                  }
+                ]
+              },
+              {
+                "type": "container",
+                "accent_color": "#E67E22",
+                "components": [
+                  {
+                    "type": "text",
+                    "content": "## A second box\nA box can hold text, dividers, sections, buttons, menus and pictures."
+                  },
+                  {
+                    "type": "separator"
+                  },
+                  {
+                    "type": "action_row",
+                    "buttons": [
+                      {
+                        "type": "button",
+                        "style": "secondary",
+                        "label": "Back to Text and Layout",
+                        "action": "navigate",
+                        "target": "text-and-layout"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "content": "-# A box cannot go inside another box, and it can also be marked as a spoiler so it stays hidden until clicked."
+              }
+            ]
+          }
+        },
+        {
+          "id": "sections",
+          "label": "Sections",
+          "description": "Text with a picture or a button beside it",
+          "icon": "🪟",
+          "order": 3,
+          "content": {
+            "components": [
+              {
+                "type": "text",
+                "content": "# Sections\nA section puts something on the right of the text: the reader's own avatar, or a button."
+              },
+              {
+                "type": "section",
+                "accessory": {
+                  "type": "thumbnail",
+                  "media": "member_avatar"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "content": "## With your avatar\nThat picture is yours, {member_name}. Every reader sees their own, which makes a welcome page feel personal."
+                  }
+                ]
+              },
+              {
+                "type": "separator"
+              },
+              {
+                "type": "section",
+                "accessory": {
+                  "type": "button",
+                  "style": "primary",
+                  "label": "Open Buttons",
+                  "action": "navigate",
+                  "target": "buttons"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "content": "## With a button\nThe button sits beside the line that explains it, so each choice comes with its own description."
+                  }
+                ]
+              },
+              {
+                "type": "section",
+                "accessory": {
+                  "type": "button",
+                  "style": "secondary",
+                  "label": "Open Menus",
+                  "action": "navigate",
+                  "target": "dropdown-menus"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "content": "Stack a few of these and you have a tidy list of topics, one button each."
+                  }
+                ]
+              },
+              {
+                "type": "separator"
+              },
+              {
+                "type": "text",
+                "content": "**Good uses:** a greeting at the top of the first page, or a list of channels or topics with a button next to each."
+              }
             ]
           }
         }
       ]
     },
     {
-      "id": "commands",
-      "label": "Bot Commands",
-      "description": "Available bot commands and how to use them",
-      "icon": "🤖",
+      "id": "buttons-and-menus",
+      "label": "Buttons and Menus",
+      "description": "Things a member can press",
+      "icon": "🔘",
       "order": 3,
       "content": {
         "components": [
-          {"type": "text", "content": "# Bot Commands\nOur bots provide various features. Select a category below to see available commands."}
+          {
+            "type": "text",
+            "content": "# Buttons and Menus\nA guide is not only for reading. Buttons and dropdown menus let a member move around, open a link, find a channel or pick up a role without leaving the guide."
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "type": "text",
+            "content": "Both are shown in use on the two pages below."
+          }
         ]
       },
       "children": [
         {
-          "id": "basic-commands",
-          "label": "Basic Commands",
-          "description": "Essential commands for everyday use",
+          "id": "buttons",
+          "label": "Buttons",
+          "description": "What a button can do when it is pressed",
+          "icon": "🔘",
+          "order": 1,
           "content": {
             "components": [
-              {"type": "text", "content": "# Basic Commands\n- `/help` - Show this guide\n- `/suggest` - Submit a suggestion\n- `/info` - View server information"}
+              {
+                "type": "text",
+                "content": "# Buttons\nUp to five buttons fit in a row. A button comes in four colors, and can carry an emoji."
+              },
+              {
+                "type": "action_row",
+                "buttons": [
+                  {
+                    "type": "button",
+                    "style": "primary",
+                    "label": "Blurple",
+                    "action": "navigate",
+                    "target": "buttons"
+                  },
+                  {
+                    "type": "button",
+                    "style": "secondary",
+                    "label": "Grey",
+                    "action": "navigate",
+                    "target": "buttons"
+                  },
+                  {
+                    "type": "button",
+                    "style": "success",
+                    "label": "Green",
+                    "action": "navigate",
+                    "target": "buttons"
+                  },
+                  {
+                    "type": "button",
+                    "style": "danger",
+                    "label": "Red",
+                    "action": "navigate",
+                    "target": "buttons"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "content": "-# Those four only reopen this page. They are here to show the colors."
+              },
+              {
+                "type": "separator"
+              },
+              {
+                "type": "text",
+                "content": "## What a button can do\n- **Open another page** of the guide, like the first button below\n- **Open a website**, like the second\n- **Point to a channel**, so a member lands in the right place\n- **Give or take a role**: one press gives it, a second press takes it away"
+              },
+              {
+                "type": "action_row",
+                "buttons": [
+                  {
+                    "type": "button",
+                    "style": "primary",
+                    "label": "Open Dropdown Menus",
+                    "action": "navigate",
+                    "target": "dropdown-menus",
+                    "emoji": "➡️"
+                  },
+                  {
+                    "type": "button",
+                    "style": "link",
+                    "label": "Discord's guidelines",
+                    "url": "https://discord.com/guidelines"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "content": "-# Channel and role buttons are not shown here, because they need a channel or role from this server. Add them in the builder by picking one from a list."
+              },
+              {
+                "type": "separator"
+              },
+              {
+                "type": "text",
+                "content": "**Good uses:** a role menu for pings or games, a \"start chatting\" button on the last page, a link to your website or application form."
+              }
             ]
           }
         },
         {
-          "id": "game-commands",
-          "label": "Game Commands",
-          "description": "Interactive game commands",
+          "id": "dropdown-menus",
+          "label": "Dropdown Menus",
+          "description": "One tidy menu in place of many buttons",
+          "icon": "📋",
+          "order": 2,
           "content": {
             "components": [
-              {"type": "text", "content": "# Game Commands\n- `/uno` - Start a UNO game\n- `/hangman` - Play Hangman\n- `/tictactoe` - Play Tic-Tac-Toe"}
+              {
+                "type": "text",
+                "content": "# Dropdown Menus\nA dropdown holds up to 25 choices, each with its own description and emoji. Every choice does what a button can do: open a page, point to a channel, or give a role."
+              },
+              {
+                "type": "action_row",
+                "select": {
+                  "placeholder": "Try it: pick a page to open...",
+                  "options": [
+                    {
+                      "label": "Formatting",
+                      "description": "Headings, bold, lists and quotes",
+                      "emoji": "✏️",
+                      "action": "navigate",
+                      "target": "formatting"
+                    },
+                    {
+                      "label": "Dividers and Boxes",
+                      "description": "Split a page into parts",
+                      "emoji": "📦",
+                      "action": "navigate",
+                      "target": "dividers-and-boxes"
+                    },
+                    {
+                      "label": "Sections",
+                      "description": "Text with a picture or button beside it",
+                      "emoji": "🪟",
+                      "action": "navigate",
+                      "target": "sections"
+                    },
+                    {
+                      "label": "Personal Touches",
+                      "description": "Names and numbers that fill themselves in",
+                      "emoji": "✨",
+                      "action": "navigate",
+                      "target": "personal-touches"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "separator"
+              },
+              {
+                "type": "text",
+                "content": "**Good uses:** a help desk (\"What do you need a hand with?\"), a role picker with a line about each role, a list of games with a page for each."
+              },
+              {
+                "type": "text",
+                "content": "-# A row holds either buttons or one dropdown, never both."
+              }
             ]
           }
         }
       ]
     },
     {
-      "id": "faq",
-      "label": "FAQ",
-      "description": "Frequently asked questions",
-      "icon": "❓",
+      "id": "pages-and-navigation",
+      "label": "Pages and Navigation",
+      "description": "How a guide is organised and found",
+      "icon": "🗺️",
       "order": 4,
       "content": {
         "components": [
-          {"type": "text", "content": "# Frequently Asked Questions\n**Q: How do I get roles?**\nCheck the role selection channel for self-assignable roles.\n\n**Q: How do I report someone?**\nUse the modmail system or contact a moderator directly.\n\n**Q: Can I suggest features?**\nYes! Use the `/suggest` command to submit your ideas."}
+          {
+            "type": "text",
+            "content": "# Pages and Navigation\nA guide is a set of pages. Each has a name, an emoji and a one-line description, which is what the menus show."
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "type": "text",
+            "content": "## What the bot adds for you\n- **Back**, **Main Menu** and **Search** on every page\n- A **menu of the pages inside** any page that has some\n- A **trail** at the top showing where the reader is"
+          },
+          {
+            "type": "text",
+            "content": "## Finding a page\nSearch looks at page names, descriptions and text. A member can also mention the bot with a question and be taken to the page that answers it, so name pages the way people ask for them."
+          },
+          {
+            "type": "action_row",
+            "buttons": [
+              {
+                "type": "button",
+                "style": "primary",
+                "label": "Open a page inside this one",
+                "action": "navigate",
+                "target": "a-page-inside-a-page"
+              }
+            ]
+          }
+        ]
+      },
+      "children": [
+        {
+          "id": "a-page-inside-a-page",
+          "label": "A Page Inside a Page",
+          "description": "See how the trail at the top grows",
+          "icon": "📂",
+          "order": 1,
+          "content": {
+            "components": [
+              {
+                "type": "text",
+                "content": "# A Page Inside a Page\nLook at the trail at the top of this message: it shows where you are and how you got here."
+              },
+              {
+                "type": "separator"
+              },
+              {
+                "type": "text",
+                "content": "Pages can go five levels deep, though two or three is usually plenty. Press **Back** to go up one level."
+              },
+              {
+                "type": "text",
+                "content": "**Good uses:** Channels > Gaming > one page per game, or Rules > one page per rule set."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "personal-touches",
+      "label": "Personal Touches",
+      "description": "Names and numbers that fill themselves in",
+      "icon": "✨",
+      "order": 5,
+      "content": {
+        "components": [
+          {
+            "type": "section",
+            "accessory": {
+              "type": "thumbnail",
+              "media": "member_avatar"
+            },
+            "content": [
+              {
+                "type": "text",
+                "content": "# Personal Touches\nSome words are filled in for each reader when the page opens. This page is showing yours."
+              }
+            ]
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "type": "text",
+            "content": "- `{member}` mentions the reader: {member}\n- `{member_name}` is their name: **{member_name}**\n- `{guild_name}` is the server's name: **{guild_name}**\n- `{member_count}` counts the members: **{member_count}**\n- `{voice_active}` counts voice channels in use: **{voice_active}**"
+          },
+          {
+            "type": "text",
+            "content": "`{random_greeting}` picks a different welcome line each time:\n> {random_greeting}"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "type": "text",
+            "content": "**Good uses:** a first page that greets the reader by name, or \"join the {member_count} of us\" on an about page."
+          }
+        ]
+      }
+    },
+    {
+      "id": "pictures-and-color",
+      "label": "Pictures and Color",
+      "description": "Image galleries and the colored stripe",
+      "icon": "🖼️",
+      "order": 6,
+      "content": {
+        "components": [
+          {
+            "type": "text",
+            "content": "# Pictures and Color"
+          },
+          {
+            "type": "container",
+            "accent_color": "#3498DB",
+            "components": [
+              {
+                "type": "text",
+                "content": "## Pictures\nA picture gallery shows one to ten images in a grid. Each image is a direct `https://` link to an image file, and can have a description or be hidden as a spoiler."
+              },
+              {
+                "type": "text",
+                "content": "-# No gallery is shown here, because the starter guide has no pictures of its own. Add yours in the builder."
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "accent_color": "#E91E63",
+            "components": [
+              {
+                "type": "text",
+                "content": "## Color\nThe stripe down the side of every page is the guide's accent color. A box can have a color of its own, as these two do."
+              }
+            ]
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "type": "text",
+            "content": "**Good uses:** a banner at the top of the first page, a server map, screenshots of where to click, and your community's own color on every page."
+          }
+        ]
+      }
+    },
+    {
+      "id": "make-it-yours",
+      "label": "Make It Yours",
+      "description": "For admins: turn this into your server's guide",
+      "icon": "🛠️",
+      "order": 7,
+      "content": {
+        "components": [
+          {
+            "type": "text",
+            "content": "# Make It Yours\nThis guide belongs to the server. Anyone who can open the bot's admin panel can change it."
+          },
+          {
+            "type": "container",
+            "accent_color": "#2ECC71",
+            "components": [
+              {
+                "type": "text",
+                "content": "## Two ways to edit\n- **On the dashboard:** open the Guide Builder, drag blocks onto pages, and press Save\n- **In Discord:** open `/admin panel`, go to Guide, press Download Template, edit the file and upload it"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "content": "## What servers use a guide for\n- Rules and how they are enforced\n- A tour of the channels, with a button to each\n- Roles to pick up for pings, games or time zones\n- Events, how to join them, and where they are announced\n- An FAQ, so staff answer each question once"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "type": "text",
+            "content": "-# Keep a page short. If it needs scrolling, move part of it to a page inside it."
+          },
+          {
+            "type": "action_row",
+            "buttons": [
+              {
+                "type": "button",
+                "style": "primary",
+                "label": "Back to the start",
+                "action": "navigate",
+                "target": "start-here"
+              }
+            ]
+          }
         ]
       }
     }

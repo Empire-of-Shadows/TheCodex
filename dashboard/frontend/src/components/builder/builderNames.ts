@@ -11,3 +11,7 @@ export const BUILDER_NAMES: Record<BuilderMode, string> = {
   greeting: "Greeting Message Builder",
   board: "Board Builder",
 };
+
+/** Under the Guide builder's header while the server has no guide of its own. */
+export const STARTER_GUIDE_NOTE =
+  "This is the starter guide members see now. Nothing is saved until you press Save.";

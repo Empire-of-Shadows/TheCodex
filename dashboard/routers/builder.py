@@ -30,6 +30,7 @@ from Features.Guide.guide_schema import (  # noqa: E402
     normalize_pages,
     validate_guide_schema,
 )
+from Features.Guide.starter_guide import load_starter_guide  # noqa: E402
 from Features.NewMembers.greeting_schema import validate_greeting_schema  # noqa: E402
 from Features.Board.board_schema import validate_board_schema  # noqa: E402
 from storage.permissions import Problem, Verdict, active_locks  # noqa: E402
@@ -170,12 +171,17 @@ class BoardPutBody(BaseModel):
 
 @router.get("/guilds/{guild_id}/guide")
 async def get_guide(guild_id: str, _session: dict = Depends(require_guild_admin)):
-    """Fetch guide data for a guild, and the lock line while the Guide is off."""
+    """Fetch guide data for a guild, and the lock line while the Guide is off.
+
+    A server with no guide of its own gets the starter guide the bot serves its members
+    (``starter`` True, owner ruling 2026-12-26). Nothing is stored here: the bot saves it
+    when a member first opens the guide, the builder when the admin presses Save."""
     doc = await db.guide_content().find_one({"guild_id": str(int(guild_id))})
     locked = await builder_lock_text(guild_id, _GUIDE_SWITCH)
-    if doc is None:
-        return {"guide_data": None, "locked": locked}
-    return {"guide_data": doc.get("guide_data"), "locked": locked}
+    guide_data = (doc or {}).get("guide_data")
+    if guide_data is None:
+        return {"guide_data": load_starter_guide(), "starter": True, "locked": locked}
+    return {"guide_data": guide_data, "starter": False, "locked": locked}
 
 
 @router.put("/guilds/{guild_id}/guide")
