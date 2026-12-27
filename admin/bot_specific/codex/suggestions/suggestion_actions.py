@@ -45,6 +45,9 @@ VALID_STATUSES = ["Under Review", "Approved", "Implemented", "Rejected", "On Hol
 # How long a status change waits for the thread rename before moving on (seconds).
 _THREAD_RENAME_TIMEOUT = 8.0
 
+# How long a suggestion's archived thread is waited for when it is asked for (seconds).
+_THREAD_FETCH_TIMEOUT = 8.0
+
 # Embed colours keyed by status string
 _STATUS_COLORS = {
     "Pending": discord.Color.blue(),
@@ -222,6 +225,39 @@ async def _queue_status_notification(
         await notif_cm.update_one(pending, update, upsert=True)
 
 
+async def _find_thread(suggestion: Dict[str, Any], bot: discord.Client) -> Any:
+    """A suggestion's discussion thread, or None: it has none, or it cannot be read (a
+    deleted one included). An archived thread is not in the bot's cache, so it is asked
+    for, with a bounded wait. Never raises."""
+    if not suggestion.get("thread_id"):
+        return None
+    try:
+        thread_id = int(suggestion["thread_id"])
+        return bot.get_channel(thread_id) or await asyncio.wait_for(
+            bot.fetch_channel(thread_id), timeout=_THREAD_FETCH_TIMEOUT,
+        )
+    except Exception as e:
+        logger.info("Could not read the suggestion thread %s: %r", suggestion["thread_id"], e)
+        return None
+
+
+async def _rename_status_thread(thread: Any, status: str) -> None:
+    """Put ``status`` in front of a suggestion thread's name, archived or not.
+
+    Discord refuses to rename a thread that stays archived: it is opened with the rename
+    and archived again after it, so an old discussion does not come back to the channel
+    list."""
+    # Strip any existing "[Status]" prefix first so repeated status changes don't
+    # accumulate (and blow the 100-char cap).
+    base_name = re.sub(r"^\[[^\]]*\]\s*", "", thread.name)
+    name = f"[{status}] {base_name}"[:100]
+    if not getattr(thread, "archived", False):
+        await thread.edit(name=name)
+        return
+    await thread.edit(name=name, archived=False)
+    await thread.edit(archived=True)
+
+
 class SuggestionActions:
     """Static async methods for managing suggestion configuration."""
 
@@ -378,19 +414,17 @@ class SuggestionActions:
         the channel stored with the post, then (a record from before that was stored) the
         channel its discussion thread hangs off. A thread that cannot be read, a deleted
         one included, leaves the setting."""
-        if suggestion.get("channel_id"):
-            return int(suggestion["channel_id"])
-        if suggestion.get("thread_id"):
-            try:
-                thread_id = int(suggestion["thread_id"])
-                # An archived thread is not in the bot's cache.
-                thread = bot.get_channel(thread_id) or await bot.fetch_channel(thread_id)
-                parent_id = getattr(thread, "parent_id", None)
-                if parent_id:
-                    return int(parent_id)
-            except Exception as e:
-                logger.info("Could not read thread %s to find its suggestion's channel: %s",
-                            suggestion["thread_id"], e)
+        thread = None if suggestion.get("channel_id") else await _find_thread(suggestion, bot)
+        return await SuggestionActions._post_channel_id(guild_id, suggestion, thread)
+
+    @staticmethod
+    async def _post_channel_id(
+        guild_id: int, suggestion: Dict[str, Any], thread: Any,
+    ) -> Optional[int]:
+        """``get_post_channel_id`` for a caller that has looked the thread up already."""
+        channel_id = suggestion.get("channel_id") or getattr(thread, "parent_id", None)
+        if channel_id:
+            return int(channel_id)
         return await SuggestionActions.get_suggestion_channel_id(guild_id)
 
     # -- Update Status ------------------------------------------------------
@@ -447,9 +481,11 @@ class SuggestionActions:
             post_updated: Optional[bool] = None
             if suggestion and suggestion.get("message_id"):
                 post_updated = False
+                # Asked for once: it can say which channel the post is in, and is renamed below.
+                thread = await _find_thread(suggestion, bot)
                 try:
-                    channel_id = await SuggestionActions.get_post_channel_id(
-                        guild_id, suggestion, bot,
+                    channel_id = await SuggestionActions._post_channel_id(
+                        guild_id, suggestion, thread,
                     )
                     channel = bot.get_channel(channel_id) if channel_id else None
                     if channel:
@@ -466,30 +502,25 @@ class SuggestionActions:
                     logger.error("Failed to update suggestion embed for %s: %s", full_id, edit_err, exc_info=True)
 
                 # Rename thread
-                if suggestion.get("thread_id"):
+                if thread and hasattr(thread, "edit"):
                     try:
-                        thread = bot.get_channel(int(suggestion["thread_id"]))
-                        if thread and hasattr(thread, "edit"):
-                            # Strip any existing "[Status]" prefix first so repeated
-                            # status changes don't accumulate (and blow the 100-char cap).
-                            base_name = re.sub(r"^\[[^\]]*\]\s*", "", thread.name)
-                            # Discord allows two renames of a channel per ten minutes
-                            # and discord.py waits out the limit, so a third status
-                            # change in a row would hold the admin's answer for minutes.
-                            # The status is saved and the post edited by now: give the
-                            # rename a bounded wait and move on (cancelled while it
-                            # waits, so nothing is half done).
-                            await asyncio.wait_for(
-                                thread.edit(name=f"[{status}] {base_name}"[:100]),
-                                timeout=_THREAD_RENAME_TIMEOUT,
-                            )
+                        # Discord allows two renames of a channel per ten minutes and
+                        # discord.py waits out the limit, so a third status change in a
+                        # row would hold the admin's answer for minutes. The status is
+                        # saved and the post edited by now: give the rename a bounded
+                        # wait and move on. Cut off between its two steps, an archived
+                        # thread is left open, and Discord archives it again by itself.
+                        await asyncio.wait_for(
+                            _rename_status_thread(thread, status),
+                            timeout=_THREAD_RENAME_TIMEOUT,
+                        )
                     except asyncio.TimeoutError:
                         logger.warning(
-                            "Thread %s was not renamed for %s: Discord's rename limit",
+                            "The rename of thread %s for %s did not finish: Discord's rename limit",
                             suggestion["thread_id"], status,
                         )
                     except Exception as thread_err:
-                        logger.warning("Could not rename thread %s: %s", suggestion["thread_id"], thread_err)
+                        logger.warning("Could not finish renaming thread %s: %s", suggestion["thread_id"], thread_err)
 
             logger.info("Admin %s updated suggestion %s to %s", admin_id, short_id, status)
             message_text = f"Updated suggestion `{short_id}` to **{status}**."

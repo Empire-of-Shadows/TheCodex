@@ -61,6 +61,8 @@
 - Skip First Post now tells you when it could not be saved, and lets you try again.
 - `/embed colors` now lists every color in a set, even when two share a name.
 - The help page now mentions that guide buttons can also put you in one of TheHost's houses.
+- Changing a suggestion's status now also updates the name of its discussion thread when that
+  thread has been archived.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 
