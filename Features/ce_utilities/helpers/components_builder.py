@@ -356,7 +356,7 @@ def effective_components(data: dict, base: dict, access: BuilderAccess) -> tuple
             color = block.get("color")
             was = (base_blocks.get(block.get("id")) or {}).get("color")
             if color is not None and color != was:
-                if not access.free_colors and color not in access.allowed_colors.values():
+                if not access.may_use_color(color):
                     block["color"] = was
                     note("Color")
             top.append(block)

@@ -153,7 +153,9 @@ class EmbedConfigLoader:
     async def get_available_colors(self, guild_id: int, user_roles: Set[int]) -> Dict[str, int]:
         """Get all colors available to a user based on their tier and role assignments.
 
-        Returns {lowercase_color_name: color_int} for validation and lookup.
+        Returns {lowercase_color_name: color_int}, to look up a typed name. Two colors may
+        share a name and only the last is kept, so whether a VALUE is allowed is asked of the
+        sets instead (``BuilderAccess.may_use_color``).
         """
         user_sets = await self._resolve_user_color_sets(guild_id, user_roles)
         available: Dict[str, int] = {}

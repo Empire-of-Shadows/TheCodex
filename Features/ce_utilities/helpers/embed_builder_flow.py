@@ -808,7 +808,7 @@ def _read_color(raw: Optional[str], access: BuilderAccess) -> tuple[Optional[int
         return None, f"`{raw}` is not a color. Use a hex code like `#FF0000`. Nothing was changed."
     # Any hex when the server opened colors up; otherwise only one of the
     # member's palette colors.
-    if not access.free_colors and parsed not in access.allowed_colors.values():
+    if not access.may_use_color(parsed):
         return None, f"`{raw}` is not one of the colors your roles include. Nothing was changed."
     return parsed, None
 
@@ -1177,7 +1177,7 @@ async def _press_color_pick(interaction, draft, access):
     except (IndexError, ValueError):
         await _redraw(interaction, draft, access, notice="That color could not be read. Pick another.")
         return
-    if not access.free_colors and value not in access.allowed_colors.values():
+    if not access.may_use_color(value):
         await _redraw(interaction, draft, access,
                       notice="That color is no longer one your roles include.")
         return
@@ -1664,7 +1664,7 @@ async def _press_block_color_pick(interaction, draft, access):
     except (IndexError, ValueError):
         await _redraw(interaction, draft, access, notice="That color could not be read. Pick another.")
         return
-    if not access.free_colors and value not in access.allowed_colors.values():
+    if not access.may_use_color(value):
         await _redraw(interaction, draft, access,
                       notice="That color is no longer one your roles include.")
         return

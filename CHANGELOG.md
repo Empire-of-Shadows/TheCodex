@@ -41,6 +41,8 @@
   member in one of TheHost's houses.
 - View Status and the dashboard now say when a Greeting Channel is set but no greeting message is
   saved, instead of showing Greeting Messages as Enabled while nothing is posted.
+- When two of your embed colors share a name, you can now use both. Before, one of them was
+  refused or dropped when you posted.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 

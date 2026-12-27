@@ -66,7 +66,19 @@ class BuilderAccess:
     default_color: Optional[int] = None
     color_sets: list = field(default_factory=list)
     free_colors: bool = False
+    # Name -> value, for a TYPED name only: two colors may share a name, and this keeps one.
+    # Whether a value is allowed is may_use_color's question.
     allowed_colors: dict = field(default_factory=dict)
+
+    @property
+    def allowed_values(self) -> set:
+        """Every color value in the member's sets: what the pickers offer, no more (a color
+        without a name is never shown)."""
+        return {color["value"] for color_set in self.color_sets
+                for color in color_set.get("colors", []) if color.get("name")}
+
+    def may_use_color(self, value: int) -> bool:
+        return self.free_colors or value in self.allowed_values
 
     def has(self, feature: str) -> bool:
         return feature in self.features
@@ -219,7 +231,7 @@ def effective_data(data: dict, base: dict, access: "BuilderAccess") -> tuple[dic
     # one of theirs (any colour when the server opened colours up).
     color = data.get("color")
     if color not in (None, NO_COLOR) and color != base.get("color"):
-        if not access.free_colors and color not in access.allowed_colors.values():
+        if not access.may_use_color(color):
             result["color"] = base.get("color")
             held_back.append("Color")
     return result, held_back
