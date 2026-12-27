@@ -112,7 +112,7 @@ GUIDE = HelpCategory(
         "**Getting around the guide**\n"
         "Every page has Back and Home buttons and a Search button, and pages with "
         "sections get a dropdown. Some pages have buttons that point you at a "
-        "channel or hand you a self-assignable role.\n"
+        "channel, hand you a self-assignable role, or put you in one of TheHost's houses.\n"
         "\n"
         "**The info board**\n"
         "A server can post a static info board in a channel. Its buttons and "
