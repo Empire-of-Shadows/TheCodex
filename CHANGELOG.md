@@ -69,6 +69,8 @@
   showing "None".
 - On the dashboard overview, a waiting suggestion now opens the right post even after the
   Suggestion Channel was changed.
+- When you press a house button and the connection drops at the wrong moment, the bot now tells
+  you your choice may have gone through instead of telling you to try again.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 
