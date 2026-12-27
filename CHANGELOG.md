@@ -76,6 +76,8 @@
 - The guide, info board and greeting builders now check your work the same way saving does, so
   something the builder calls fine is no longer refused when you press Save. Text with emoji is no
   longer called too long when it fits.
+- Joining a house from a button now always gives you an answer, even when the reply from the games
+  bot arrives damaged.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 
