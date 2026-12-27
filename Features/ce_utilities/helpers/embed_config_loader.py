@@ -177,20 +177,21 @@ class EmbedConfigLoader:
 
     async def get_colors_grouped_by_set(
         self, guild_id: int, user_roles: Set[int],
-    ) -> Dict[str, Dict[str, int]]:
+    ) -> Dict[str, list[tuple[str, int]]]:
         """Get available colors grouped by color set name (for display).
 
-        Returns {set_name: {color_name: color_int}}.
+        Returns {set_name: [(color_name, color_int), ...]}, in the set's order. A list,
+        because two colors of one set may share a name.
         """
         user_sets = await self._resolve_user_color_sets(guild_id, user_roles)
-        grouped: Dict[str, Dict[str, int]] = {}
+        grouped: Dict[str, list[tuple[str, int]]] = {}
         for color_set in user_sets:
             set_name = color_set.get("name", "Unknown")
-            colors: Dict[str, int] = {}
+            colors: list[tuple[str, int]] = []
             for color in color_set.get("colors", []):
                 name = color.get("name", "")
                 if name:
-                    colors[name] = color["value"]
+                    colors.append((name, color["value"]))
             if colors:
                 grouped[set_name] = colors
         return grouped

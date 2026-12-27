@@ -115,7 +115,7 @@ async def _build_colors_embed(guild_id: int, user_roles: Set[int]) -> discord.Em
         color=discord.Color.blurple(),
     )
     for set_name, colors in grouped.items():
-        lines = [f"`{name}`: #{code:06X}" for name, code in colors.items()]
+        lines = [f"`{name}`: #{code:06X}" for name, code in colors]
         # Discord takes 1024 characters a field: say how many are left out.
         shown = len(lines)
         while len(value := "\n".join(lines[:shown] + (

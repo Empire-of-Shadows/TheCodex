@@ -59,6 +59,7 @@
 - The Guide Builder on the dashboard now points out an empty page straight away, instead of only
   when the save fails.
 - Skip First Post now tells you when it could not be saved, and lets you try again.
+- `/embed colors` now lists every color in a set, even when two share a name.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 
