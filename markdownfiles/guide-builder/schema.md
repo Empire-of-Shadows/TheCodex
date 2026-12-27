@@ -23,6 +23,13 @@ Other rules:
 
 - **Nesting goes 5 levels deep.** Deeper than that and the guide gets harder to
   use than the thing it is explaining.
+- **Up to 26 pages at the top level:** the Home page and the 25 its dropdown can
+  list. Put more pages inside other pages.
+- **A page has to fit in one Discord message.** That is **4000 characters** of text
+  over the whole page, with the breadcrumb trail and the longest a placeholder such
+  as `{guild_name}` can become, and **40 components**: every block, every button,
+  every dropdown, every text in a section and every section's attachment counts as
+  one, and the navigation the bot adds takes 3 to 7 of them.
 - **Names have to produce unique IDs.** Two pages both called "Rules" in different
   branches are fine; the builder quietly numbers the second one.
 - **A button that points at a page you later deleted will block saving.** The
@@ -37,7 +44,8 @@ them.
 
 ### Text
 
-Plain text with Discord formatting. Up to **4000 characters**.
+Plain text with Discord formatting. All the text on a page shares its **4000
+characters**.
 
 Formatting that works: `**bold**`, `*italic*`, `__underline__`, `~~strikethrough~~`,
 `# Heading`, `## Smaller heading`, `- bullet`, `> quote`, `` `code` ``, `-# small
@@ -104,6 +112,9 @@ A grid of images.
 | Give / Toggle Role | Gives the role, or takes it away if they already have it | The role, from a dropdown |
 | Join a House (TheHost) | Asks TheHost to put the member in that house. See below | The house's role, from a dropdown |
 | Link | Opens a website | The address, which must start with `https://` |
+
+In a guide file, the `target` of a channel, role or house action is its Discord ID,
+digits only.
 
 Link buttons are the odd one out: they open a URL and never trigger anything in
 the bot, so they have no action. Every other button needs both an action and a

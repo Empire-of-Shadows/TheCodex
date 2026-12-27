@@ -13,6 +13,7 @@ import {
 } from "@dnd-kit/core";
 import type { GuidePage } from "../../api/types";
 import type { PageDropPos } from "../../pages/BuilderPage";
+import { MAX_PAGE_DEPTH } from "../../validators/guideValidator";
 
 interface Props {
   pages: GuidePage[];
@@ -206,7 +207,7 @@ function PageItem({
           >
             ⚙
           </button>
-          {depth < 4 && (
+          {depth < MAX_PAGE_DEPTH - 1 && (
             <button
               title="Add child page"
               onClick={(e) => { e.stopPropagation(); onRequestAddPage(page.id); }}

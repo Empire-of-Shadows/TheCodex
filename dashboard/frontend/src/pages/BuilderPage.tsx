@@ -29,7 +29,7 @@ import type {
   BoardResponse,
 } from "../api/types";
 import { VALID_ACTIONS } from "../api/types";
-import { validateGuideSchema } from "../validators/guideValidator";
+import { MAX_PAGE_DEPTH, validateGuideSchema } from "../validators/guideValidator";
 import { validateGreetingSchema } from "../validators/greetingValidator";
 import { validateBoardSchema } from "../validators/boardValidator";
 import { checkNoDangerousContent } from "../validators/safeContent";
@@ -357,8 +357,6 @@ function depthOfId(pages: GuidePage[], id: string, d = 0): number | null {
   }
   return null;
 }
-
-const MAX_PAGE_DEPTH = 4;
 
 function movePageInTreeTo(
   pages: GuidePage[],

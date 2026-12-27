@@ -10,6 +10,10 @@ import {
   validateComponentsList,
   validateStringSelect,
   truncLabel,
+  charCount,
+  measureComponents,
+  MAX_MESSAGE_COMPONENTS,
+  MAX_MESSAGE_TEXT,
   type ActionValidator,
   type ValidationResult,
 } from "./componentValidator";
@@ -18,7 +22,21 @@ import { checkNoDangerousContent } from "./safeContent";
 const OK: ValidationResult = { valid: true, error: "" };
 const MAX_LABEL = 100;
 const MAX_DESCRIPTION = 100;
-const MAX_DEPTH = 5;
+/** Levels of pages, the top level included (_MAX_DEPTH in guide_schema.py). The page tree's
+ *  + button, drag and duplicate stop at the same level. */
+export const MAX_PAGE_DEPTH = 5;
+// What one dropdown lists, and so Home plus that many top-level pages (_MAX_TOP_PAGES).
+const MAX_MENU_PAGES = 25;
+const MAX_TOP_PAGES = 1 + MAX_MENU_PAGES;
+// The most characters each placeholder can become (_PLACEHOLDER_LENGTHS in guide_schema.py).
+const PLACEHOLDER_LENGTHS: Record<string, number> = {
+  "{member}": 23,
+  "{member_name}": 32,
+  "{member_count}": 8,
+  "{guild_name}": 100,
+  "{voice_active}": 3,
+  "{random_greeting}": 93,
+};
 const VALID_BUTTON_STYLES = new Set(["primary", "secondary", "success", "danger", "link"]);
 const VALID_GUIDE_ACTIONS = new Set(["navigate", "channel", "role", "house"]);
 
@@ -32,8 +50,14 @@ const BUTTON_PREFIXES: Record<string, string> = {
   navigate: "g:nav:", channel: "g:channel:", role: "g:role:", house: "g:house:",
 };
 
-// A house target is a role id, digits only (_validate_house_target in guide_schema.py).
-const HOUSE_TARGET_ERROR = 'target for the "house" action must be a Discord ID (digits only).';
+/** A channel, role or house target is a Discord id, digits only (_validate_id_target in
+ *  guide_schema.py). A navigate target is a page id, checked against the pages. */
+function validateIdTarget(action: unknown, target: string, prefix: string): ValidationResult {
+  if (action !== "navigate" && !/^\d+$/.test(target)) {
+    return { valid: false, error: `${prefix} - target for the "${action}" action must be a Discord ID (digits only).` };
+  }
+  return OK;
+}
 
 function pageLabel(page: unknown, idx: number): string {
   if (typeof page === "object" && page !== null) {
@@ -61,6 +85,14 @@ export function validateGuideSchema(data: unknown): ValidationResult {
   if (!Array.isArray(pages) || pages.length === 0) {
     return { valid: false, error: '"pages" must be a non-empty array.' };
   }
+  if (pages.length > MAX_TOP_PAGES) {
+    return {
+      valid: false,
+      error:
+        `"pages" has ${pages.length} top-level pages; max is ${MAX_TOP_PAGES} (the Home page and ` +
+        `the ${MAX_MENU_PAGES} its dropdown lists). Move some inside another page.`,
+    };
+  }
 
   const allIds = new Set<string>();
   const navigateTargets: string[] = [];
@@ -74,10 +106,92 @@ export function validateGuideSchema(data: unknown): ValidationResult {
     }
   }
 
+  // Every page, with the navigation the bot adds, must fit in one Discord message.
+  const home = homeIndex(pages);
+  for (let i = 0; i < pages.length; i++) {
+    const size = validatePageSize(pages[i], i, "", ["Guide"], i === home, pages.length > 1);
+    if (!size.valid) return size;
+  }
+
   // Content-safety scan runs last so structural errors keep their specific messages.
   const safe = checkNoDangerousContent(data);
   if (!safe.valid) return safe;
 
+  return OK;
+}
+
+/** Which top-level page is Home (_home_index in guide_schema.py). */
+function homeIndex(pages: Record<string, unknown>[]): number {
+  const orders = pages.map((p, i) => (p.order === undefined ? i + 1 : ((p.order as number | null) ?? 999)));
+  return orders.indexOf(Math.min(...orders));
+}
+
+/** The most characters a page's text can have once its placeholders are filled in. */
+function textLength(text: string): number {
+  let length = charCount(text);
+  for (const [token, longest] of Object.entries(PLACEHOLDER_LENGTHS)) {
+    length += (text.split(token).length - 1) * Math.max(0, longest - token.length);
+  }
+  return length;
+}
+
+/** What the bot sends for a page, navigation included (_measure_page in guide_schema.py). */
+function measurePage(
+  page: Record<string, unknown>,
+  trail: string[],
+  isRoot: boolean,
+  hasSections: boolean
+): [number, number] {
+  const content = page.content as Record<string, unknown> | null | undefined;
+  let count: number;
+  let chars: number;
+  if (content && "components" in content) {
+    [count, chars] = measureComponents(content.components as Record<string, unknown>[], textLength);
+  } else {
+    count = 1;
+    chars = charCount(`## ${page.label}` + (page.description ? `\n${page.description}` : ""));
+  }
+  if ((page.children as unknown[] | null | undefined)?.length) count += 2;
+  if (isRoot && hasSections) count += 2;
+  count += 1; // the breadcrumb
+  chars += charCount("-# " + trail.join(" › "));
+  count += isRoot ? 2 : 4;
+  return [count, chars];
+}
+
+function validatePageSize(
+  page: Record<string, unknown>,
+  idx: number,
+  parentPrefix: string,
+  parentTrail: string[],
+  isRoot: boolean,
+  hasSections: boolean
+): ValidationResult {
+  const pageName = pageLabel(page, idx);
+  const prefix = parentPrefix ? `${parentPrefix} -> ${pageName}` : pageName;
+  const trail = [...parentTrail, page.label as string];
+  const [count, chars] = measurePage(page, trail, isRoot, hasSections);
+  if (count > MAX_MESSAGE_COMPONENTS) {
+    return {
+      valid: false,
+      error:
+        `${prefix} - makes a message of ${count} components with the guide's navigation; max is ` +
+        `${MAX_MESSAGE_COMPONENTS}. Move some of it to another page.`,
+    };
+  }
+  if (chars > MAX_MESSAGE_TEXT) {
+    return {
+      valid: false,
+      error:
+        `${prefix} - makes a message of up to ${chars} characters with the breadcrumb trail and ` +
+        `placeholders filled in; max is ${MAX_MESSAGE_TEXT}. Move some of its text to another page.`,
+    };
+  }
+  const children = (page.children as Record<string, unknown>[] | null | undefined) ?? [];
+  for (let i = 0; i < children.length; i++) {
+    const r = validatePageSize(children[i], i, prefix, trail, false, false);
+    if (!r.valid) return r;
+  }
   return OK;
 }
 
@@ -88,9 +202,9 @@ function validatePages(
   navigateTargets: string[],
   depth: number
 ): ValidationResult {
-  if (depth > MAX_DEPTH) {
+  if (pages.length && depth >= MAX_PAGE_DEPTH) {
     const ctx = prefix || "Pages";
-    return { valid: false, error: `${ctx} - page nesting exceeds maximum depth of ${MAX_DEPTH}.` };
+    return { valid: false, error: `${ctx} - page nesting exceeds maximum depth of ${MAX_PAGE_DEPTH}.` };
   }
   for (let i = 0; i < pages.length; i++) {
     const pageName = pageLabel(pages[i], i);
@@ -174,8 +288,8 @@ function validatePage(
     if (!Array.isArray(p.children)) {
       return { valid: false, error: `${prefix} - children must be an array.` };
     }
-    if (p.children.length > 25) {
-      return { valid: false, error: `${prefix} - children has ${p.children.length} items; max is 25.` };
+    if (p.children.length > MAX_MENU_PAGES) {
+      return { valid: false, error: `${prefix} - children has ${p.children.length} items; max is ${MAX_MENU_PAGES}.` };
     }
     const r = validatePages(p.children, prefix, allIds, navigateTargets, depth + 1);
     if (!r.valid) return r;
@@ -218,9 +332,8 @@ function validateGuideButton(
     if (typeof comp.target !== "string" || !comp.target) {
       return { valid: false, error: `${prefix} - target is required for ${comp.action} buttons.` };
     }
-    if (comp.action === "house" && !/^\d+$/.test(comp.target as string)) {
-      return { valid: false, error: `${prefix} - ${HOUSE_TARGET_ERROR}` };
-    }
+    const idTarget = validateIdTarget(comp.action, comp.target as string, prefix);
+    if (!idTarget.valid) return idTarget;
     const encoded = BUTTON_PREFIXES[comp.action as string] + (comp.target as string);
     if (encoded.length > MAX_BUTTON_ID) {
       return {
@@ -250,9 +363,8 @@ function validateGuideSelect(
       return { valid: false, error: `${pfx} - action "${opt.action}" is not valid. Guide select options support: channel, house, navigate, role.` };
     }
     if (typeof opt.target !== "string" || !opt.target) return { valid: false, error: `${pfx} - target is required for ${opt.action} options.` };
-    if (opt.action === "house" && !/^\d+$/.test(opt.target as string)) {
-      return { valid: false, error: `${pfx} - ${HOUSE_TARGET_ERROR}` };
-    }
+    const idTarget = validateIdTarget(opt.action, opt.target as string, pfx);
+    if (!idTarget.valid) return idTarget;
     const value = `${opt.action}:${opt.target}`;
     if (value.length > MAX_OPTION_VALUE) {
       return {

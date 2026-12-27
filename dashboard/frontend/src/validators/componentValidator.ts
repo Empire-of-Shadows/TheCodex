@@ -18,6 +18,11 @@ const VALID_BUTTON_STYLES = new Set(["primary", "secondary", "success", "danger"
 const VALID_TOP_LEVEL_TYPES = new Set(["separator", "text", "section", "action_row", "container", "media_gallery"]);
 const ACCENT_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 
+// What Discord takes in ONE Components v2 message; mirrors MAX_MESSAGE_COMPONENTS and
+// MAX_MESSAGE_TEXT in component_validators.py.
+export const MAX_MESSAGE_COMPONENTS = 40;
+export const MAX_MESSAGE_TEXT = 4000;
+
 export type ActionValidator = (comp: Record<string, unknown>, prefix: string) => ValidationResult;
 
 const TYPE_LABELS: Record<string, string> = {
@@ -56,6 +61,41 @@ function optionLabel(opt: unknown, idx: number): string {
     if (typeof label === "string" && label) return `Option "${truncLabel(label)}"`;
   }
   return `Option #${idx + 1}`;
+}
+
+/** Characters as Python counts them (an emoji outside the basic plane is one). */
+export function charCount(text: string): number {
+  return [...text].length;
+}
+
+/**
+ * Mirrors measure_components in component_validators.py: how much of a message an already
+ * validated components list takes, as [components, characters of text].
+ */
+export function measureComponents(
+  components: Record<string, unknown>[],
+  textLength: (text: string) => number = charCount
+): [number, number] {
+  let count = 0;
+  let chars = 0;
+  for (const comp of components) {
+    count += 1;
+    let inner: Record<string, unknown>[] = [];
+    if (comp.type === "text") {
+      chars += textLength(comp.content as string);
+    } else if (comp.type === "section") {
+      count += 1; // the accessory
+      inner = comp.content as Record<string, unknown>[];
+    } else if (comp.type === "action_row") {
+      count += "select" in comp ? 1 : (comp.buttons as unknown[]).length;
+    } else if (comp.type === "container") {
+      inner = comp.components as Record<string, unknown>[];
+    }
+    const [innerCount, innerChars] = measureComponents(inner, textLength);
+    count += innerCount;
+    chars += innerChars;
+  }
+  return [count, chars];
 }
 
 export function validateAccentColor(value: unknown): ValidationResult {

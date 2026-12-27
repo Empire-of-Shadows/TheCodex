@@ -33,6 +33,10 @@
 ### Fixed
 - Skip First Post now works on servers that have posted daily questions before, and its
   confirmation says when posts begin: tomorrow at the scheduled time.
+- The Guide Builder now tells you before you save when a page is too big for one Discord message,
+  when there are more top-level pages than the Home menu can list, or when a button points at
+  something that is not a real channel or role ID. Pages can be dragged or duplicated down to the
+  fifth level, the same as the + button. Guides already saved keep working.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 

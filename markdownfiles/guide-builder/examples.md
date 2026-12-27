@@ -318,7 +318,19 @@ anyway.
 A link button with no address, or one starting with `http://`.
 
 **"page nesting exceeds maximum depth of 5"**
-Pages inside pages inside pages, five levels down. Flatten a branch.
+Pages inside pages inside pages, more than five levels down. Flatten a branch.
+
+**"has 30 top-level pages; max is 26"**
+The Home page's dropdown lists 25 other pages, so nobody could reach the rest from
+it. Move some inside another page.
+
+**"makes a message of 44 components" or "of up to 4120 characters"**
+The page does not fit in one Discord message with its navigation, so it would fail
+when a member opened it. The error names the page: move part of it to a child page.
+
+**"must be a Discord ID (digits only)"**
+A channel, role or house button points at a name instead of an ID. Pick the target
+again in the right panel.
 
 **"contains disallowed HTML or script markup"**
 Text pasted from a website brought hidden markup with it. Retype the line, or

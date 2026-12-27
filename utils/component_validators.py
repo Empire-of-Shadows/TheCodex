@@ -20,6 +20,12 @@ _VALID_BUTTON_STYLES = {"primary", "secondary", "success", "danger", "link"}
 _VALID_TOP_LEVEL_TYPES = {"separator", "text", "section", "action_row", "container", "media_gallery"}
 _VALID_ACCENT_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
+# What Discord takes in ONE Components v2 message, over the whole message: every component
+# counts, nested ones and a section's accessory included (a gallery's images do not), and
+# so does every character of every text.
+MAX_MESSAGE_COMPONENTS = 40
+MAX_MESSAGE_TEXT = 4000
+
 # Type alias for the feature-specific action validator callback.
 # Signature: (comp_dict, prefix) -> (bool, error_message)
 ActionValidator = Callable[[dict, str], Tuple[bool, str]]
@@ -66,6 +72,32 @@ def _option_label(opt: Any, idx: int) -> str:
         if isinstance(label, str) and label:
             return f'Option "{trunc_label(label)}"'
     return f"Option #{idx + 1}"
+
+
+def measure_components(
+    components: list, text_length: Callable[[str], int] = len,
+) -> Tuple[int, int]:
+    """How much of a message an already validated components list takes, as built by
+    ``utils/component_builders.py``: (components, characters of text). ``text_length``
+    answers what one text counts for, for a feature that fills in placeholders."""
+    count = chars = 0
+    for comp in components:
+        count += 1
+        comp_type = comp.get("type")
+        inner: list = []
+        if comp_type == "text":
+            chars += text_length(comp["content"])
+        elif comp_type == "section":
+            count += 1  # the accessory
+            inner = comp["content"]
+        elif comp_type == "action_row":
+            count += 1 if "select" in comp else len(comp["buttons"])
+        elif comp_type == "container":
+            inner = comp["components"]
+        inner_count, inner_chars = measure_components(inner, text_length)
+        count += inner_count
+        chars += inner_chars
+    return count, chars
 
 
 def validate_accent_color(value: Any) -> Tuple[bool, str]:
