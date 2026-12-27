@@ -277,7 +277,13 @@ class _SkipInitialPostView(SupportAwareView):
 
     @discord.ui.button(label="Skip First Post", style=discord.ButtonStyle.secondary)
     async def skip_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await WYRConfigActions.set_skip_initial_post(self.guild_id, True)
+        if not await WYRConfigActions.set_skip_initial_post(self.guild_id, True):
+            # The button stays as it is, so the admin can press it again.
+            await interaction.response.send_message(
+                view=build_notice_layout("Failed to save", f"Could not save **{button.label}**."),
+                ephemeral=True,
+            )
+            return
         button.disabled = True
         button.label = "First Post Skipped"
         await interaction.response.edit_message(view=self)
