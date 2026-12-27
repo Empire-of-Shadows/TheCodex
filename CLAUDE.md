@@ -117,7 +117,8 @@ TheHost's; unset means every house press reads as unavailable.
   and a setting changed in the same save are still refused. Where each check runs is as
   below. WYR's Enable button does it through `permission_feature="wyr"` on its
   menu, Member Suggestions' through `permission_feature="wyr_submissions"` on its menu
-  (2026-12-21: Enable is refused while the bot cannot post in the stored review channel);
+  (2026-12-21; since round F2, 2026-12-23, `saved_never_blocks`: a stored review channel the
+  bot cannot post in no longer refuses Enable, it shows on the page once the feature is on);
   New Members Processing through the New Members menu's Enable / Disable button (round
   E3, 2026-12-22, owner ruling "a feature's master switch is a real button": the
   `nm_enabled` dropdown is gone; the menu carries `toggle_get` / `toggle_set` =
@@ -288,6 +289,17 @@ TheHost's; unset means every house press reads as unavailable.
   `refuse` ("Nothing was sent"), so neither is behind `PERMISSION_GRANT_LINKS` any more.
   A new bot-owned permission refusal must do the same. Pinned by
   `test_permission_grant_links_codex.py`.
+- Suggestions, 2026-12-26: a suggestion record stores `channel_id` beside `message_id`;
+  `get_post_channel_id` is the one resolver (stored id, then the thread's parent, then the
+  setting), used by the status change, the panel's link and the dashboard overview's link.
+  A status change is audited as (`suggestions`, `sug_update_status`) with the suggestion id
+  in the values. `get_overview` raises on a failed read, including a config marked
+  `_load_failed` (`get_config` never raises). Export reads through the real `db_find` /
+  `db_count` in `admin/settings/bindings.py` (they were inert stubs until this date); a
+  feature that goes through that seam needs one test through the real bindings.
+- Skip First Post, 2026-12-26: the press stores `wyr.skip_initial_post_date` (the server's
+  local day, `wyr_rules.local_day()`); the tick honours the skip only on that day and clears
+  a flag with another date or none without skipping.
 - **Every elevated Discord call runs under the permission guard** (2026-12-21). Giving or
   taking a role, kicking and deleting a thread go through the vendored
   `storage.permissions.guard.guarded(guild, feature, action, ...)`, which checks the
@@ -431,8 +443,13 @@ TheHost's; unset means every house press reads as unavailable.
   C 2026-12-21): Panel Access refuses a managed role and @everyone, and a role the bot
   hands out fails closed when the role list or the bot's place cannot be read (a role
   tied with the bot's top role is accepted, Discord's lower-id tie-break). The board and
-  guide builder (`routers/builder.py`) refuses role buttons through the engine's
-  `enforce_action_roles` (the guard's assign rules for features `board` / `guide`:
+  guide builder (`routers/builder.py`) refuses role buttons through `judge_role_buttons`
+  (`storage/settings/role_buttons.py`, 2026-12-26), the one judgement the panel's Guide and
+  Info Board uploads ask too (`admin/actions/role_button_uploads.py`, the admin engine's
+  `upload_check`), so never add a role rule to one side only; a new upload that can hold a
+  role button must carry the check (`test_role_button_uploads.py` fails otherwise); the panel's refusal carries the Grant
+  permissions link exactly when the dashboard's 422 has a `grant_url`, with the same address
+  (`test_role_button_upload_grant_link.py`) (the guard's assign rules for features `board` / `guide`:
   Manage Roles, @everyone, a managed role, a role at or above the bot, a dangerous role,
   failing closed when the role list cannot be read), the 422 detail with its Grant link,
   shown in the builder's side panel (`BuilderPage.tsx`, its Grant button re-sends the
@@ -1137,8 +1154,12 @@ TheHost's; unset means every house press reads as unavailable.
   message already posted. `board_actions._handle_role` therefore GIVES a role only while
   `board_store.get_board` answers a board (`BOARD_GONE_NO_ROLE` otherwise, counted as
   nothing); taking a role off needs no board. The role must also still be a role button
-  or menu option on the stored board (`board_store.role_button_targets`, the same rule
-  `PERMISSION_TARGETS` reads; `BOARD_ROLE_REMOVED` otherwise), so an older copy of an
+  or menu option on the stored board (`role_targets` in `storage/settings/role_buttons.py`, the ONE scanner of role buttons,
+  also read by `PERMISSION_TARGETS`, the save checks, the dashboard's incidents route and
+  the member page; it answers ids as `canonical_role_id` writes them, no spaces and no
+  leading zeros, so compare a role id only in that form (the builder page does the same
+  through `canonicalRoleId` in `components/builder/roleId.ts`); `test_one_role_scanner.py`
+  fails on a second scanner; `BOARD_ROLE_REMOVED` otherwise), so an older copy of an
   edited board cannot hand out a role the admin took off it. Pinned by
   `test_board_role_after_reset.py`.
 
