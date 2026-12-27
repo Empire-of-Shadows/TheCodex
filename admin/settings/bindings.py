@@ -8,8 +8,9 @@ Persistence flows through TheCodex's own managers (which write via the shared db
 collection managers): structured per-guild config + flat settings through ``GuildConfigManager``
 and audit entries through the engine ``AuditLog`` service. The panel binds its leaves to bot-specific
 action classes (``EmbedConfigActions``, ``GuideActions``, …) that use the config manager
-directly, so the generic ``config_*`` doers here back the flat settings store and the ``db_*``
-doers are inert (the panel has no engine collection actions - same pattern as TheHost).
+directly, so the generic ``config_*`` doers here back the flat settings store. Of the ``db_*``
+doers only the reads (``db_find``, ``db_count``) are wired, for Suggestions > Export; the
+writes are inert, because no panel screen calls them.
 
 TheCodex has no guild-entitlement premium system, so ``is_premium`` is always ``False``.
 """
@@ -365,14 +366,22 @@ async def config_unset(guild_id: int, path: str) -> bool:
     return await cm.unset_setting(path, int(guild_id))
 
 
-# ── Collection access (inert - TheCodex's panel has no engine collection actions) ─
+# ── Collection access ───────────────────────────────────────────────────────────
+# ``collection`` is a registry key (storage/settings/collections.py). The two reads serve
+# Suggestions > Export; a failed read raises, so it is never shown as "nothing to export".
+# The writes below stay inert: no screen of TheCodex's panel calls them.
+
+def _cm(collection: str):
+    from storage.settings.collections import db_manager
+    return db_manager.get_collection_manager(collection)
+
 
 async def db_find(collection: str, query: dict, *, sort=None, limit: int | None = None) -> list[dict]:
-    return []
+    return await _cm(collection).find_many(query, sort=sort, limit=limit)
 
 
 async def db_count(collection: str, query: dict) -> int:
-    return 0
+    return await _cm(collection).count_documents(query)
 
 
 async def db_delete_one(collection: str, query: dict) -> bool:

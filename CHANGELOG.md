@@ -78,6 +78,10 @@
   longer called too long when it fits.
 - Joining a house from a button now always gives you an answer, even when the reply from the games
   bot arrives damaged.
+- Exporting suggestions from the admin panel now works. The Export button on the Suggestions page
+  always answered that there was nothing to export, even when the server had suggestions; it now
+  sends you the CSV or JSON file, with the newest 1000 when there are more, and text that looks
+  like a spreadsheet formula kept as plain text.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 
