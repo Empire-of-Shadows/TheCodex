@@ -1182,10 +1182,9 @@ until the texts follow. The rules behind them:
   names, avatar link, roles, bot, joined_at, plus the store's `updated_at`), and channel
   rows hold no voice member lists and no member-specific overwrites. Changing the list
   means changing the three privacy texts and writing a migration (the snapshot only
-  upserts). EmpiresWeb reads `id`, `guild_id`, `bot`, `updated_at` and `avatar_url` from it for its
-  public avatar strip, and reads `Settings.UserPrivacy` to leave paused members out; it takes
-  "current member" from the newest `updated_at`, so a writer that stamps ONE member's row
-  alone would break that.
+  upserts). EmpiresWeb no longer shows member avatars (owner ruling 2026-12-27): it
+  reads only `id` and `guild_id` from the snapshot, for a signed-in member's own overview,
+  and never `Settings.UserPrivacy`.
 - **Nothing stores or logs who sent an anonymous suggestion while data collection is
   paused for them** (owner ruling A): there is no author audit, the staff copy says the
   author is not stored, and Submit Anyway on the similar-suggestions prompt reads the

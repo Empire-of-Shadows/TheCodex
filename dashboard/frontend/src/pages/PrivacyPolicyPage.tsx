@@ -110,9 +110,7 @@ export default function PrivacyPolicyPage() {
               member snapshot, a copy of part of your server profile: which server it is, your
               user ID, username, display name and nickname, a link to your avatar, your roles,
               when you joined, whether the account is a bot, and when the copy was last
-              refreshed. The main Empire of Shadows site, a separate service, shows the avatars of
-              a few current members on its public home page; an avatar link contains your user
-              ID. Pausing the member snapshot takes you out of that.
+              refreshed.
             </li>
             <li>
               <strong>Your ID in a server's own records:</strong> the server record holds its
