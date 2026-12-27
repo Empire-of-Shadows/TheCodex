@@ -47,6 +47,8 @@
   instead of an error.
 - Suggestions View Status lists the statuses in review order, from Pending to On Hold, and no
   longer fails to load when an old suggestion has no status.
+- View Status on Suggestions no longer shows zeros or an unset channel when the database cannot be
+  read. It says the information could not be loaded.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 

@@ -250,74 +250,63 @@ class SuggestionActions:
         """Get suggestion config and stats for the status view.
 
         When *bot* is provided the overview includes category_distribution and
-        top_contributors with resolved display names.
+        top_contributors with resolved display names. Raises when a read fails.
         """
         config = await get_config(guild_id)
         channel_id = config.suggestions.get("channel_id")
 
-        total_suggestions = 0
         status_breakdown: Dict[str, int] = {}
         category_breakdown: Dict[str, int] = {}
         top_contributors: list[Dict[str, Any]] = []
         total_votes = 0
 
-        try:
-            suggestions_cm = db_manager.get_collection_manager("suggestions_suggestions")
-            gid = str(guild_id)
+        # A read that fails is raised, never answered as zeros: the section then says it
+        # could not load.
+        suggestions_cm = db_manager.get_collection_manager("suggestions_suggestions")
+        gid = str(guild_id)
 
-            total_suggestions = await suggestions_cm.count_documents({"guild_id": gid})
+        total_suggestions = await suggestions_cm.count_documents({"guild_id": gid})
 
-            # Status distribution
-            for doc in await suggestions_cm.aggregate([
-                {"$match": {"guild_id": gid}},
-                {"$group": {"_id": "$status", "count": {"$sum": 1}}},
-            ]):
-                status_breakdown[doc["_id"]] = doc["count"]
+        # Status distribution
+        for doc in await suggestions_cm.aggregate([
+            {"$match": {"guild_id": gid}},
+            {"$group": {"_id": "$status", "count": {"$sum": 1}}},
+        ]):
+            status_breakdown[doc["_id"]] = doc["count"]
 
-            # Category distribution
-            for doc in await suggestions_cm.aggregate([
-                {"$match": {"guild_id": gid}},
-                {"$group": {"_id": "$category", "count": {"$sum": 1}}},
-            ]):
-                category_breakdown[doc["_id"]] = doc["count"]
+        # Category distribution
+        for doc in await suggestions_cm.aggregate([
+            {"$match": {"guild_id": gid}},
+            {"$group": {"_id": "$category", "count": {"$sum": 1}}},
+        ]):
+            category_breakdown[doc["_id"]] = doc["count"]
 
-            # Top contributors (up to 5, non-anonymous)
-            contributor_docs: list = []
-            for doc in await suggestions_cm.aggregate([
-                {"$match": {"guild_id": gid, "anonymous": False}},
-                {"$group": {"_id": "$user_id", "count": {"$sum": 1}}},
-                {"$sort": {"count": -1}},
-                {"$limit": 5},
-            ]):
-                contributor_docs.append(doc)
+        # Top contributors (up to 5, non-anonymous)
+        for doc in await suggestions_cm.aggregate([
+            {"$match": {"guild_id": gid, "anonymous": False}},
+            {"$group": {"_id": "$user_id", "count": {"$sum": 1}}},
+            {"$sort": {"count": -1}},
+            {"$limit": 5},
+        ]):
+            user_id = doc["_id"]
+            display = f"User {user_id}"
+            if bot and user_id is not None:
+                # Stored user ids are strings; discord.py wants ints.
+                user = bot.get_user(int(user_id))
+                if user:
+                    display = user.display_name
+            top_contributors.append({"display_name": display, "count": doc["count"]})
 
-            for doc in contributor_docs:
-                user_id = doc["_id"]
-                display = f"User {user_id}"
-                if bot and user_id is not None:
-                    # Stored user ids are strings; discord.py wants ints.
-                    user = bot.get_user(int(user_id))
-                    if user:
-                        display = user.display_name
-                top_contributors.append({"display_name": display, "count": doc["count"]})
-
-        except Exception as e:
-            logger.warning("Failed to query suggestions collection: %s", e)
-
-        try:
-            votes_cm = db_manager.get_collection_manager("suggestions_votes")
-            suggestions_cm = db_manager.get_collection_manager("suggestions_suggestions")
-            # Vote docs key off suggestion_id, not guild_id, so join through this
-            # guild's suggestions to count its votes (mirrors the guild-cleanup join).
-            suggestion_ids = await suggestions_cm.collection.distinct(
-                "suggestion_id", {"guild_id": str(guild_id)}
+        votes_cm = db_manager.get_collection_manager("suggestions_votes")
+        # Vote docs key off suggestion_id, not guild_id, so join through this
+        # guild's suggestions to count its votes (mirrors the guild-cleanup join).
+        suggestion_ids = await suggestions_cm.collection.distinct(
+            "suggestion_id", {"guild_id": gid}
+        )
+        if suggestion_ids:
+            total_votes = await votes_cm.count_documents(
+                {"suggestion_id": {"$in": suggestion_ids}}
             )
-            if suggestion_ids:
-                total_votes = await votes_cm.count_documents(
-                    {"suggestion_id": {"$in": suggestion_ids}}
-                )
-        except Exception as e:
-            logger.warning("Failed to query votes collection: %s", e)
 
         return {
             "channel_id": channel_id,
