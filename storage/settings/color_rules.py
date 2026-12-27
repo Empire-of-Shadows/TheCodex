@@ -1,10 +1,11 @@
 """Color Sets rules and words, declared once (bot-owned seam, round G3b step 1, 2026-12-23).
 
-Color Sets is the last part of Embed Settings to reach the web dashboard (owner ruling
+Color Sets was the last part of Embed Settings to reach the web dashboard (owner ruling
 2026-12-23: the dashboard gets all of the panel's Embed Settings, with the panel's names,
 limits, rules and refusal wording). The panel (``admin/actions/color_set_nodes.py``,
 ``admin/views/color_views.py``, ``admin/actions/color_set_actions.py``) reads everything
-here, and the dashboard's save will too, so a limit or a refusal is written once:
+here, and so does the dashboard's save (``dashboard/routers/color_sets.py``), so a limit
+or a refusal is written once:
 
 - The numbers: a set holds 1 to ``MAX_COLORS_PER_SET`` colors (the member-facing color
   picker shows 25, pinned equal to the builder's ``MAX_SELECT_OPTIONS`` by a test), a set's

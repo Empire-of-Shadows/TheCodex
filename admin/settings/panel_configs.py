@@ -1207,15 +1207,14 @@ NM_GREETING_TEXT_CONFIG = PanelNode(
 
 # ── Switching a feature on from an on/off option (2026-12-17, manifest 2026-12-21) ──
 # The join handler and the announcement threads run with nobody watching, so a
-# missing permission is seen by no one. Each on/off option below is refused when it
-# goes from off to on while the bot cannot do what that switch starts. What each
-# switch starts is a feature of the permission manifest (storage/settings/
-# permissions.py), and a need is only asked for while the settings that use it are on
-# (an over-ask is a wrong answer, see the greeting channel above): Auto-Kick needs New
-# Members Processing AND its own switch, so it checks nothing while Processing is off;
-# Greeting Messages and the Whitelist need Processing AND their channel or role set
-# (owner ruling 2026-12-22, no switch of their own), so switching Processing on checks
-# Auto-Kick if it is on and whichever channel or role is set at that moment.
+# missing permission is seen by no one. An on/off option below is refused when it goes
+# from off to on while the bot lacks what that switch needs ITSELF (Auto-Kick New
+# Accounts without Kick Members). What an already saved channel, role or other switch
+# lacks never refuses it (round F2, owner ruling 2026-12-23, ``saved_never_blocks=True``
+# in storage/settings/permissions.py): the option is saved on, and its page then shows
+# those problems as "Missing permissions" with the Grant permissions link. New Members
+# Processing, the master switch, follows the same rule from the New Members menu's
+# Enable button.
 #
 # The engine does all of it from the manifest (2026-12-21, owner ruling: New Members is one
 # feature with extensions, and drift is not acceptable): each option names the switch it
