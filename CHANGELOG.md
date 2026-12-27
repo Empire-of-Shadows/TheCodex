@@ -39,6 +39,8 @@
   fifth level, the same as the + button. Guides already saved keep working.
 - The Board Builder's upload instructions now mention that a button or menu option can also put a
   member in one of TheHost's houses.
+- View Status and the dashboard now say when a Greeting Channel is set but no greeting message is
+  saved, instead of showing Greeting Messages as Enabled while nothing is posted.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 

@@ -34,6 +34,8 @@ class NewMemberActions:
             "account_age_requirement_days": config.new_members["account_age_requirement_days"],
             "auto_kick_new_accounts": config.new_members["auto_kick"],
             "greeting_on": greeting_is_on(config.new_members),
+            # joining.py's own test: without a message it posts nothing.
+            "greeting_saved": bool(config.new_members.get("greeting_components")),
             "whitelist_on": whitelist_is_on(config.new_members),
             "whitelist_role_name": config.new_members["whitelist_role_name"],
             "whitelist_role_id": config.new_members["whitelist_role_id"],

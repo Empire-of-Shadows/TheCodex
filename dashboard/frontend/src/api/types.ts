@@ -418,6 +418,8 @@ export interface OverviewLabels {
   tracked_posts: string;
   /** What the Guide reads while the server has stored no guide of its own. */
   guide_starter: string;
+  /** What Greeting Messages reads while its channel is set but no message is saved. */
+  no_greeting_message: string;
 }
 
 /**

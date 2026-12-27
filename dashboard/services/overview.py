@@ -44,7 +44,7 @@ from dashboard._engine.discord_cache import discord_cache
 from dashboard.services import staff
 from storage.log import get_logger
 from storage.settings.embed_rules import TIERS, resolve_embed, tiers_with_roles
-from storage.settings.layout import LAYOUT, label, part_label, readout
+from storage.settings.layout import LAYOUT, NO_GREETING_MESSAGE, label, part_label, readout
 from storage.settings.wyr_rules import (
     BLOCKED_CATEGORY,
     BLOCKED_CHANNEL,
@@ -936,6 +936,7 @@ def overview_labels() -> dict[str, str]:
         "tracked_posts": readout("updates_drops", "tracked_posts"),
         # A state, not a layout name: said here, in the strip and on the settings page.
         "guide_starter": GUIDE_STARTER,
+        "no_greeting_message": NO_GREETING_MESSAGE,
     }
 
 

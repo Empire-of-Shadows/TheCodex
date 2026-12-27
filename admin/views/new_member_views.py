@@ -11,7 +11,7 @@ from typing import Any, Dict
 import discord
 
 from .panel_engine import NOT_SET
-from storage.settings.layout import label, option_labels
+from storage.settings.layout import NO_GREETING_MESSAGE, label, option_labels
 
 _SETTINGS = "new_members/nm_settings"
 # The account ages the setting offers, in its own words.
@@ -28,7 +28,9 @@ def format_new_member_status(overview: Dict[str, Any], guild: discord.Guild) -> 
     auto_kick = overview.get("auto_kick_new_accounts", False)
     # Owner ruling 2026-12-22: no switches; each runs while Processing is on and its
     # channel or role is set (``greeting_is_on`` / ``whitelist_is_on``).
-    greeting_on = overview.get("greeting_on", False)
+    greeting = "Enabled" if overview.get("greeting_on", False) else "Disabled"
+    if greeting == "Enabled" and not overview.get("greeting_saved", False):
+        greeting = NO_GREETING_MESSAGE
     whitelist_on = overview.get("whitelist_on", False)
     whitelist_role_id = overview.get("whitelist_role_id")
     whitelist_role_name = (overview.get("whitelist_role_name") or "").strip()
@@ -56,7 +58,7 @@ def format_new_member_status(overview: Dict[str, Any], guild: discord.Guild) -> 
         f"**{label(f'{_SETTINGS}/nm_account_age')}:** {_AGE_LABELS.get(age, f'{age} Days')}\n"
         f"**{label(f'{_SETTINGS}/nm_auto_kick')}:** "
         f"{'Enabled' if auto_kick else 'Disabled'}\n"
-        f"**Greeting Messages:** {'Enabled' if greeting_on else 'Disabled'}\n"
+        f"**Greeting Messages:** {greeting}\n"
         f"**{label('new_members/nm_greeting_channel')}:** {greeting_display}\n"
         f"**Whitelist:** {'Enabled' if whitelist_on else 'Disabled'}\n"
         f"**{label('new_members/nm_whitelist_role')}:** {role_display}\n\n"

@@ -209,6 +209,11 @@ function ContextBody({ slug, layout, feature, draft, channels, roles, overview }
 
   if (slug === "new_members") {
     const n = draft.new_members;
+    // Said only once the server's content was read: a failed read claims nothing.
+    const noMessage =
+      greetingOn(n) && overview?.content?.greeting.exists === false
+        ? overview.labels?.no_greeting_message
+        : undefined;
     const rows: [string, string][] = [
       [settingName("new_members.enabled"), stateWord(n.enabled)],
       [
@@ -218,7 +223,7 @@ function ContextBody({ slug, layout, feature, draft, channels, roles, overview }
       [settingName("new_members.auto_kick"), stateWord(n.auto_kick)],
       // Round E2 (owner ruling 2026-12-22): on while the channel or role is set. Neither has
       // a switch, so the names are the panel's View Status's (test_settings_layout.py).
-      ["Greeting Messages", stateWord(greetingOn(n))],
+      ["Greeting Messages", noMessage ?? stateWord(greetingOn(n))],
       [settingName("new_members.greeting_channel_id"), channelName(n.greeting_channel_id)],
       ["Whitelist", stateWord(whitelistOn(n))],
       [

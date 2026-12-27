@@ -144,6 +144,10 @@ _GUIDE_UPLOAD_TEXT = (
     "**To get the template:** Click **Download Template** for a ready-to-edit example.\n\n"
     "Use **Clear** below to remove the custom guide and revert to the default template."
 )
+#: What Greeting Messages reads while a Greeting Channel is set but no message is saved
+#: (``joining.py`` posts nothing then): the panel's View Status and, through
+#: ``overview_labels``, the dashboard's column.
+NO_GREETING_MESSAGE = "No message is saved, so nothing is posted"
 _BOARD_UPLOAD_TEXT = (
     "Upload a JSON file to define the info board - a static message that sits in "
     "a channel and holds information.\n\n"
