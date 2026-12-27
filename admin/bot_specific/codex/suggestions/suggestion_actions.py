@@ -466,7 +466,14 @@ class SuggestionActions:
             update_doc: Dict[str, Any] = {"status": status, "last_updated_by": str(admin_id)}
             if reason:
                 update_doc["status_reason"] = reason
-            await suggestions_cm.update_one(match, {"$set": update_doc})
+            changed = await suggestions_cm.update_one(match, {"$set": update_doc})
+            # Nothing changed: it was deleted since the read above (or the write put back
+            # what was there, which the second read tells apart).
+            if not changed and not await suggestions_cm.find_one(match):
+                return {
+                    "success": False,
+                    "message": "That suggestion no longer exists, so its status was not changed.",
+                }
 
             # Queue notification for non-anonymous suggestions
             if suggestion and not suggestion.get("anonymous") and suggestion.get("user_id"):

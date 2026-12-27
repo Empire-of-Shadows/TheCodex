@@ -63,6 +63,8 @@
 - The help page now mentions that guide buttons can also put you in one of TheHost's houses.
 - Changing a suggestion's status now also updates the name of its discussion thread when that
   thread has been archived.
+- Updating a suggestion that was just deleted now says it no longer exists, instead of reporting
+  it as updated.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 
