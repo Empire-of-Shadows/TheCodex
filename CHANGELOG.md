@@ -67,6 +67,8 @@
   it as updated.
 - The Suggestions status page now counts suggestions without a category under Other instead of
   showing "None".
+- On the dashboard overview, a waiting suggestion now opens the right post even after the
+  Suggestion Channel was changed.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 

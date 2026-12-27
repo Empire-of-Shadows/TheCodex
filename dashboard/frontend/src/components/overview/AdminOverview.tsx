@@ -7,6 +7,7 @@ import type {
   FeatureUsageOverview,
   GuildOverview,
   MembersOverview,
+  PendingSuggestion,
   SuggestionsOverview,
   WyrOverview,
 } from "../../api/types";
@@ -287,6 +288,7 @@ function WaitingOnYou({
   const pendingTotal = suggestions?.pending_total ?? 0;
   const waiting = pendingTotal + reviews;
   const shown = pending.slice(0, 5);
+  const postChannel = (item: PendingSuggestion) => item.channel_id ?? suggestions?.channel_id;
 
   return (
     <Tile
@@ -312,12 +314,12 @@ function WaitingOnYou({
             <a
               key={item.suggestion_id}
               className="ov-qrow"
-              /* Land on the actual post when we can. A Discord message URL
-                 needs the channel too, and only the guild's configured
-                 suggestions channel supplies it - fall back to the server. */
+              /* Land on the actual post when we can, in the channel it was made
+                 in. An old record does not store that one: it opens through the
+                 channel set now, and with neither, the server. */
               href={
-                suggestions?.channel_id && item.message_id
-                  ? `${discordLink(guildId, suggestions.channel_id)}/${item.message_id}`
+                postChannel(item) && item.message_id
+                  ? `${discordLink(guildId, postChannel(item))}/${item.message_id}`
                   : discordLink(guildId)
               }
               target="_blank"

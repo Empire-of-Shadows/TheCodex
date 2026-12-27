@@ -435,10 +435,11 @@ async def vote_totals(suggestion_ids: list[str]) -> dict[str, int]:
 async def build_suggestions(gid: str, config_doc: dict) -> dict:
     """``SuggestionsOverview`` - the status split plus what is still waiting.
 
-    Carries the configured suggestions channel because a Discord jump link needs
-    a channel as well as a message, and the suggestion documents only store the
-    message. Without it the "waiting on you" rows can only open the server,
-    which defeats the point of listing them.
+    A Discord jump link needs a channel as well as a message, so each pending item
+    carries the channel its post was made in. A record from before that was stored
+    has none, and its row opens through ``channel_id``, the channel set now (right
+    unless the setting changed since). Without either the "waiting on you" rows can
+    only open the server, which defeats the point of listing them.
 
     ``pending`` is a short list (``PENDING_SUGGESTIONS_LIMIT``); ``pending_total`` is how
     many really wait (round J4, 2026-12-25), so no page counts the list it was sent.
@@ -460,7 +461,7 @@ async def build_suggestions(gid: str, config_doc: dict) -> dict:
     pending_docs = [
         doc async for doc in collection.find(
             {"guild_id": gid, "status": "Pending"},
-            {"suggestion_id": 1, "text": 1, "created_at": 1, "message_id": 1},
+            {"suggestion_id": 1, "text": 1, "created_at": 1, "message_id": 1, "channel_id": 1},
             sort=[("created_at", -1)],
             limit=PENDING_SUGGESTIONS_LIMIT,
         )
@@ -474,6 +475,7 @@ async def build_suggestions(gid: str, config_doc: dict) -> dict:
             "votes": totals.get(doc.get("suggestion_id"), 0),
             "created_at": _iso(doc.get("created_at")),
             "message_id": doc.get("message_id"),
+            "channel_id": str(doc["channel_id"]) if doc.get("channel_id") else None,
         }
         for doc in pending_docs
     ]

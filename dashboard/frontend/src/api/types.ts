@@ -280,6 +280,8 @@ export interface PendingSuggestion {
   votes: number;
   created_at: string | null;
   message_id: string | null;
+  /** The channel the post was made in; null on a record from before it was stored. */
+  channel_id: string | null;
 }
 
 export interface SuggestionsOverview {
@@ -289,8 +291,8 @@ export interface SuggestionsOverview {
   pending: PendingSuggestion[];
   pending_total: number;
   /**
-   * The configured suggestions channel. A Discord jump link needs a channel as
-   * well as a message, and the suggestion documents only store the message.
+   * The suggestions channel set now: the post link of a pending item that has no
+   * `channel_id` of its own.
    */
   channel_id: string | null;
 }
