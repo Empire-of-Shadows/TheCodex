@@ -25,6 +25,7 @@ from utils.component_builders import DUPLICATE_ID_ROOM
 from utils.component_validators import (
 	MAX_MESSAGE_COMPONENTS,
 	MAX_MESSAGE_TEXT,
+	is_integer,
 	measure_components,
 	trunc_label,
 	validate_accent_color,
@@ -48,6 +49,9 @@ _MAX_DEPTH = 5  # levels of pages, the top level included; TODO: make configurab
 # (guide_renderer._build_children_select), so a guide reaches Home plus that many.
 _MAX_MENU_PAGES = 25
 _MAX_TOP_PAGES = 1 + _MAX_MENU_PAGES
+# The largest order either way: the last whole number a browser holds exactly, well inside
+# the 64 bits the database takes.
+_MAX_ORDER = 2 ** 53 - 1
 _VALID_BUTTON_STYLES = {"primary", "secondary", "success", "danger", "link"}
 _VALID_GUIDE_ACTIONS = {"navigate", "channel", "role", "house"}
 
@@ -147,8 +151,11 @@ def slugify(label: str) -> str:
 
 
 def normalize_pages(data: Dict[str, Any]) -> Dict[str, Any]:
-	"""Auto-generate missing page IDs from labels and set default orders."""
-	if "pages" not in data:
+	"""Auto-generate missing page IDs from labels and set default orders.
+
+	Runs before the validator on a save, so what is no page list, label or id is left as it
+	is for the validator to refuse."""
+	if not isinstance(data, dict) or not isinstance(data.get("pages"), list):
 		return data
 
 	_auto_id_pages(data["pages"], set())
@@ -164,13 +171,14 @@ def _auto_id_pages(pages: list, seen_ids: set, counter: list = None):
 			continue
 		if "id" not in page:
 			label = page.get("label", "page")
-			base_slug = slugify(label)
+			base_slug = slugify(label if isinstance(label, str) else "page")
 			slug = base_slug
 			while slug in seen_ids:
 				counter[0] += 1
 				slug = f"{base_slug}-{counter[0]}"
 			page["id"] = slug
-		seen_ids.add(page["id"])
+		if isinstance(page["id"], str):
+			seen_ids.add(page["id"])
 		if "order" not in page:
 			page["order"] = i + 1
 		if "children" in page and isinstance(page["children"], list):
@@ -334,8 +342,11 @@ def _validate_page(
 
 	# order (optional)
 	order = page.get("order")
-	if order is not None and not isinstance(order, int):
-		return False, f"{prefix} - order must be an integer."
+	if order is not None:
+		if not is_integer(order):
+			return False, f"{prefix} - order must be an integer."
+		if abs(order) > _MAX_ORDER:
+			return False, f"{prefix} - order must be between -{_MAX_ORDER} and {_MAX_ORDER}."
 
 	# content (optional)
 	content = page.get("content")
@@ -387,7 +398,7 @@ def _validate_guide_button(comp: dict, prefix: str, navigate_targets: list) -> T
 	if not isinstance(comp, dict):
 		return False, f"{prefix} - must be an object."
 	style = comp.get("style")
-	if style not in _VALID_BUTTON_STYLES:
+	if not isinstance(style, str) or style not in _VALID_BUTTON_STYLES:
 		return False, (
 			f"{prefix} - style \"{style}\" is invalid. "
 			f"Valid styles: {', '.join(sorted(_VALID_BUTTON_STYLES))}."

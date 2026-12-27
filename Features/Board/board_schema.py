@@ -44,7 +44,7 @@ _MAX_RESPONSES = 25
 # Response ids are slugs. The cap keeps ``b:r:<id>`` inside Discord's 100-character
 # custom_id limit with room to spare; the charset keeps ids free of the ":" the
 # encoding uses as a separator.
-_RESPONSE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
+_RESPONSE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}\Z")
 
 # Discord's hard limit on a component custom_id.
 _MAX_CUSTOM_ID = 100
@@ -197,7 +197,7 @@ def _validate_board_button(comp: dict, prefix: str, response_ids: Set[str]) -> T
         return False, f"{prefix} - must be an object."
 
     style = comp.get("style")
-    if style not in _VALID_BUTTON_STYLES:
+    if not isinstance(style, str) or style not in _VALID_BUTTON_STYLES:
         return False, (
             f"{prefix} - style \"{style}\" is invalid. "
             f"Valid styles: {', '.join(sorted(_VALID_BUTTON_STYLES))}."
@@ -283,7 +283,7 @@ def _validate_action_target(
             )
     else:
         # channel and role targets are Discord snowflakes.
-        if not target.isdigit():
+        if not (target.isascii() and target.isdigit()):
             return False, (
                 f"{prefix} - target for the \"{action}\" action must be a "
                 f"Discord ID (digits only)."

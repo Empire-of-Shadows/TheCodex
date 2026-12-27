@@ -18,7 +18,7 @@ from typing import Any, Callable, Optional, Tuple
 
 _VALID_BUTTON_STYLES = {"primary", "secondary", "success", "danger", "link"}
 _VALID_TOP_LEVEL_TYPES = {"separator", "text", "section", "action_row", "container", "media_gallery"}
-_VALID_ACCENT_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+_VALID_ACCENT_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}\Z")
 
 # What Discord takes in ONE Components v2 message, over the whole message: every component
 # counts, nested ones and a section's accessory included (a gallery's images do not), and
@@ -47,11 +47,18 @@ def trunc_label(label: str, max_len: int = 30) -> str:
     return label[:max_len - 3] + "..."
 
 
+def is_integer(value: Any) -> bool:
+    """A whole number as JSON means it: ``true`` is not the integer 1."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def _component_label(comp: Any, idx: int) -> str:
     """Build a human-readable label for a component by type and position."""
     if not isinstance(comp, dict):
         return f"Component #{idx + 1}"
     comp_type = comp.get("type", "")
+    if not isinstance(comp_type, str):
+        comp_type = ""
     type_name = _TYPE_LABELS.get(comp_type, comp_type.title() if comp_type else "Component")
     return f"{type_name} #{idx + 1}"
 
@@ -101,7 +108,7 @@ def measure_components(
 
 
 def validate_accent_color(value: Any) -> Tuple[bool, str]:
-    if isinstance(value, int):
+    if is_integer(value):
         if 0 <= value <= 16777215:
             return True, ""
         return False, f"accent_color integer {value} is out of range (0-16777215)."
@@ -258,7 +265,7 @@ def validate_string_select(
     for field_name in ("min_values", "max_values"):
         val = comp.get(field_name)
         if val is not None:
-            if not isinstance(val, int) or not (1 <= val <= 25):
+            if not is_integer(val) or not (1 <= val <= 25):
                 return False, f"{prefix} - {field_name} must be an integer between 1 and 25."
 
     # Discord refuses a dropdown that asks for more picks than it has options, or a
@@ -300,7 +307,7 @@ def validate_container(
         if not isinstance(child, dict):
             return False, f"{child_prefix} - must be an object."
         child_type = child.get("type")
-        if child_type not in allowed_child_types:
+        if not isinstance(child_type, str) or child_type not in allowed_child_types:
             return False, (
                 f"{child_prefix} - type \"{child_type}\" is invalid inside a container. "
                 f"Allowed: {', '.join(sorted(allowed_child_types))}."
@@ -355,7 +362,7 @@ def validate_top_level_component(
     if not isinstance(comp, dict):
         return False, f"{prefix} - must be an object."
     comp_type = comp.get("type")
-    if comp_type not in _VALID_TOP_LEVEL_TYPES:
+    if not isinstance(comp_type, str) or comp_type not in _VALID_TOP_LEVEL_TYPES:
         return False, (
             f"{prefix} - type \"{comp_type}\" is invalid. "
             f"Top-level types: {', '.join(sorted(_VALID_TOP_LEVEL_TYPES))}."
@@ -398,7 +405,7 @@ def _validate_button_structure(comp: dict, prefix: str) -> Tuple[bool, str]:
     if not isinstance(comp, dict):
         return False, f"{prefix} - must be an object."
     style = comp.get("style")
-    if style not in _VALID_BUTTON_STYLES:
+    if not isinstance(style, str) or style not in _VALID_BUTTON_STYLES:
         return False, (
             f"{prefix} - style \"{style}\" is invalid. "
             f"Valid styles: {', '.join(sorted(_VALID_BUTTON_STYLES))}."

@@ -93,7 +93,7 @@ def _validate_target(comp: dict, prefix: str) -> Tuple[bool, str]:
     target = comp.get("target")
     if not isinstance(target, str) or not target:
         return False, f"{prefix} - target is required for the \"{action}\" action."
-    if not target.isdigit():
+    if not (target.isascii() and target.isdigit()):
         return False, (
             f"{prefix} - target for the \"{action}\" action must be a "
             f"Discord ID (digits only)."
@@ -106,7 +106,7 @@ def _validate_greeting_button(comp: dict, prefix: str) -> Tuple[bool, str]:
     if not isinstance(comp, dict):
         return False, f"{prefix} - must be an object."
     style = comp.get("style")
-    if style not in _VALID_BUTTON_STYLES:
+    if not isinstance(style, str) or style not in _VALID_BUTTON_STYLES:
         return False, (
             f"{prefix} - style \"{style}\" is invalid. "
             f"Valid styles: {', '.join(sorted(_VALID_BUTTON_STYLES))}."

@@ -11,13 +11,18 @@ import {
   validateStringSelect,
   truncLabel,
   charCount,
+  has,
+  isInteger,
+  isObject,
   measureComponents,
+  payloadSize,
+  shown,
   MAX_MESSAGE_COMPONENTS,
   MAX_MESSAGE_TEXT,
   type ActionValidator,
   type ValidationResult,
 } from "./componentValidator";
-import { checkNoDangerousContent } from "./safeContent";
+import { checkNoDangerousContent, PYTHON_SPACE } from "./safeContent";
 
 const OK: ValidationResult = { valid: true, error: "" };
 const MAX_LABEL = 100;
@@ -37,6 +42,11 @@ const PLACEHOLDER_LENGTHS: Record<string, number> = {
   "{voice_active}": 3,
   "{random_greeting}": 93,
 };
+// The largest order either way (_MAX_ORDER in guide_schema.py).
+const MAX_ORDER = Number.MAX_SAFE_INTEGER;
+// The most the whole guide takes, and what it holds (_MAX_GUIDE_BYTES, _ALLOWED_TOP_LEVEL).
+const MAX_GUIDE_BYTES = 256 * 1024;
+const ALLOWED_TOP_LEVEL = new Set(["accent_color", "pages"]);
 const VALID_BUTTON_STYLES = new Set(["primary", "secondary", "success", "danger", "link"]);
 const VALID_GUIDE_ACTIONS = new Set(["navigate", "channel", "role", "house"]);
 
@@ -60,25 +70,44 @@ function validateIdTarget(action: unknown, target: string, prefix: string): Vali
 }
 
 function pageLabel(page: unknown, idx: number): string {
-  if (typeof page === "object" && page !== null) {
-    const label = (page as Record<string, unknown>).label;
+  if (isObject(page)) {
+    const label = page.label;
     if (typeof label === "string" && label) return `Page "${truncLabel(label)}"`;
   }
   return `Page #${idx + 1}`;
 }
 
+/** The id a page without one gets (slugify in guide_schema.py). */
+function slugify(label: string): string {
+  const slug = label
+    .toLowerCase()
+    .replace(new RegExp(`[^a-z0-9${PYTHON_SPACE}-]`, "g"), "")
+    .replace(new RegExp(`[${PYTHON_SPACE}-]+`, "g"), "-")
+    .replace(/^-|-$/g, "");
+  return slug || "page";
+}
+
 export function validateGuideSchema(data: unknown): ValidationResult {
-  if (typeof data !== "object" || data === null) {
+  if (!isObject(data)) {
     return { valid: false, error: "Top-level value must be a JSON object." };
   }
-  const d = data as Record<string, unknown>;
+  const d = data;
 
-  if ("accent_color" in d) {
+  const size = payloadSize(d);
+  if (size > MAX_GUIDE_BYTES) {
+    return { valid: false, error: `Guide payload is too large (${size} bytes; max ${MAX_GUIDE_BYTES}).` };
+  }
+  const unknown = Object.keys(d).filter((k) => has(d, k) && !ALLOWED_TOP_LEVEL.has(k));
+  if (unknown.length) {
+    return { valid: false, error: `Unknown top-level field(s): ${unknown.sort().join(", ")}.` };
+  }
+
+  if (has(d, "accent_color")) {
     const r = validateAccentColor(d.accent_color);
     if (!r.valid) return r;
   }
 
-  if (!("pages" in d)) {
+  if (!has(d, "pages")) {
     return { valid: false, error: 'Missing required field: "pages".' };
   }
   const pages = d.pages;
@@ -145,7 +174,7 @@ function measurePage(
   const content = page.content as Record<string, unknown> | null | undefined;
   let count: number;
   let chars: number;
-  if (content && "components" in content) {
+  if (content && has(content, "components")) {
     [count, chars] = measureComponents(content.components as Record<string, unknown>[], textLength);
   } else {
     count = 1;
@@ -222,16 +251,16 @@ function validatePage(
   navigateTargets: string[],
   depth: number
 ): ValidationResult {
-  if (typeof page !== "object" || page === null) {
+  if (!isObject(page)) {
     return { valid: false, error: `${prefix} - must be an object.` };
   }
-  const p = page as Record<string, unknown>;
+  const p = page;
 
   // label
   if (typeof p.label !== "string" || !p.label) {
     return { valid: false, error: `${prefix} - label must be a non-empty string.` };
   }
-  if ((p.label as string).length > MAX_LABEL) {
+  if (charCount(p.label) > MAX_LABEL) {
     return { valid: false, error: `${prefix} - label exceeds ${MAX_LABEL} characters.` };
   }
 
@@ -240,13 +269,19 @@ function validatePage(
     if (typeof p.id !== "string" || !p.id) {
       return { valid: false, error: `${prefix} - id must be a non-empty string.` };
     }
-    if ((p.id as string).length > 100) {
+    if (charCount(p.id) > 100) {
       return { valid: false, error: `${prefix} - id exceeds 100 characters.` };
     }
-    if (allIds.has(p.id as string)) {
-      return { valid: false, error: `${prefix} - id "${p.id}" is duplicated.` };
+    if (allIds.has(p.id)) {
+      return { valid: false, error: `${prefix} - id "${p.id}" is duplicated. Page IDs must be unique.` };
     }
-    allIds.add(p.id as string);
+    allIds.add(p.id);
+  } else {
+    // The id it will get, so a button can already point at it.
+    const base = slugify(p.label);
+    let generated = base;
+    for (let n = 1; allIds.has(generated); n++) generated = `${base}-${n}`;
+    allIds.add(generated);
   }
 
   // description
@@ -254,7 +289,7 @@ function validatePage(
     if (typeof p.description !== "string") {
       return { valid: false, error: `${prefix} - description must be a string.` };
     }
-    if ((p.description as string).length > MAX_DESCRIPTION) {
+    if (charCount(p.description) > MAX_DESCRIPTION) {
       return { valid: false, error: `${prefix} - description exceeds ${MAX_DESCRIPTION} characters.` };
     }
   }
@@ -265,17 +300,22 @@ function validatePage(
   }
 
   // order
-  if (p.order !== undefined && p.order !== null && typeof p.order !== "number") {
-    return { valid: false, error: `${prefix} - order must be an integer.` };
+  if (p.order !== undefined && p.order !== null) {
+    if (!isInteger(p.order)) {
+      return { valid: false, error: `${prefix} - order must be an integer.` };
+    }
+    if (Math.abs(p.order) > MAX_ORDER) {
+      return { valid: false, error: `${prefix} - order must be between -${MAX_ORDER} and ${MAX_ORDER}.` };
+    }
   }
 
   // content
   if (p.content !== undefined && p.content !== null) {
-    if (typeof p.content !== "object") {
+    if (!isObject(p.content)) {
       return { valid: false, error: `${prefix} - content must be an object.` };
     }
-    const content = p.content as Record<string, unknown>;
-    if (content.components !== undefined) {
+    const content = p.content;
+    if (has(content, "components")) {
       const actionVal: ActionValidator = (comp, pfx) => validateGuideButton(comp, pfx, navigateTargets);
       const selectVal: ActionValidator = (comp, pfx) => validateGuideSelect(comp, pfx, navigateTargets);
       const r = validateComponentsList(content.components, actionVal, selectVal);
@@ -308,14 +348,18 @@ function validateGuideButton(
   prefix: string,
   navigateTargets: string[]
 ): ValidationResult {
+  if (!isObject(comp)) return { valid: false, error: `${prefix} - must be an object.` };
   const style = comp.style as string;
   if (!VALID_BUTTON_STYLES.has(style)) {
-    return { valid: false, error: `${prefix} - style "${style}" is invalid.` };
+    return {
+      valid: false,
+      error: `${prefix} - style "${shown(style)}" is invalid. Valid styles: ${[...VALID_BUTTON_STYLES].sort().join(", ")}.`,
+    };
   }
   if (typeof comp.label !== "string" || !comp.label) {
     return { valid: false, error: `${prefix} - label must be a non-empty string.` };
   }
-  if ((comp.label as string).length > 80) {
+  if (charCount(comp.label) > 80) {
     return { valid: false, error: `${prefix} - label exceeds 80 characters.` };
   }
   if (style === "link") {
@@ -335,12 +379,12 @@ function validateGuideButton(
     const idTarget = validateIdTarget(comp.action, comp.target as string, prefix);
     if (!idTarget.valid) return idTarget;
     const encoded = BUTTON_PREFIXES[comp.action as string] + (comp.target as string);
-    if (encoded.length > MAX_BUTTON_ID) {
+    if (charCount(encoded) > MAX_BUTTON_ID) {
       return {
         valid: false,
         error:
           `${prefix} - target "${truncLabel(comp.target as string)}" is too long: it makes a button id of ` +
-          `${encoded.length} characters; max is ${MAX_BUTTON_ID}. Use a shorter page id.`,
+          `${charCount(encoded)} characters; max is ${MAX_BUTTON_ID}. Use a shorter page id.`,
       };
     }
     if (comp.action === "navigate") {
@@ -356,22 +400,22 @@ function validateGuideSelect(
   navigateTargets: string[]
 ): ValidationResult {
   const optionValidator: ActionValidator = (opt, pfx) => {
-    if (typeof opt !== "object" || opt === null) return { valid: false, error: `${pfx} - must be an object.` };
+    if (!isObject(opt)) return { valid: false, error: `${pfx} - must be an object.` };
     if (typeof opt.label !== "string" || !opt.label) return { valid: false, error: `${pfx} - label must be a non-empty string.` };
-    if ((opt.label as string).length > 100) return { valid: false, error: `${pfx} - label exceeds 100 characters.` };
+    if (charCount(opt.label) > 100) return { valid: false, error: `${pfx} - label exceeds 100 characters.` };
     if (typeof opt.action !== "string" || !opt.action || !VALID_GUIDE_ACTIONS.has(opt.action as string)) {
-      return { valid: false, error: `${pfx} - action "${opt.action}" is not valid. Guide select options support: channel, house, navigate, role.` };
+      return { valid: false, error: `${pfx} - action "${shown(opt.action)}" is not valid. Guide select options support: channel, house, navigate, role.` };
     }
     if (typeof opt.target !== "string" || !opt.target) return { valid: false, error: `${pfx} - target is required for ${opt.action} options.` };
     const idTarget = validateIdTarget(opt.action, opt.target as string, pfx);
     if (!idTarget.valid) return idTarget;
     const value = `${opt.action}:${opt.target}`;
-    if (value.length > MAX_OPTION_VALUE) {
+    if (charCount(value) > MAX_OPTION_VALUE) {
       return {
         valid: false,
         error:
           `${pfx} - target "${truncLabel(opt.target as string)}" is too long: it makes an option value of ` +
-          `${value.length} characters; max is ${MAX_OPTION_VALUE}. Use a shorter page id.`,
+          `${charCount(value)} characters; max is ${MAX_OPTION_VALUE}. Use a shorter page id.`,
       };
     }
     if (opt.action === "navigate") {
@@ -379,7 +423,7 @@ function validateGuideSelect(
     }
     if (opt.description !== undefined && opt.description !== null) {
       if (typeof opt.description !== "string") return { valid: false, error: `${pfx} - description must be a string.` };
-      if ((opt.description as string).length > 100) return { valid: false, error: `${pfx} - description exceeds 100 characters.` };
+      if (charCount(opt.description) > 100) return { valid: false, error: `${pfx} - description exceeds 100 characters.` };
     }
     if (opt.emoji !== undefined && opt.emoji !== null && typeof opt.emoji !== "string") {
       return { valid: false, error: `${pfx} - emoji must be a string.` };

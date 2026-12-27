@@ -9,6 +9,11 @@ import {
   validateAccentColor,
   validateComponentsList,
   validateStringSelect,
+  charCount,
+  has,
+  isObject,
+  payloadSize,
+  shown,
   type ActionValidator,
   type ValidationResult,
 } from "./componentValidator";
@@ -19,13 +24,16 @@ const VALID_BUTTON_STYLES = new Set(["primary", "secondary", "success", "danger"
 const ALLOWED_TOP_LEVEL = new Set(["accent_color", "components", "responses"]);
 const ALLOWED_RESPONSE_KEYS = new Set(["id", "label", "accent_color", "components"]);
 
+// Mirrors _MAX_BOARD_BYTES in board_schema.py.
+const MAX_BOARD_BYTES = 128 * 1024;
 const MAX_RESPONSES = 25;
 const MAX_CUSTOM_ID = 100;
 
 // Mirrors _RESPONSE_ID_RE in board_schema.py.
 const RESPONSE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 
-const actionNames = Object.keys(BOARD_ACTIONS).sort().join(", ");
+const VALID_ACTIONS = new Set(Object.keys(BOARD_ACTIONS));
+const actionNames = [...VALID_ACTIONS].sort().join(", ");
 
 /** Mirrors board_actions.encode_custom_id so length checks measure the real string. */
 function encodeCustomId(action: string, target: string): string {
@@ -34,22 +42,27 @@ function encodeCustomId(action: string, target: string): string {
 }
 
 export function validateBoardSchema(data: unknown): ValidationResult {
-  if (typeof data !== "object" || data === null) {
+  if (!isObject(data)) {
     return { valid: false, error: "Top-level value must be a JSON object." };
   }
-  const d = data as Record<string, unknown>;
+  const d = data;
 
-  const unknown = Object.keys(d).filter((k) => !ALLOWED_TOP_LEVEL.has(k));
+  const size = payloadSize(d);
+  if (size > MAX_BOARD_BYTES) {
+    return { valid: false, error: `Board payload is too large (${size} bytes; max ${MAX_BOARD_BYTES}).` };
+  }
+
+  const unknown = Object.keys(d).filter((k) => has(d, k) && !ALLOWED_TOP_LEVEL.has(k));
   if (unknown.length) {
     return { valid: false, error: `Unknown top-level field(s): ${unknown.sort().join(", ")}.` };
   }
 
-  if ("accent_color" in d) {
+  if (has(d, "accent_color")) {
     const r = validateAccentColor(d.accent_color);
     if (!r.valid) return r;
   }
 
-  if (!("components" in d)) {
+  if (!has(d, "components")) {
     return { valid: false, error: 'Missing required field: "components".' };
   }
 
@@ -96,12 +109,12 @@ function collectResponseIds(responses: unknown): { result: ValidationResult; ids
   for (let i = 0; i < responses.length; i++) {
     const resp = responses[i];
     const prefix = `Response #${i + 1}`;
-    if (typeof resp !== "object" || resp === null || Array.isArray(resp)) {
+    if (!isObject(resp)) {
       return fail(`${prefix} - must be an object.`);
     }
-    const r = resp as Record<string, unknown>;
+    const r = resp;
 
-    const unknown = Object.keys(r).filter((k) => !ALLOWED_RESPONSE_KEYS.has(k));
+    const unknown = Object.keys(r).filter((k) => has(r, k) && !ALLOWED_RESPONSE_KEYS.has(k));
     if (unknown.length) return fail(`${prefix} - unknown field(s): ${unknown.sort().join(", ")}.`);
 
     const rid = r.id;
@@ -124,15 +137,15 @@ function collectResponseIds(responses: unknown): { result: ValidationResult; ids
 
     if (r.label !== undefined && r.label !== null) {
       if (typeof r.label !== "string") return fail(`${prefix} - label must be a string.`);
-      if (r.label.length > 100) return fail(`${prefix} - label exceeds 100 characters.`);
+      if (charCount(r.label) > 100) return fail(`${prefix} - label exceeds 100 characters.`);
     }
 
-    if ("accent_color" in r) {
+    if (has(r, "accent_color")) {
       const ac = validateAccentColor(r.accent_color);
       if (!ac.valid) return fail(`${prefix} - ${ac.error}`);
     }
 
-    if (!("components" in r)) {
+    if (!has(r, "components")) {
       return fail(`${prefix} - missing required field: "components".`);
     }
 
@@ -144,14 +157,18 @@ function collectResponseIds(responses: unknown): { result: ValidationResult; ids
 
 function makeButtonValidator(ids: Set<string>): ActionValidator {
   return (comp, prefix) => {
+    if (!isObject(comp)) return { valid: false, error: `${prefix} - must be an object.` };
     const style = comp.style as string;
     if (!VALID_BUTTON_STYLES.has(style)) {
-      return { valid: false, error: `${prefix} - style "${style}" is invalid.` };
+      return {
+        valid: false,
+        error: `${prefix} - style "${shown(style)}" is invalid. Valid styles: ${[...VALID_BUTTON_STYLES].sort().join(", ")}.`,
+      };
     }
     if (typeof comp.label !== "string" || !comp.label) {
       return { valid: false, error: `${prefix} - label must be a non-empty string.` };
     }
-    if ((comp.label as string).length > 80) {
+    if (charCount(comp.label) > 80) {
       return { valid: false, error: `${prefix} - label exceeds 80 characters.` };
     }
 
@@ -163,14 +180,20 @@ function makeButtonValidator(ids: Set<string>): ActionValidator {
         };
       }
       for (const forbidden of ["action", "target", "custom_id"]) {
-        if (forbidden in comp) {
+        if (has(comp, forbidden)) {
           return { valid: false, error: `${prefix} - link buttons must not have "${forbidden}".` };
         }
       }
       return { valid: true, error: "" };
     }
 
-    if ("url" in comp) {
+    if (has(comp, "custom_id")) {
+      return {
+        valid: false,
+        error: `${prefix} - has "custom_id" - use "action" and "target" instead. Valid actions: ${actionNames}.`,
+      };
+    }
+    if (has(comp, "url")) {
       return { valid: false, error: `${prefix} - non-link buttons must not have "url".` };
     }
     return validateActionTarget(comp, prefix, ids);
@@ -180,19 +203,23 @@ function makeButtonValidator(ids: Set<string>): ActionValidator {
 function makeSelectValidator(ids: Set<string>): ActionValidator {
   return (comp, prefix) => {
     const optionValidator: ActionValidator = (opt, pfx) => {
+      if (!isObject(opt)) return { valid: false, error: `${pfx} - must be an object.` };
       if (typeof opt.label !== "string" || !opt.label) {
         return { valid: false, error: `${pfx} - label must be a non-empty string.` };
       }
-      if ((opt.label as string).length > 100) {
+      if (charCount(opt.label) > 100) {
         return { valid: false, error: `${pfx} - label exceeds 100 characters.` };
       }
       if (opt.description !== undefined && opt.description !== null) {
         if (typeof opt.description !== "string") {
           return { valid: false, error: `${pfx} - description must be a string.` };
         }
-        if ((opt.description as string).length > 100) {
+        if (charCount(opt.description) > 100) {
           return { valid: false, error: `${pfx} - description exceeds 100 characters.` };
         }
+      }
+      if (opt.emoji !== undefined && opt.emoji !== null && typeof opt.emoji !== "string") {
+        return { valid: false, error: `${pfx} - emoji must be a string.` };
       }
       return validateActionTarget(opt, pfx, ids);
     };
@@ -212,7 +239,7 @@ function validateActionTarget(
   if (typeof action !== "string" || !action) {
     return { valid: false, error: `${prefix} - action is required. Valid actions: ${actionNames}.` };
   }
-  if (!(action in BOARD_ACTIONS)) {
+  if (!VALID_ACTIONS.has(action)) {
     return {
       valid: false,
       error: `${prefix} - action "${action}" is not a valid action. Valid actions: ${actionNames}.`,

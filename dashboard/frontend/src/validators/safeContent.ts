@@ -27,20 +27,38 @@ const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 // U+2060 word joiner, U+2066-9 bidi isolates, U+FEFF ZWNBSP/BOM.
 const INVISIBLE_CTRL = /[\u00AD\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/;
 
+// The regexes below are Python's own (utils/safe_content.py), whose \s, \b and ignore-case
+// know more characters than JavaScript's: S is Python's \s, END its \b after a letter, and
+// asPythonMatches folds the letters Python's ignore-case takes for an ASCII one
+// (and swaps the one accent mark, U+0345, that JavaScript's takes for a letter).
+export const PYTHON_SPACE =
+  "\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const S = `[${PYTHON_SPACE}]*`;
+const END = "(?![\\p{L}\\p{N}_])";
+
+function asPythonMatches(value: string): string {
+  return value.replace(/[\u0130\u0131]/g, "i").replace(/\u017f/g, "s").replace(/\u212a/g, "k")
+    .replace(/\u0345/g, "\u0301");
+}
+
 // Unsafe HTML tags (opening or closing). Multi-character, non-colliding names only.
-const UNSAFE_HTML_TAG =
-  /<\s*\/?\s*(?:script|style|iframe|object|embed|svg|img|link|meta|base|video|audio|source|math|template|xml|noscript|frame|frameset|applet)\b/i;
+const UNSAFE_HTML_TAG = new RegExp(
+  `<${S}/?${S}(?:script|style|iframe|object|embed|svg|img|link|meta|base|video|audio|source|math|` +
+    `template|xml|noscript|frame|frameset|applet)${END}`,
+  "iu",
+);
 // Inline event handlers: onerror=, onload=, onclick=, onmouseover=, …
-const EVENT_HANDLER = /(?:^|[\s/;])on[a-z]{3,}\s*=/i;
+const EVENT_HANDLER = new RegExp(`(?:^|[${PYTHON_SPACE}/;])on[a-z]{3,}${S}=`, "iu");
 // Dangerous URL schemes.
-const DANGEROUS_SCHEME = /(?:javascript|vbscript)\s*:|data\s*:\s*text\/html/i;
+const DANGEROUS_SCHEME = new RegExp(`(?:javascript|vbscript)${S}:|data${S}:${S}text/html`, "iu");
 
 /** Check a single string value for unsafe markup / control characters. */
 export function checkSafeString(value: string, path: string): ValidationResult {
   if (INVISIBLE_CTRL.test(value)) {
     return { valid: false, error: `${path} contains a disallowed invisible or bidirectional control character.` };
   }
-  if (UNSAFE_HTML_TAG.test(value) || EVENT_HANDLER.test(value) || DANGEROUS_SCHEME.test(value)) {
+  const text = asPythonMatches(value);
+  if (UNSAFE_HTML_TAG.test(text) || EVENT_HANDLER.test(text) || DANGEROUS_SCHEME.test(text)) {
     return { valid: false, error: `${path} contains disallowed HTML or script markup.` };
   }
   return OK;

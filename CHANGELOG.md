@@ -73,6 +73,9 @@
   you your choice may have gone through instead of telling you to try again.
 - Skip First Post now only ever skips the day you press it on. Before, switching Daily Questions
   off that day, or the bot being offline, could make a later question go missing.
+- The guide, info board and greeting builders now check your work the same way saving does, so
+  something the builder calls fine is no longer refused when you press Save. Text with emoji is no
+  longer called too long when it fits.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 

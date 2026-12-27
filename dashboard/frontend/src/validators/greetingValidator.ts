@@ -6,6 +6,11 @@ import {
   validateAccentColor,
   validateComponentsList,
   validateStringSelect,
+  charCount,
+  has,
+  isObject,
+  payloadSize,
+  shown,
   type ActionValidator,
   type ValidationResult,
 } from "./componentValidator";
@@ -13,7 +18,11 @@ import { checkNoDangerousContent } from "./safeContent";
 import { VALID_ACTIONS } from "../api/types";
 
 const VALID_BUTTON_STYLES = new Set(["primary", "secondary", "success", "danger", "link"]);
-const actionNames = Object.keys(VALID_ACTIONS);
+const ACTIONS = new Set(Object.keys(VALID_ACTIONS));
+const actionNames = [...ACTIONS].sort().join(", ");
+// Mirrors _MAX_GREETING_BYTES and _ALLOWED_TOP_LEVEL in greeting_schema.py.
+const MAX_GREETING_BYTES = 64 * 1024;
+const ALLOWED_TOP_LEVEL = new Set(["accent_color", "components"]);
 
 // Discord caps a custom_id and a select option value at 100 characters; a button id
 // also keeps room for the number the bot adds to a repeat ("~2"). Mirrors
@@ -36,17 +45,26 @@ function targetProblem(comp: Record<string, unknown>): string {
 }
 
 export function validateGreetingSchema(data: unknown): ValidationResult {
-  if (typeof data !== "object" || data === null) {
+  if (!isObject(data)) {
     return { valid: false, error: "Top-level value must be a JSON object." };
   }
-  const d = data as Record<string, unknown>;
+  const d = data;
 
-  if ("accent_color" in d) {
+  const size = payloadSize(d);
+  if (size > MAX_GREETING_BYTES) {
+    return { valid: false, error: `Greeting payload is too large (${size} bytes; max ${MAX_GREETING_BYTES}).` };
+  }
+  const unknown = Object.keys(d).filter((k) => has(d, k) && !ALLOWED_TOP_LEVEL.has(k));
+  if (unknown.length) {
+    return { valid: false, error: `Unknown top-level field(s): ${unknown.sort().join(", ")}.` };
+  }
+
+  if (has(d, "accent_color")) {
     const r = validateAccentColor(d.accent_color);
     if (!r.valid) return r;
   }
 
-  if (!("components" in d)) {
+  if (!has(d, "components")) {
     return { valid: false, error: 'Missing required field: "components".' };
   }
 
@@ -58,46 +76,57 @@ export function validateGreetingSchema(data: unknown): ValidationResult {
 }
 
 const validateGreetingButton: ActionValidator = (comp, prefix) => {
+  if (!isObject(comp)) return { valid: false, error: `${prefix} - must be an object.` };
   const style = comp.style as string;
   if (!VALID_BUTTON_STYLES.has(style)) {
-    return { valid: false, error: `${prefix} - style "${style}" is invalid.` };
+    return {
+      valid: false,
+      error: `${prefix} - style "${shown(style)}" is invalid. Valid styles: ${[...VALID_BUTTON_STYLES].sort().join(", ")}.`,
+    };
   }
   if (typeof comp.label !== "string" || !comp.label) {
     return { valid: false, error: `${prefix} - label must be a non-empty string.` };
   }
-  if ((comp.label as string).length > 80) {
+  if (charCount(comp.label) > 80) {
     return { valid: false, error: `${prefix} - label exceeds 80 characters.` };
   }
   if (style === "link") {
     if (typeof comp.url !== "string" || !(comp.url as string).startsWith("https://")) {
       return { valid: false, error: `${prefix} - url is required for link buttons and must start with https://.` };
     }
-    if ("action" in comp) return { valid: false, error: `${prefix} - link buttons must not have "action".` };
+    if (has(comp, "action")) return { valid: false, error: `${prefix} - link buttons must not have "action".` };
+    if (has(comp, "custom_id")) return { valid: false, error: `${prefix} - link buttons must not have "custom_id".` };
   } else {
+    if (has(comp, "custom_id")) {
+      return { valid: false, error: `${prefix} - has "custom_id" - use "action" instead. Valid actions: ${actionNames}.` };
+    }
     const action = comp.action as string;
     if (typeof action !== "string" || !action) {
       return { valid: false, error: `${prefix} - action is required for non-link buttons.` };
     }
-    if (!(action in VALID_ACTIONS)) {
-      return { valid: false, error: `${prefix} - action "${action}" is not valid. Valid: ${actionNames.sort().join(", ")}.` };
+    if (!ACTIONS.has(action)) {
+      return { valid: false, error: `${prefix} - action "${action}" is not a valid action. Valid actions: ${actionNames}.` };
     }
     const problem = targetProblem(comp);
     if (problem) return { valid: false, error: `${prefix} - ${problem}` };
     if (encodeAction(comp).length > MAX_BUTTON_ID) {
       return { valid: false, error: `${prefix} - encoded custom_id exceeds ${MAX_BUTTON_ID} characters.` };
     }
-    if ("url" in comp) return { valid: false, error: `${prefix} - non-link buttons must not have "url".` };
+    if (has(comp, "url")) return { valid: false, error: `${prefix} - non-link buttons must not have "url".` };
   }
   return { valid: true, error: "" };
 };
 
 const validateGreetingSelect: ActionValidator = (comp, prefix) => {
   const optionValidator: ActionValidator = (opt, pfx) => {
+    if (!isObject(opt)) return { valid: false, error: `${pfx} - must be an object.` };
     if (typeof opt.label !== "string" || !opt.label) return { valid: false, error: `${pfx} - label must be a non-empty string.` };
-    if ((opt.label as string).length > 100) return { valid: false, error: `${pfx} - label exceeds 100 characters.` };
+    if (charCount(opt.label) > 100) return { valid: false, error: `${pfx} - label exceeds 100 characters.` };
     const action = opt.action as string;
     if (typeof action !== "string" || !action) return { valid: false, error: `${pfx} - action is required.` };
-    if (!(action in VALID_ACTIONS)) return { valid: false, error: `${pfx} - action "${action}" is not valid.` };
+    if (!ACTIONS.has(action)) {
+      return { valid: false, error: `${pfx} - action "${action}" is not a valid action. Valid actions: ${actionNames}.` };
+    }
     const problem = targetProblem(opt);
     if (problem) return { valid: false, error: `${pfx} - ${problem}` };
     if (encodeAction(opt).length > MAX_OPTION_VALUE) {
@@ -105,7 +134,10 @@ const validateGreetingSelect: ActionValidator = (comp, prefix) => {
     }
     if (opt.description !== undefined && opt.description !== null) {
       if (typeof opt.description !== "string") return { valid: false, error: `${pfx} - description must be a string.` };
-      if ((opt.description as string).length > 100) return { valid: false, error: `${pfx} - description exceeds 100 characters.` };
+      if (charCount(opt.description) > 100) return { valid: false, error: `${pfx} - description exceeds 100 characters.` };
+    }
+    if (opt.emoji !== undefined && opt.emoji !== null && typeof opt.emoji !== "string") {
+      return { valid: false, error: `${pfx} - emoji must be a string.` };
     }
     return { valid: true, error: "" };
   };

@@ -34,30 +34,84 @@ const TYPE_LABELS: Record<string, string> = {
   separator: "Separator",
 };
 
-export function truncLabel(label: string, maxLen = 30): string {
-  if (label.length <= maxLen) return label;
-  return label.slice(0, maxLen - 3) + "...";
+// The checks below read a value as the bot reads the saved JSON. A key set to undefined is
+// never sent, so it counts as absent.
+
+/** A JSON object: an array is not one. */
+export function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** The key is in the saved JSON, a null included (Python's `key in data`). */
+export function has(obj: Record<string, unknown>, key: string): boolean {
+  return obj[key] !== undefined;
+}
+
+/** A whole number that is sent as one: JSON writes 1e21 and up as a float. */
+export function isInteger(value: unknown): value is number {
+  return Number.isInteger(value) && Math.abs(value as number) < 1e21;
+}
+
+/** A value inside a message, written as the bot's messages write it. */
+export function shown(value: unknown): string {
+  if (value === undefined || value === null) return "None";
+  if (typeof value === "boolean") return value ? "True" : "False";
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
+/** The size the bot measures a payload at: Python's json.dumps, with ", " and ": " between
+ *  items and every character outside printable ASCII written as \uXXXX. */
+export function payloadSize(value: unknown): number {
+  if (value === undefined || value === null) return 4;
+  if (typeof value === "boolean") return value ? 4 : 5;
+  if (typeof value === "string") {
+    let size = 2;
+    for (let i = 0; i < value.length; i++) {
+      const code = value.charCodeAt(i);
+      if (code === 34 || code === 92 || (code >= 8 && code <= 13 && code !== 11)) size += 2;
+      else size += code >= 32 && code < 127 ? 1 : 6;
+    }
+    return size;
+  }
+  if (Array.isArray(value)) {
+    return 2 + 2 * Math.max(0, value.length - 1) + value.reduce((sum: number, item) => sum + payloadSize(item), 0);
+  }
+  if (typeof value === "object") {
+    const items = Object.entries(value).filter(([, item]) => item !== undefined);
+    return 2 + 2 * Math.max(0, items.length - 1)
+      + items.reduce((sum, [key, item]) => sum + payloadSize(key) + 2 + payloadSize(item), 0);
+  }
+  return String(value).length;
+}
+
+export function truncLabel(label: string, maxLen = 30): string {
+  const chars = [...label];
+  if (chars.length <= maxLen) return label;
+  return chars.slice(0, maxLen - 3).join("") + "...";
+}
+
+const listed = (names: Set<string>) => [...names].sort().join(", ");
+
 function componentLabel(comp: unknown, idx: number): string {
-  if (typeof comp !== "object" || comp === null) return `Component #${idx + 1}`;
-  const c = comp as Record<string, unknown>;
-  const compType = (c.type as string) || "";
-  const typeName = TYPE_LABELS[compType] ?? (compType ? compType.charAt(0).toUpperCase() + compType.slice(1) : "Component");
+  if (!isObject(comp)) return `Component #${idx + 1}`;
+  const compType = typeof comp.type === "string" ? comp.type : "";
+  const typeName = Object.keys(TYPE_LABELS).includes(compType)
+    ? TYPE_LABELS[compType]
+    : compType.toLowerCase().replace(/[a-z]+/g, (word) => word[0].toUpperCase() + word.slice(1)) || "Component";
   return `${typeName} #${idx + 1}`;
 }
 
 function buttonLabel(btn: unknown, idx: number): string {
-  if (typeof btn === "object" && btn !== null) {
-    const label = (btn as Record<string, unknown>).label;
+  if (isObject(btn)) {
+    const label = btn.label;
     if (typeof label === "string" && label) return `Button "${truncLabel(label)}"`;
   }
   return `Button #${idx + 1}`;
 }
 
 function optionLabel(opt: unknown, idx: number): string {
-  if (typeof opt === "object" && opt !== null) {
-    const label = (opt as Record<string, unknown>).label;
+  if (isObject(opt)) {
+    const label = opt.label;
     if (typeof label === "string" && label) return `Option "${truncLabel(label)}"`;
   }
   return `Option #${idx + 1}`;
@@ -87,7 +141,7 @@ export function measureComponents(
       count += 1; // the accessory
       inner = comp.content as Record<string, unknown>[];
     } else if (comp.type === "action_row") {
-      count += "select" in comp ? 1 : (comp.buttons as unknown[]).length;
+      count += has(comp, "select") ? 1 : (comp.buttons as unknown[]).length;
     } else if (comp.type === "container") {
       inner = comp.components as Record<string, unknown>[];
     }
@@ -99,7 +153,7 @@ export function measureComponents(
 }
 
 export function validateAccentColor(value: unknown): ValidationResult {
-  if (typeof value === "number") {
+  if (isInteger(value)) {
     if (value >= 0 && value <= 16777215) return OK;
     return { valid: false, error: `accent_color integer ${value} is out of range (0-16777215).` };
   }
@@ -115,7 +169,7 @@ export function validateText(comp: Record<string, unknown>, prefix: string): Val
   if (typeof content !== "string" || !content) {
     return { valid: false, error: `${prefix} - content must be a non-empty string.` };
   }
-  if (content.length > 4000) {
+  if (charCount(content) > 4000) {
     return { valid: false, error: `${prefix} - content exceeds 4000 characters.` };
   }
   return OK;
@@ -127,21 +181,27 @@ export function validateThumbnail(comp: Record<string, unknown>, prefix: string)
     return { valid: false, error: `${prefix} - media must be a non-empty string.` };
   }
   if (media !== "member_avatar") {
-    return { valid: false, error: `${prefix} - media must be "member_avatar".` };
+    return {
+      valid: false,
+      error:
+        `${prefix} - media must be "member_avatar". Thumbnails do not support external URLs - ` +
+        `use a single-item media_gallery instead.`,
+    };
   }
   return OK;
 }
 
 function validateButtonStructure(comp: Record<string, unknown>, prefix: string): ValidationResult {
+  if (!isObject(comp)) return { valid: false, error: `${prefix} - must be an object.` };
   const style = comp.style as string;
   if (!VALID_BUTTON_STYLES.has(style)) {
-    return { valid: false, error: `${prefix} - style "${style}" is invalid. Valid: ${[...VALID_BUTTON_STYLES].sort().join(", ")}.` };
+    return { valid: false, error: `${prefix} - style "${shown(style)}" is invalid. Valid styles: ${listed(VALID_BUTTON_STYLES)}.` };
   }
   const label = comp.label;
   if (typeof label !== "string" || !label) {
     return { valid: false, error: `${prefix} - label must be a non-empty string.` };
   }
-  if (label.length > 80) {
+  if (charCount(label) > 80) {
     return { valid: false, error: `${prefix} - label exceeds 80 characters.` };
   }
   if (style === "link") {
@@ -154,20 +214,20 @@ function validateButtonStructure(comp: Record<string, unknown>, prefix: string):
 }
 
 function validateSelectOptionStructure(opt: unknown, prefix: string): ValidationResult {
-  if (typeof opt !== "object" || opt === null) {
+  if (!isObject(opt)) {
     return { valid: false, error: `${prefix} - must be an object.` };
   }
-  const o = opt as Record<string, unknown>;
+  const o = opt;
   const label = o.label;
   if (typeof label !== "string" || !label) {
     return { valid: false, error: `${prefix} - label must be a non-empty string.` };
   }
-  if (label.length > 100) {
+  if (charCount(label) > 100) {
     return { valid: false, error: `${prefix} - label exceeds 100 characters.` };
   }
   if (o.description !== undefined && o.description !== null) {
     if (typeof o.description !== "string") return { valid: false, error: `${prefix} - description must be a string.` };
-    if ((o.description as string).length > 100) return { valid: false, error: `${prefix} - description exceeds 100 characters.` };
+    if (charCount(o.description) > 100) return { valid: false, error: `${prefix} - description exceeds 100 characters.` };
   }
   if (o.emoji !== undefined && o.emoji !== null && typeof o.emoji !== "string") {
     return { valid: false, error: `${prefix} - emoji must be a string.` };
@@ -186,13 +246,13 @@ export function validateStringSelect(
   optionValidator?: ActionValidator,
   optionValue?: (opt: Record<string, unknown>) => string
 ): ValidationResult {
-  if (typeof comp !== "object" || comp === null) {
+  if (!isObject(comp)) {
     return { valid: false, error: `${prefix} - must be an object.` };
   }
-  const c = comp as Record<string, unknown>;
+  const c = comp;
   if (c.placeholder !== undefined && c.placeholder !== null) {
     if (typeof c.placeholder !== "string") return { valid: false, error: `${prefix} - placeholder must be a string.` };
-    if ((c.placeholder as string).length > 150) return { valid: false, error: `${prefix} - placeholder exceeds 150 characters.` };
+    if (charCount(c.placeholder) > 150) return { valid: false, error: `${prefix} - placeholder exceeds 150 characters.` };
   }
   const options = c.options;
   if (!Array.isArray(options) || options.length === 0) {
@@ -227,7 +287,7 @@ export function validateStringSelect(
   for (const field of ["min_values", "max_values"] as const) {
     const val = c[field];
     if (val !== undefined && val !== null) {
-      if (typeof val !== "number" || val < 1 || val > 25) {
+      if (!isInteger(val) || val < 1 || val > 25) {
         return { valid: false, error: `${prefix} - ${field} must be an integer between 1 and 25.` };
       }
     }
@@ -259,10 +319,10 @@ export function validateSection(
     return { valid: false, error: `${prefix} - content has ${content.length} items; max is 3.` };
   }
   for (let i = 0; i < content.length; i++) {
-    const item = content[i] as Record<string, unknown>;
+    const item = content[i] as unknown;
     const itemPrefix = `${prefix} -> Text #${i + 1}`;
-    if (typeof item !== "object" || item === null || item.type !== "text") {
-      return { valid: false, error: `${itemPrefix} - must be a text component.` };
+    if (!isObject(item) || item.type !== "text") {
+      return { valid: false, error: `${itemPrefix} - must be a text component ({"type": "text", ...}).` };
     }
     const r = validateText(item, itemPrefix);
     if (!r.valid) return r;
@@ -271,10 +331,10 @@ export function validateSection(
   if (accessory === undefined || accessory === null) {
     return { valid: false, error: `${prefix} - accessory is required.` };
   }
-  if (typeof accessory !== "object") {
+  if (!isObject(accessory)) {
     return { valid: false, error: `${prefix} -> Accessory - must be an object.` };
   }
-  const acc = accessory as Record<string, unknown>;
+  const acc = accessory;
   const accPrefix = `${prefix} -> Accessory`;
   if (acc.type === "thumbnail") return validateThumbnail(acc, accPrefix);
   if (acc.type === "button") {
@@ -282,7 +342,7 @@ export function validateSection(
       ? actionValidator(acc, accPrefix)
       : validateButtonStructure(acc, accPrefix);
   }
-  return { valid: false, error: `${accPrefix} - type "${acc.type}" is invalid; must be "thumbnail" or "button".` };
+  return { valid: false, error: `${accPrefix} - type "${shown(acc.type)}" is invalid; must be "thumbnail" or "button".` };
 }
 
 export function validateActionRow(
@@ -291,8 +351,8 @@ export function validateActionRow(
   actionValidator?: ActionValidator,
   selectValidator?: ActionValidator
 ): ValidationResult {
-  const hasButtons = "buttons" in comp;
-  const hasSelect = "select" in comp;
+  const hasButtons = has(comp, "buttons");
+  const hasSelect = has(comp, "select");
   if (hasButtons && hasSelect) {
     return {
       valid: false,
@@ -334,9 +394,9 @@ export function validateMediaGallery(comp: Record<string, unknown>, prefix: stri
     return { valid: false, error: `${prefix} - items has ${items.length} items; max is 10.` };
   }
   for (let i = 0; i < items.length; i++) {
-    const item = items[i] as Record<string, unknown>;
+    const item = items[i] as unknown;
     const itemPrefix = `${prefix} -> Image #${i + 1}`;
-    if (typeof item !== "object" || item === null) {
+    if (!isObject(item)) {
       return { valid: false, error: `${itemPrefix} - must be an object.` };
     }
     if (typeof item.media !== "string" || !(item.media as string).startsWith("https://")) {
@@ -344,9 +404,9 @@ export function validateMediaGallery(comp: Record<string, unknown>, prefix: stri
     }
     if (item.description !== undefined && item.description !== null) {
       if (typeof item.description !== "string") return { valid: false, error: `${itemPrefix} - description must be a string.` };
-      if ((item.description as string).length > 256) return { valid: false, error: `${itemPrefix} - description exceeds 256 characters.` };
+      if (charCount(item.description) > 256) return { valid: false, error: `${itemPrefix} - description exceeds 256 characters.` };
     }
-    if ("spoiler" in item && typeof item.spoiler !== "boolean") {
+    if (has(item, "spoiler") && typeof item.spoiler !== "boolean") {
       return { valid: false, error: `${itemPrefix} - spoiler must be a boolean.` };
     }
   }
@@ -359,11 +419,11 @@ export function validateContainer(
   actionValidator?: ActionValidator,
   selectValidator?: ActionValidator
 ): ValidationResult {
-  if ("accent_color" in comp) {
+  if (has(comp, "accent_color")) {
     const r = validateAccentColor(comp.accent_color);
     if (!r.valid) return { valid: false, error: `${prefix} - ${r.error}` };
   }
-  if ("spoiler" in comp && typeof comp.spoiler !== "boolean") {
+  if (has(comp, "spoiler") && typeof comp.spoiler !== "boolean") {
     return { valid: false, error: `${prefix} - spoiler must be a boolean.` };
   }
   const components = comp.components;
@@ -375,13 +435,16 @@ export function validateContainer(
   }
   const allowed = new Set(["separator", "text", "section", "action_row", "media_gallery"]);
   for (let i = 0; i < components.length; i++) {
-    const child = components[i] as Record<string, unknown>;
+    const child = components[i] as unknown;
     const childPrefix = `${prefix} -> ${componentLabel(child, i)}`;
-    if (typeof child !== "object" || child === null) {
+    if (!isObject(child)) {
       return { valid: false, error: `${childPrefix} - must be an object.` };
     }
     if (!allowed.has(child.type as string)) {
-      return { valid: false, error: `${childPrefix} - type "${child.type}" is invalid inside a container.` };
+      return {
+        valid: false,
+        error: `${childPrefix} - type "${shown(child.type)}" is invalid inside a container. Allowed: ${listed(allowed)}.`,
+      };
     }
     if (child.type === "separator") continue;
     const r = validateChildComponent(child, child.type as string, childPrefix, actionValidator, selectValidator);
@@ -414,12 +477,15 @@ export function validateTopLevelComponent(
   selectValidator?: ActionValidator
 ): ValidationResult {
   const prefix = componentLabel(comp, idx);
-  if (typeof comp !== "object" || comp === null) {
+  if (!isObject(comp)) {
     return { valid: false, error: `${prefix} - must be an object.` };
   }
-  const c = comp as Record<string, unknown>;
+  const c = comp;
   if (!VALID_TOP_LEVEL_TYPES.has(c.type as string)) {
-    return { valid: false, error: `${prefix} - type "${c.type}" is invalid.` };
+    return {
+      valid: false,
+      error: `${prefix} - type "${shown(c.type)}" is invalid. Top-level types: ${listed(VALID_TOP_LEVEL_TYPES)}.`,
+    };
   }
   if (c.type === "separator") return OK;
   return validateChildComponent(c, c.type as string, prefix, actionValidator, selectValidator);
