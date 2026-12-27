@@ -52,6 +52,8 @@
 - Changing a suggestion's status now tells you when its post could not be updated. The status
   itself is saved.
 - Change History now shows who changed a suggestion's status, from what to what.
+- Changing the Suggestion Channel no longer leaves older suggestions behind. Their posts still
+  update, and the panel's link opens the right channel.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 

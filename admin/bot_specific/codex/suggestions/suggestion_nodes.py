@@ -172,9 +172,9 @@ class _UpdateStatusSection(_Section):
         if not message_id:
             return None
         try:
-            channel_id = await SuggestionActions.get_suggestion_channel_id(self.guild.id)
+            channel_id = await SuggestionActions.get_post_channel_id(self.guild.id, doc, self.cog.bot)
         except Exception as e:
-            logger.warning("Could not read the suggestion channel for a post link: %s", e)
+            logger.warning("Could not find the channel of a suggestion for its post link: %s", e)
             return None
         if not channel_id:
             return None

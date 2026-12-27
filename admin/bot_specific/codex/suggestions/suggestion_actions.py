@@ -360,10 +360,35 @@ class SuggestionActions:
 
     @staticmethod
     async def get_suggestion_channel_id(guild_id: int) -> Optional[int]:
-        """The configured suggestion channel id, or None (for the link to a post)."""
+        """The configured suggestion channel id, or None."""
         config = await get_config(guild_id)
         channel_id = config.suggestions.get("channel_id")
         return int(channel_id) if channel_id else None
+
+    @staticmethod
+    async def get_post_channel_id(
+        guild_id: int, suggestion: Dict[str, Any], bot: discord.Client,
+    ) -> Optional[int]:
+        """The channel a suggestion's post is in, or None.
+
+        The setting can change after a suggestion was posted, so it is asked last: first
+        the channel stored with the post, then (a record from before that was stored) the
+        channel its discussion thread hangs off. A thread that cannot be read, a deleted
+        one included, leaves the setting."""
+        if suggestion.get("channel_id"):
+            return int(suggestion["channel_id"])
+        if suggestion.get("thread_id"):
+            try:
+                thread_id = int(suggestion["thread_id"])
+                # An archived thread is not in the bot's cache.
+                thread = bot.get_channel(thread_id) or await bot.fetch_channel(thread_id)
+                parent_id = getattr(thread, "parent_id", None)
+                if parent_id:
+                    return int(parent_id)
+            except Exception as e:
+                logger.info("Could not read thread %s to find its suggestion's channel: %s",
+                            suggestion["thread_id"], e)
+        return await SuggestionActions.get_suggestion_channel_id(guild_id)
 
     # -- Update Status ------------------------------------------------------
 
@@ -420,9 +445,10 @@ class SuggestionActions:
             if suggestion and suggestion.get("message_id"):
                 post_updated = False
                 try:
-                    sug_guild_id = suggestion.get("guild_id") or guild_id
-                    sug_config = await get_config(sug_guild_id)
-                    channel = bot.get_channel(sug_config.suggestions["channel_id"])
+                    channel_id = await SuggestionActions.get_post_channel_id(
+                        guild_id, suggestion, bot,
+                    )
+                    channel = bot.get_channel(channel_id) if channel_id else None
                     if channel:
                         message = await channel.fetch_message(int(suggestion["message_id"]))
                         if message and message.embeds:

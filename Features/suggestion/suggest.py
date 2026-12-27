@@ -1817,10 +1817,12 @@ class SuggestionCog(commands.Cog):
                 logger.info(f"Posted suggestion {suggestion_id} to suggestions channel (message {message.id})")
 
                 # Stored before the thread is tried: votes and status changes find the
-                # post through this id, whatever happens to the thread.
+                # post through these ids, whatever happens to the thread, and whichever
+                # channel the setting names by then.
                 await db_manager.suggestions_suggestions.update_one(
                     {"suggestion_id": suggestion_id},
-                    {"$set": {"message_id": str(message.id)}}
+                    {"$set": {"message_id": str(message.id),
+                              "channel_id": str(suggestions_channel.id)}}
                 )
 
                 try:
