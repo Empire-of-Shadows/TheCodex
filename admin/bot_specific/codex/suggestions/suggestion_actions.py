@@ -399,8 +399,11 @@ class SuggestionActions:
 
     @staticmethod
     async def get_suggestion_channel_id(guild_id: int) -> Optional[int]:
-        """The configured suggestion channel id, or None."""
+        """The configured suggestion channel id, or None. Raises when the settings could not
+        be read: the defaults that read answers would say no channel is set."""
         config = await get_config(guild_id)
+        if getattr(config, "_load_failed", False):
+            raise RuntimeError("the server's settings could not be read")
         channel_id = config.suggestions.get("channel_id")
         return int(channel_id) if channel_id else None
 

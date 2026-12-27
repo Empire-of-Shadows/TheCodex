@@ -65,6 +65,8 @@
   thread has been archived.
 - Updating a suggestion that was just deleted now says it no longer exists, instead of reporting
   it as updated.
+- The Suggestions status page now counts suggestions without a category under Other instead of
+  showing "None".
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 

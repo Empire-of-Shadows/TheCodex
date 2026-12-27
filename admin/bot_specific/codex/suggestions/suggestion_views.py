@@ -89,7 +89,11 @@ def format_suggestion_status(stats: Dict[str, Any], guild: discord.Guild) -> str
             sections.append("**Status Breakdown**\n" + "\n".join(status_lines))
 
     if category_breakdown:
-        cat_lines = [f"**{cat}:** {count}" for cat, count in category_breakdown.items() if count]
+        cat_counts: Dict[str, int] = {}
+        for cat, count in category_breakdown.items():
+            # A record with no category is Other, as everywhere else in this file.
+            cat_counts[cat or "Other"] = cat_counts.get(cat or "Other", 0) + count
+        cat_lines = [f"**{cat}:** {count}" for cat, count in cat_counts.items() if count]
         if cat_lines:
             sections.append("**Category Breakdown**\n" + "\n".join(cat_lines))
 
