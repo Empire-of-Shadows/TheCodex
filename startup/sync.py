@@ -29,6 +29,25 @@ logger = get_logger("Sync")
 COG_DIRECTORIES = ["./commands", "./admin", "./Features"]
 PRIORITY_COG_DIRECTORIES: list[str] = []
 
+# What the member snapshot (ServerData.Members) stores, beside the store's own updated_at:
+# the fields something reads, and the member's names and roles (owner ruling 2026-12-27).
+# The privacy policy, the Privacy page and /privacy list exactly these; a field added here
+# is stored about every member, so change those texts with it (test_privacy_texts.py).
+MEMBER_SNAPSHOT_FIELDS = (
+    "guild_id", "id", "username", "global_name", "display_name", "avatar_url", "roles",
+    "bot", "joined_at",
+)
+
+
+def guild_snapshot_config():
+    """The snapshot engine's settings for this bot: the fields above, and channels stored
+    without the members in them (who is in a voice channel, a permission set for a member)."""
+    from storage.discord import GuildSnapshotConfig
+
+    return GuildSnapshotConfig(
+        timezone="America/Chicago", member_fields=MEMBER_SNAPSHOT_FIELDS,
+        store_channel_members=False)
+
 
 async def load_cogs():
     """Load all cogs from the configured directories (engine loader)."""
@@ -70,10 +89,15 @@ async def attach_databases():
             failed_logs.append(f"{s}❌ db_manager → Error: {db_error}\n")
             raise  # Can't continue without db_manager
 
-        # Per-user data-collection opt-out. Account-wide (not per-guild) and read on
-        # every user-keyed write path, so it is a short-TTL cache rather than a query
-        # per event. ``is_opted_out(user_id, key)`` already ORs in the "all" master
-        # switch - no caller needs to check that separately.
+        # Per-user data-collection opt-out, account-wide (``features``) and per server
+        # (``guilds.<guild id>``). Read on every user-keyed write path, so it is a
+        # short-TTL cache rather than a query per event.
+        # ``is_opted_out(user_id, key, guild_id=)`` already ORs in the "all" master
+        # switch and, given the server, that server's own choices - so every caller
+        # must name the server it is acting in. A read that fails answers "opted out"
+        # (``unknown_opts_out``): while the choices are unknown, nothing is collected. For
+        # the next 15 s (the engine's ``unknown_window``) nobody else waits on the database
+        # that just failed either; then it is asked again.
         try:
             from storage.services import UserPreferenceCache
             privacy_prefs = UserPreferenceCache(
@@ -81,6 +105,7 @@ async def attach_databases():
                 flags_field="features",
                 keys=("wyr", "suggestions", "boosts", "member_snapshot"),
                 global_key="all",
+                unknown_opts_out=True,
             )
             result, is_success = await attach_attribute(bot, "privacy_prefs", privacy_prefs)
             (success_logs if is_success else failed_logs).append(result)
@@ -96,30 +121,47 @@ async def attach_databases():
 
         # Guild snapshot service (snapshots discord objects into the ServerData collections)
         try:
-            from storage.discord import create_guild_snapshot_service, GuildSnapshotConfig
+            from storage.discord import create_guild_snapshot_service
 
             privacy_collection = db_manager.get_collection_manager("settings_user_privacy")
 
             async def _snapshot_opt_outs(guild):
                 """Members who asked to be left out of the member snapshot.
 
-                One query per snapshot, not one per member. The opt-out is
-                account-wide, so the guild is not part of the filter; either the
-                member-snapshot flag or the "all" master switch is enough. The
-                engine logs and ignores a failure here, so a snapshot never breaks
-                because this could not be read.
+                One query per snapshot, not one per member. The rule is the
+                preference cache's own (``UserPreferenceCache.is_opted_out``): the
+                member-snapshot switch or the "all" master switch, account-wide or
+                for this server.
+
+                Fails CLOSED. The engine ignores a ``member_exclude`` that raises and
+                writes everyone, so a failed read is caught here and names every
+                member instead: that refresh writes nobody's row, and the next one
+                tries again. The ids are taken before the read, because the engine
+                built the rows before calling this and a member who leaves while the
+                read is under way is still among them.
                 """
-                docs = await privacy_collection.find_many(
-                    {"$or": [
-                        {"features.member_snapshot": True},
-                        {"features.all": True},
-                    ]},
-                    projection={"user_id": 1},
-                )
-                return {str(doc["user_id"]) for doc in docs if doc.get("user_id")}
+                everyone = {str(member.id) for member in guild.members}
+                server = f"guilds.{guild.id}"
+                try:
+                    docs = await privacy_collection.find_many(
+                        {"$or": [
+                            {"features.member_snapshot": True},
+                            {"features.all": True},
+                            {f"{server}.member_snapshot": True},
+                            {f"{server}.all": True},
+                        ]},
+                        projection={"user_id": 1},
+                    )
+                    return {str(doc["user_id"]) for doc in docs if doc.get("user_id")}
+                except Exception as e:
+                    logger.warning(
+                        f"Member snapshot of guild {guild.id} written for nobody: the privacy "
+                        f"choices could not be read ({type(e).__name__})"
+                    )
+                    return everyone
 
             guild_snapshots = create_guild_snapshot_service(
-                db_manager, config=GuildSnapshotConfig(timezone="America/Chicago"),
+                db_manager, config=guild_snapshot_config(),
                 member_exclude=_snapshot_opt_outs)
             result, is_success = await attach_attribute(bot, "guild_snapshots", guild_snapshots)
             (success_logs if is_success else failed_logs).append(result)

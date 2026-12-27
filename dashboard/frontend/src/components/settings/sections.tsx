@@ -1196,7 +1196,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
     delete_server_data: (t) => [
       block(
         <p style={{ margin: 0 }}>
-          This deletes everything TheCodex stores for this server: every setting, daily
+          This deletes what TheCodex stores for this server: every setting, daily
           questions, their votes and leaderboards, suggestions and their votes, the guide,
           the info board, color sets, booster and drop records, saved embed drafts, and the
           server's stored member, channel and usage records.
@@ -1206,8 +1206,9 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
         <p className="muted" style={{ margin: 0 }}>
           Every setting goes back to its default, so features switch off until they are set
           up again, and Panel Access Roles are cleared. Kept: the change history, each
-          member's own privacy choices, and messages already posted in Discord. It cannot
-          be undone.
+          member's own privacy choices, members' suggestion totals (they are counted per
+          account, not per server), questions moved to the shared question bank, and
+          messages already posted in Discord. It cannot be undone.
         </p>,
       ),
       block(

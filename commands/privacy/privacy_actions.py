@@ -130,6 +130,27 @@ async def _release_vote_tallies(db_manager: Any, votes: list[dict]) -> None:
             logger.warning("Could not reduce a WYR tally during erasure", exc_info=True)
 
 
+async def _name_server_on_other_votes(db_manager: Any, sugg_match: dict[str, Any]) -> None:
+    """Write the server's id on the votes on the suggestions about to be erased.
+
+    Other members' votes on them stay, and without the suggestion nothing says which
+    server they belong to, so that server's data wipe could no longer find them. Runs
+    BEFORE the suggestions are deleted; a failure stops the erasure there, so a second
+    try finds them still on file. Mirrors dashboard/services/user_data.py.
+    """
+    suggestions = await db_manager.get_collection_manager("suggestions_suggestions").find_many(
+        sugg_match, projection={"suggestion_id": 1, "guild_id": 1}
+    )
+    by_guild: dict[str, list[str]] = {}
+    for doc in suggestions:
+        if doc.get("suggestion_id") and doc.get("guild_id"):
+            by_guild.setdefault(str(doc["guild_id"]), []).append(doc["suggestion_id"])
+    for gid, ids in by_guild.items():
+        await db_manager.get_collection_manager("suggestions_votes").update_many(
+            {"suggestion_id": {"$in": ids}}, {"$set": {"guild_id": gid}}
+        )
+
+
 async def delete_user_data(
     bot: commands.Bot, user_id: int, guild_id: int | None
 ) -> dict[str, int]:
@@ -153,6 +174,10 @@ async def delete_user_data(
     if gid is not None:
         sugg_col = db_manager.get_collection_manager("suggestions_suggestions").collection
         scoped_ids = await sugg_col.distinct("suggestion_id", {"guild_id": gid})
+        # Suggestions their author erased: found through the votes left on them.
+        votes_col = db_manager.get_collection_manager("suggestions_votes").collection
+        erased_ids = await votes_col.distinct("suggestion_id", {"guild_id": gid})
+        scoped_ids = scoped_ids + [sid for sid in erased_ids if sid not in scoped_ids]
         sugg_vote_match["suggestion_id"] = {"$in": scoped_ids}
         sugg_notif_match["suggestion_id"] = {"$in": scoped_ids}
 
@@ -185,6 +210,7 @@ async def delete_user_data(
     deleted["suggestion_notifications"] = await db_manager.get_collection_manager(
         "suggestions_notification_queue"
     ).delete_many(sugg_notif_match)
+    await _name_server_on_other_votes(db_manager, _scoped())
     deleted["suggestions"] = await db_manager.get_collection_manager(
         "suggestions_suggestions"
     ).delete_many(_scoped())
@@ -207,6 +233,14 @@ async def delete_user_data(
     deleted["embed_drafts"] = await db_manager.get_collection_manager(
         "embed_drafts"
     ).delete_many(_scoped())
+    # The member's join and leave records, and their open guide messages: a guide whose
+    # session is gone turns into the "Guide closed" card on its next click.
+    deleted["member_events"] = await db_manager.get_collection_manager(
+        "serverdata_events"
+    ).delete_many(_scoped("data.user_id"))
+    deleted["guide_sessions"] = await db_manager.get_collection_manager(
+        "guide_sessions"
+    ).delete_many(_scoped("owner_id"))
 
     if guild_id is None:
         deleted["suggestion_stats"] = await db_manager.get_collection_manager(

@@ -325,8 +325,7 @@ TheHost's; unset means every house press reads as unavailable.
   (round G2b, 2026-12-23, `suggest.py` `_send_staff_copy`, feature `suggestions`, channel
   = the Admin Channel, `GUARDED_SENDS` in the scan test), because a copy refused in a
   channel nobody watches must reach the admin as an incident. It is a courtesy to staff:
-  it never raises and never fails the member's suggestion or the steps after it (the
-  forced-anonymous author audit), a refusal or a permission the cache shows missing is an
+  it never raises and never fails the member's suggestion or the steps after it, a refusal or a permission the cache shows missing is an
   incident, a 404, a 5xx or any other error is logged with the suggestion and server only,
   and it is sent once, never retried (a 5xx may have landed). Pinned by
   `test_round_g2b_codex.py`. The board and guide keep one incident PER ROLE (owner ruling
@@ -1162,6 +1161,64 @@ TheHost's; unset means every house press reads as unavailable.
   fails on a second scanner; `BOARD_ROLE_REMOVED` otherwise), so an older copy of an
   edited board cannot hand out a role the admin took off it. Pinned by
   `test_board_role_after_reset.py`.
+
+### Privacy: what the code promises (round of 2026-12-27, owner-approved after research)
+
+The Privacy page, the policy, `/privacy` and the README were rewritten to say exactly what
+the code does; `test_privacy_texts.py` and `test_privacy_texts_statements.py` pin them to
+the code (stored fields, time limits, the statements), so a behaviour change here fails
+until the texts follow. The rules behind them:
+
+- **Every privacy gate fails closed.** `bot.privacy_prefs` is built with
+  `unknown_opts_out=True` (`startup/sync.py`): a failed read, and a cache that never
+  attached, answer "opted out", and for 15 s after a failed read everyone without a cached
+  answer is answered so without a read. So "opted out" can mean "unknown": no member or
+  staff text may say the member chose it (the sentences read "Data collection is paused for
+  you, or Codex could not check your choices just now"). Test fakes with no cache need
+  `conftest.NothingPaused`. The member snapshot's filter (`_snapshot_opt_outs`) honours the
+  account-wide and the per-server choice, and on a failed read excludes every member, so
+  that refresh writes nobody.
+- **The member snapshot stores only `MEMBER_SNAPSHOT_FIELDS`** (`startup/sync.py`: ids,
+  names, avatar link, roles, bot, joined_at, plus the store's `updated_at`), and channel
+  rows hold no voice member lists and no member-specific overwrites. Changing the list
+  means changing the three privacy texts and writing a migration (the snapshot only
+  upserts). EmpiresWeb reads `id`, `guild_id`, `bot`, `updated_at` and `avatar_url` from it for its
+  public avatar strip, and reads `Settings.UserPrivacy` to leave paused members out; it takes
+  "current member" from the newest `updated_at`, so a writer that stamps ONE member's row
+  alone would break that.
+- **Nothing stores or logs who sent an anonymous suggestion while data collection is
+  paused for them** (owner ruling A): there is no author audit, the staff copy says the
+  author is not stored, and Submit Anyway on the similar-suggestions prompt reads the
+  choice again. A member who only ticks Anonymous is hidden from members and still named
+  on the staff copy; the form, option and confirmation say so. No `suggest.py` log line
+  names an anonymous sender, and `wyr_notify.py` logs no member id on its preference reads,
+  writes or the dismissal.
+- **Export and both erase paths** (`dashboard/services/user_data.py` and the separate copy
+  in `commands/privacy/privacy_actions.py`) cover `ServerData.Events` (`data.user_id`) and
+  `Guide.Sessions` (`owner_id`) too. An erased guide session closes that guide on its next
+  click.
+- **A vote names its server.** A new suggestion vote stores `guild_id` (text); an erasure
+  writes it onto other members' older votes before deleting the suggestions; the wipe (and
+  m19's `full_wipe`) finds votes through the server's suggestions and through votes naming
+  the server.
+- **A question promoted to the shared bank holds no `submitted_by`.** Nothing credits a
+  submitter.
+- **A departed member's snapshot row is deleted 184 days after its last refresh**
+  (`Features/NewMembers/tasks/departed_member_cleanup.py`, daily, production application
+  only, measured against that server's newest refresh, never a member still in the cache).
+  This is the one owner-approved exception to "data is never deleted from a server the bot
+  is in". 184, never lower: the overview's six calendar months can span 184 days.
+- **Whitelist unreadable after three tries: the kick stays** (owner ruling D), with its own
+  DM (a temporary problem, try again) and its own audit-log reason.
+- **Delete Server Data and the departed-server wipe keep** members' account-wide suggestion
+  totals (`suggestions_userstats`, no server field) and shared-bank questions, beside the
+  change history and privacy choices; the confirmation lists them.
+- **Migrations m26 to m29 are written and go AFTER the deploy** (the old build writes the
+  old shapes back): m26 unsets `submitted_by` on promoted questions, m27 deletes the
+  (`suggestions`, `anonymous_author`) audit entries, m28 deletes votes with no suggestion
+  and no server, m29 unsets the dropped snapshot fields. Each saves a rollback record that
+  holds member data: delete it once the result is confirmed. The texts are true of old
+  rows only once they have run.
 
 ### The embed builder
 

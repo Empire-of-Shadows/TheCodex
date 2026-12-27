@@ -123,19 +123,22 @@ VOTE_QUESTION_GONE_NOTICE = "This question is no longer open for votes."
 
 logger = get_logger("WYR")
 
-#: What an opted-out member is told when their vote is not saved.
+#: What a member is told when their vote is not saved: they paused data collection, or
+#: their choices could not be read (the check answers the same for both).
 OPTED_OUT_VOTE_NOTICE = (
-    "Your vote was not recorded. You have turned off data collection, so votes "
-    "cannot be saved against your account. You can turn it back on any time on "
-    "the privacy page of the dashboard."
+    "Your vote was not recorded. Data collection is paused for you, or Codex could "
+    "not check your choices just now. If you have not paused it, try again in a "
+    "minute. You can change your choices any time on the privacy page of the "
+    "dashboard."
 )
 
-#: What an opted-out member is told when they try to suggest a question.
+#: What a member is told, in either of those cases, when they try to suggest a question.
 OPTED_OUT_SUBMIT_NOTICE = (
     "Your question was not sent. Suggesting a question stores your Discord ID "
-    "with it so a moderator knows who to reply to, and you have turned off data "
-    "collection. You can turn it back on any time on the privacy page of the "
-    "dashboard."
+    "with it so a moderator knows who to reply to. Data collection is paused for "
+    "you, or Codex could not check your choices just now. If you have not paused "
+    "it, try again in a minute. You can change your choices any time on the "
+    "privacy page of the dashboard."
 )
 
 
@@ -244,10 +247,9 @@ async def _settle_vote_count(question_id, gid: str, key: dict) -> None:
 async def _opted_out(client, user_id, feature: str = "wyr", guild_id=None) -> bool:
     """Whether this member has turned off data collection for ``feature``.
 
-    Fails OPEN. If the preference cache never attached (its startup wiring
-    failed), voting and suggesting carry on exactly as they did before the
-    opt-out existed rather than every write path in the feature going dark.
-    ``is_opted_out`` already folds in the "all" master switch.
+    Fails CLOSED (owner ruling 2026-12-27): while the choices cannot be read, or
+    the preference cache never attached, the answer is "opted out" and nothing
+    is recorded. ``is_opted_out`` already folds in the "all" master switch.
 
     The id is coerced to ``str`` HERE, in the bot's own seam, because the
     preference document stores it the way this bot's dashboard writes it - as a
@@ -258,14 +260,12 @@ async def _opted_out(client, user_id, feature: str = "wyr", guild_id=None) -> bo
     """
     prefs = getattr(client, "privacy_prefs", None)
     if prefs is None:
-        return False
+        return True
     try:
         return await prefs.is_opted_out(str(user_id), feature, guild_id=guild_id)
     except Exception as e:
-        logger.error(
-            f"Could not read privacy preferences for {user_id}: {e}", exc_info=True
-        )
-        return False
+        logger.error(f"Could not read a member's privacy preferences ({type(e).__name__})")
+        return True
 
 
 def _format_wyr_string(template: str, question: dict, now: "datetime") -> str:
@@ -2697,8 +2697,8 @@ class WYRView(SupportAwareViewMixin, discord.ui.View):
                 # document, no per-option count, no leaderboard row.
                 if await _opted_out(interaction.client, interaction.user.id, "wyr", interaction.guild_id):
                     logger.info(
-                        f"Vote from {interaction.user} (ID: {interaction.user.id}) not "
-                        f"recorded: data collection is turned off for this member"
+                        "A vote was not recorded: the member paused data collection, or "
+                        "their choices could not be read"
                     )
                     await interaction.response.send_message(
                         OPTED_OUT_VOTE_NOTICE, ephemeral=True

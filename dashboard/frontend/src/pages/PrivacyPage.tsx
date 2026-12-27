@@ -24,7 +24,7 @@ import { formatError } from "../_engine/api/formatError";
  * Three things live here, and they do not share a scope, which is the one
  * thing the copy has to keep straight:
  *
- *   - Data collection opt-out is ACCOUNT-WIDE (every server using Codex) and
+ *   - The main switches are ACCOUNT-WIDE (every server using Codex) and
  *     FORWARD-ONLY. It never removes anything already stored.
  *   - Per-server choices are the same switches set for ONE server with /privacy
  *     in Discord. They are listed under their server and can be turned off or on
@@ -52,19 +52,19 @@ const FEATURES: { key: Feature; label: string; description: string }[] = [
     key: "suggestions",
     label: "Pause suggestions",
     description:
-      "Anything you suggest still posts, but always anonymously - no status messages, no record tied to you, and no editing it later - and your votes on other suggestions are acknowledged but not recorded.",
+      "Anything you suggest still posts, but always anonymously: nothing stored links it to you, server staff cannot see who sent it, and you get no status messages. Your votes on suggestions are not recorded.",
   },
   {
     key: "boosts",
     label: "Pause boost tracking",
     description:
-      "Codex stops recording when you boost a server, so new boosts will not show on your dashboard or in your export.",
+      "Codex stops recording when you boost a server, so new boosts will not show on your dashboard or in your boost history.",
   },
   {
     key: "member_snapshot",
     label: "Pause member snapshot",
     description:
-      "Codex stops keeping its cached copy of your server profile - your nickname, your roles and when you joined - which parts of the dashboard and the staff views read from.",
+      "Codex stops refreshing its copy of your server profile: your user ID, names, avatar link, roles, join date, whether the account is a bot, and when the copy was last refreshed. Your joins and departures are also left out of the server's 30-day record.",
   },
 ];
 
@@ -241,14 +241,35 @@ export default function PrivacyPage() {
         <div className="ov-grid">
           <Tile span={12} title="What Codex records about you">
             <p className="ov-body">
-              These switches stop Codex from recording anything new about you. They apply
-              to your account everywhere - in every server that uses Codex, not just one -
-              and take effect within about a minute.
+              These switches stop the optional records of the four features below. They
+              apply in every server that uses Codex and take effect within about a minute.
+              You can also set them for one server only: that choice adds to these.
             </p>
             <p className="ov-muted">
               They only stop future collection. Nothing already stored is removed by
               turning a switch on - use "Delete your data" below for that.
             </p>
+            <p className="ov-muted">Still stored while everything is paused:</p>
+            <ul className="ov-muted" style={{ margin: 0, paddingLeft: "1.1rem" }}>
+              <li>
+                What you create yourself: an unfinished embed, the right to edit an embed you
+                posted (kept for an hour and a quarter) and an open guide
+              </li>
+              <li>A short-lived anti-spam counter, if your account is new</li>
+              <li>Status messages about suggestions you sent under your name before</li>
+              <li>A whitelist entry, if staff add one</li>
+              <li>The log of admin actions you take</li>
+              <li>
+                Your ID in a server's own record, if you own the server
+              </li>
+              <li>Your ID in the change history, when staff take you off the whitelist</li>
+              <li>
+                Technical logs, which can hold your ID and name for a limited time, for
+                example when you join or leave
+              </li>
+              <li>Your login session, while you are signed in to the dashboard</li>
+              <li>These choices themselves</li>
+            </ul>
 
             <Rule />
 
@@ -265,7 +286,7 @@ export default function PrivacyPage() {
                   value={draft.all}
                   disabled={saving}
                   onChange={(v) => setFeature("all", v)}
-                  description="One switch for all four below. Codex keeps working for you, it just stops writing anything new down about you."
+                  description="One switch for all four below. It stops their optional records about you. What is still stored is listed above."
                 />
 
                 <Rule />
@@ -366,29 +387,45 @@ export default function PrivacyPage() {
         <div className="ov-grid">
           <Tile span={6} title="Export your data">
             <p className="ov-body">
-              Download a JSON file with everything Codex holds for you in {scopeLabel}:
+              Download a JSON file with these records about you in {scopeLabel}:
             </p>
             <ul className="ov-body" style={{ margin: 0, paddingLeft: "1.1rem" }}>
               <li>{DAILY_QUESTIONS} votes and the questions you submitted</li>
-              <li>Suggestions you sent and the votes you cast on other suggestions</li>
+              <li>
+                Suggestions you sent under your name, the status messages about them, and the
+                votes you cast on suggestions
+              </li>
               <li>Your notification preferences</li>
-              <li>Your member profile snapshots</li>
+              {!scopeGuild && (
+                <li>Your suggestion totals, which are counted across all servers</li>
+              )}
+              <li>Your server profile (the member snapshot)</li>
               <li>Your boost history</li>
+              <li>When you joined or left, kept for 30 days</li>
+              <li>Guides you have open right now</li>
               <li>
                 How many times the bot messaged you about joining with an account that is
                 too new, if a server removed you for that
               </li>
-              <li>Embeds you made that you can still edit, for an hour after making them</li>
+              <li>
+                Your right to edit an embed you posted. You can start an edit for one hour,
+                and the record is removed 15 minutes later
+              </li>
               <li>
                 An embed you started in the builder and have not posted yet, kept up to 24
                 hours after your last change
               </li>
               <li>Your whitelist entry, if staff added one</li>
               <li>Change history entries, if you have taken admin actions</li>
+              <li>Your data collection choices</li>
             </ul>
             <p className="ov-muted">
-              Suggestions you sent anonymously are not in the file - nothing links them to
-              you, so there is nothing to look up.
+              Not in the file: suggestions you sent anonymously, because the stored record
+              does not say who sent it, and your ID where it is part of a server's own
+              records, such as the server's record if you own the server, a question you
+              approved as staff, or a change history entry about staff taking you off the whitelist.
+              Technical logs and
+              your login session are not in it either.
             </p>
             <div className="admin-actions">
               <a
@@ -404,11 +441,17 @@ export default function PrivacyPage() {
           <Tile span={6} title="Delete your data">
             <p className="ov-body">
               Permanently removes your {DAILY_QUESTIONS} votes and question submissions,
-              your suggestions and suggestion votes, your notification preferences, your
-              member profile snapshots, your boost history, the count of new-account
-              messages the bot sent you, your right to edit embeds you just made and any
-              embed you started in the builder and have not posted yet in {scopeLabel}.
-              This cannot be undone.
+              the suggestions you sent under your name with their status messages, your
+              suggestion votes, your notification preferences, your server profile, your
+              boost history, your join and leave records, your open guides, the count of
+              new-account messages the bot sent you, your right to edit embeds you just made
+              and any embed you started in the builder and have not posted yet in{" "}
+              {scopeLabel}. This cannot be undone.
+            </p>
+            <p className="ov-muted">
+              Deleting does not stop collection. Your server profile is stored again the next
+              time the server's members are refreshed. To stop it, pause the member snapshot
+              above.
             </p>
 
             <Rule />
@@ -417,17 +460,42 @@ export default function PrivacyPage() {
             <ul className="ov-body" style={{ margin: 0, paddingLeft: "1.1rem" }}>
               <li>
                 Your whitelist entry, if staff added one. It is a moderation record staff
-                wrote, and it is also what grants your access, so only staff can remove it.
-                It is still included in your export.
+                wrote, and it is also what grants your access. Staff can end the access, but the
+                record stays until the server's data is deleted. It is included in your export.
               </li>
               <li>
                 Change history entries for admin actions you took, so a server keeps a complete
-                history of who changed what.
+                history of who changed what. Each is deleted after one year.
               </li>
               <li>
-                Suggestions you sent anonymously. Nothing links them to you, so they cannot
-                be found and removed.
+                Your ID where it is part of a server's own records: something you handled as
+                staff, such as a question you approved, the server's record if you own the server,
+                or a change history entry about staff taking you off the whitelist.
               </li>
+              <li>
+                Questions you submitted that staff approved. They stay in the server's question
+                bank without your ID.
+              </li>
+              <li>
+                Suggestions you sent anonymously. The stored record does not say who sent it,
+                so it cannot be found and removed.
+              </li>
+              <li>
+                Your login session, until you sign out or it expires.
+              </li>
+              <li>
+                Technical logs, which can hold your ID and name for a limited time.
+              </li>
+              <li>
+                Messages already posted in Discord. A suggestion's post, its thread and the
+                copy in the staff channel are not removed.
+              </li>
+              {scopeGuild && (
+                <li>
+                  Your suggestion totals. They are counted per account across servers, so only
+                  deleting for all servers removes them.
+                </li>
+              )}
               <li>
                 Your data collection choices above, so opting out survives an erasure.
               </li>
@@ -571,13 +639,9 @@ function DeleteConfirm({
           Delete your data in {scopeLabel}?
         </h2>
         <p id="privacy-delete-message" className="confirm-message">
-          This removes your {DAILY_QUESTIONS} votes and question submissions, your
-          suggestions and suggestion votes, your notification preferences, your member
-          profile snapshots, your boost history, the count of new-account messages the
-          bot sent you, your right to edit embeds you just made and any embed you started
-          in the builder and have not posted yet in {scopeLabel}. Your whitelist entry,
-          change history entries for admin actions, anonymous suggestions and your data
-          collection choices stay. This cannot be undone.
+          This removes the records listed under "Delete your data" in {scopeLabel}. What is
+          listed under "What stays behind" is kept, including messages already posted in
+          Discord. This cannot be undone.
         </p>
 
         <div className="eos-field">
@@ -607,7 +671,7 @@ function DeleteConfirm({
             Cancel
           </button>
           <button type="button" className="btn btn-danger" disabled={!armed} onClick={onConfirm}>
-            {deleting ? "Deleting..." : "Delete everything"}
+            {deleting ? "Deleting..." : "Delete my data"}
           </button>
         </div>
       </div>

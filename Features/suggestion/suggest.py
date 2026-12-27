@@ -132,11 +132,13 @@ def _keep_status_crest(message, embed, status: Optional[str]) -> bool:
 BROWSE_CATEGORY_OPTIONS = ["All"] + SUGGESTION_CATEGORIES
 BROWSE_STATUS_OPTIONS = ["All"] + SUGGESTION_STATUSES
 
-#: What an opted-out member is told when their vote is not saved.
+#: What a member is told when their vote is not saved: they paused data collection, or
+#: their choices could not be read (the check answers the same for both).
 OPTED_OUT_VOTE_NOTICE = (
-    "Your vote was not recorded. You have turned off data collection, so votes "
-    "cannot be saved against your account. You can turn it back on any time on "
-    "the privacy page of the dashboard."
+    "Your vote was not recorded. Data collection is paused for you, or Codex could "
+    "not check your choices just now. If you have not paused it, try again in a "
+    "minute. You can change your choices any time on the privacy page of the "
+    "dashboard."
 )
 
 #: What ``add_vote`` did, in its result's ``outcome``. Each is counted as its own
@@ -151,40 +153,12 @@ _VOTE_OUTCOME_METRICS = {
 }
 
 
-async def write_anonymous_author_audit(*, guild_id, suggestion_id: str, author) -> bool:
-    """Record who wrote a forced-anonymous suggestion, for staff to look up.
-
-    The admin-channel copy deliberately does NOT name an opted-out member - the
-    privacy page promises no record tied to them in the places other people
-    read. Moderation still has to be possible, so the link lives here instead:
-    one audit entry, findable by Suggestion ID, that an admin has to go looking
-    for rather than one that sits in a channel.
-
-    Best-effort by design (the engine ``AuditLog.log`` swallows its own errors
-    and returns False); the suggestion is already posted by the time this runs.
-    """
-    from admin.settings.bindings import _get_audit_log
-
-    return await _get_audit_log().log(
-        guild_id=str(guild_id),
-        actor_id=str(author.id),
-        actor_name=str(author),
-        section="suggestions",
-        key="anonymous_author",
-        entity_id=suggestion_id,
-        note=(
-            "Author of an anonymous suggestion. Withheld from the admin channel "
-            "because this member has turned off data collection."
-        ),
-    )
-
-
 async def _opted_out(client, user_id, guild_id=None) -> bool:
     """Whether this member has turned off data collection for suggestions.
 
-    Fails OPEN. If the preference cache never attached (its startup wiring
-    failed), suggestions behave exactly as they did before the opt-out existed
-    rather than every submission silently turning anonymous. ``is_opted_out``
+    Fails CLOSED (owner ruling 2026-12-27): while the choices cannot be read, or
+    the preference cache never attached, the answer is "opted out": a suggestion
+    still posts, anonymously, and a vote is not recorded. ``is_opted_out``
     already folds in the "all" master switch.
 
     The id is coerced to ``str`` here, in the bot's own seam: the preference
@@ -194,14 +168,13 @@ async def _opted_out(client, user_id, guild_id=None) -> bool:
     """
     prefs = getattr(client, "privacy_prefs", None)
     if prefs is None:
-        return False
+        return True
     try:
         return await prefs.is_opted_out(str(user_id), "suggestions", guild_id=guild_id)
     except Exception as e:
-        logger.error(
-            f"Could not read privacy preferences for {user_id}: {e}", exc_info=True
-        )
-        return False
+        # No id: the suggestion this was asked for may be an anonymous one.
+        logger.error(f"Could not read a member's privacy preferences ({type(e).__name__})")
+        return True
 
 
 class SuggestionView(SupportAwareViewMixin, discord.ui.View):
@@ -239,8 +212,8 @@ class SuggestionView(SupportAwareViewMixin, discord.ui.View):
             # is written: no vote row, no tally change, no user stats.
             if await _opted_out(interaction.client, user_id, interaction.guild_id):
                 logger.info(
-                    f"Vote from user {user_id} not recorded: data collection is "
-                    f"turned off for this member"
+                    "A suggestion vote was not recorded: the member paused data collection, "
+                    "or their choices could not be read"
                 )
                 await interaction.response.send_message(
                     OPTED_OUT_VOTE_NOTICE, ephemeral=True
@@ -272,7 +245,8 @@ class SuggestionView(SupportAwareViewMixin, discord.ui.View):
             logger.info(f"Processing {vote_type} vote from user {user_id} for suggestion {suggestion_id}")
 
             try:
-                result = await self.db_manager.add_vote(suggestion_id, user_id, vote_type)
+                result = await self.db_manager.add_vote(
+                    suggestion_id, user_id, vote_type, guild_id=interaction.guild_id)
 
                 if result["success"]:
                     logger.info(f"Vote processed successfully: {result['message']}")
@@ -412,7 +386,7 @@ class SuggestionModal(SupportAwareModalMixin, discord.ui.Modal):
             suggestion_text = f"**{self.title_input.value}**\n\n{self.description_input.value}\n\n**Use Case:** {self.use_case_input.value}\n\n**Priority:** {self.priority_input.value}"
 
             logger.info(
-                f"Template suggestion submitted by user {interaction.user.id} - Type: {self.template_type}, Length: {len(suggestion_text)} chars")
+                f"Template suggestion submitted - Type: {self.template_type}, Length: {len(suggestion_text)} chars")
 
             # Get the suggestion cog and call its suggest method
             cog = interaction.client.get_cog("SuggestionCog")
@@ -469,7 +443,7 @@ class SuggestionBuilderModal(SupportAwareModalMixin, discord.ui.Modal):
         self.builder.draft_description = self.description_input.value.strip()
         self.builder.draft_details = self.details_input.value.strip()
         logger.debug(
-            f"Builder draft updated by user {interaction.user.id} - title set: {bool(self.builder.draft_title)}")
+            f"Builder draft updated - title set: {bool(self.builder.draft_title)}")
         self.builder.render()
         await interaction.response.edit_message(view=self.builder)
 
@@ -515,9 +489,13 @@ class SuggestionBuilderView(SupportAwareViewMixin, discord.ui.LayoutView):
             f"**Description:** {description}\n"
             f"**Details:** {details}\n"
             f"**Category:** {self.category}\n"
-            f"**Anonymous:** {anon}\n\n"
+            f"**Anonymous:** {anon}\n"
+            "Anonymous hides your name from other members. Server staff can still see "
+            "who sent it. If you have paused data collection for suggestions, yours is "
+            "always anonymous and nothing records who sent it, so staff cannot see it "
+            "either.\n\n"
             "Use **Edit Details** to fill in your suggestion, pick a category, "
-            "toggle anonymity, then press **Submit**."
+            "turn Anonymous on or off, then press **Submit**."
         )
 
     def _compose_text(self) -> str:
@@ -558,7 +536,7 @@ class SuggestionBuilderView(SupportAwareViewMixin, discord.ui.LayoutView):
         edit_btn.callback = self._on_edit
 
         anon_btn = discord.ui.Button(
-            label="Anonymous: On" if self.anonymous else "Anonymous: Off",
+            label="Anonymous to members: On" if self.anonymous else "Anonymous to members: Off",
             style=discord.ButtonStyle.success if self.anonymous else discord.ButtonStyle.secondary,
             emoji="🕵️",
         )
@@ -607,13 +585,13 @@ class SuggestionBuilderView(SupportAwareViewMixin, discord.ui.LayoutView):
         values = interaction.data.get("values") if interaction.data else None
         if values:
             self.category = values[0]
-            logger.debug(f"Builder category set to {self.category} by user {interaction.user.id}")
+            logger.debug(f"Builder category set to {self.category}")
         self.render()
         await interaction.response.edit_message(view=self)
 
     async def _on_toggle_anon(self, interaction: discord.Interaction):
         self.anonymous = not self.anonymous
-        logger.debug(f"Builder anonymity toggled to {self.anonymous} by user {interaction.user.id}")
+        logger.debug(f"Builder anonymity toggled to {self.anonymous}")
         self.render()
         await interaction.response.edit_message(view=self)
 
@@ -630,7 +608,7 @@ class SuggestionBuilderView(SupportAwareViewMixin, discord.ui.LayoutView):
 
         suggestion_text = self._compose_text()
         logger.info(
-            f"Builder submission by user {interaction.user.id} - Category: {self.category}, "
+            f"Builder submission - Category: {self.category}, "
             f"Anonymous: {self.anonymous}, Length: {len(suggestion_text)} chars")
 
         # Close out the builder message, then run the normal processing path.
@@ -798,7 +776,7 @@ class SuggestionBrowserView(SupportAwareViewMixin, discord.ui.LayoutView):
         if self.mine:
             return (
                 "You have no suggestions matching these filters.\n"
-                "Anonymous suggestions are not linked to your account, so they never "
+                "Anonymous suggestions are stored without your account, so they never "
                 "show up here."
             )
         if self._has_filters():
@@ -1010,8 +988,13 @@ class SuggestionDatabaseManager:
                 logger.error(f"Error creating suggestion: {e}", exc_info=True)
                 raise
 
-    async def add_vote(self, suggestion_id: str, user_id: int, vote_type: str) -> Dict[str, Any]:
+    async def add_vote(self, suggestion_id: str, user_id: int, vote_type: str,
+                       guild_id: Optional[int] = None) -> Dict[str, Any]:
         """Add, change or take back a member's vote on a suggestion (a toggle).
+
+        A new vote stores the server it was cast in (``guild_id``, as text), so
+        a server wipe finds it even after the suggestion's author erased the
+        suggestion while its post stayed up in Discord.
 
         Each case is ONE conditional write whose filter states what it expects
         to find, so the stored vote decides and a second fast click can never
@@ -1058,7 +1041,10 @@ class SuggestionDatabaseManager:
 
                     # 3. No vote on file: add one.
                     try:
-                        await votes.create_one({**key, "vote_type": vote_type})
+                        vote = {**key, "vote_type": vote_type}
+                        if guild_id is not None:
+                            vote["guild_id"] = str(guild_id)
+                        await votes.create_one(vote)
                     except DuplicateKeyError:
                         # Another click by this member inserted first; decide
                         # again against the vote that is now on file.
@@ -1434,7 +1420,7 @@ class SuggestionCog(commands.Cog):
     @app_commands.guild_only()
     @app_commands.describe(
         suggestion_text="The text of your suggestion",
-        anonymous="Submit anonymously",
+        anonymous="Hide your name from members. Staff still see who sent it, unless you paused data collection",
         category="Category for your suggestion",
     )
     @app_commands.choices(
@@ -1462,11 +1448,12 @@ class SuggestionCog(commands.Cog):
           any category/anonymous options that were supplied.
         """
         if suggestion_text:
-            logger.info(
-                f"Suggestion submission by {interaction.user.id} - Category: {category}, Anonymous: {anonymous}")
+            # No member id on any line before the opt-out is known: an anonymous sender's
+            # id must not be in the log (``_process_suggestion`` names a named one).
+            logger.info(f"Suggestion submission - Category: {category}, Anonymous: {anonymous}")
             await self._process_suggestion(interaction, suggestion_text, anonymous, category)
         else:
-            logger.info(f"Interactive builder opened by {interaction.user.id}")
+            logger.info("Interactive builder opened")
             view = SuggestionBuilderView(
                 self,
                 interaction.user.id,
@@ -1594,8 +1581,11 @@ class SuggestionCog(commands.Cog):
             if forced_anonymous:
                 anonymous = True
 
+            # An anonymous sender's id is in no log line, whether they ticked it or it
+            # was forced: a line naming them beside the post would link the two.
+            who = "an anonymous member" if anonymous else f"user {user.id}"
             logger.info(
-                f"Processing suggestion from user {user.id} - Category: {category}, Anonymous: {anonymous}, Length: {len(suggestion_text)} chars")
+                f"Processing suggestion from {who} - Category: {category}, Anonymous: {anonymous}, Length: {len(suggestion_text)} chars")
 
             if not already_responded:
                 # Always ephemeral: the suggestion itself is posted to the suggestions
@@ -1604,7 +1594,7 @@ class SuggestionCog(commands.Cog):
                 await interaction.response.defer(ephemeral=True)
 
             if len(suggestion_text) > 2000:
-                logger.warning(f"Suggestion from user {user.id} rejected - too long ({len(suggestion_text)} chars)")
+                logger.warning(f"Suggestion from {who} rejected - too long ({len(suggestion_text)} chars)")
                 await interaction.followup.send(
                     "❌ Your suggestion is too long. Please keep it under 2000 characters.",
                     ephemeral=True
@@ -1619,7 +1609,7 @@ class SuggestionCog(commands.Cog):
             # Check for similar suggestions within this guild
             similar_suggestions = await self.db_manager.search_suggestions(suggestion_text[:50], limit=3, guild_id=interaction.guild.id)
             if similar_suggestions:
-                logger.info(f"Found {len(similar_suggestions)} similar suggestions for user {user.id}'s submission")
+                logger.info(f"Found {len(similar_suggestions)} similar suggestions for the submission of {who}")
                 similar_list = "\n".join([f"• {s['text'][:100]}..." for s in similar_suggestions[:3]])
                 embed = discord.Embed(
                     title="⚠️ Similar Suggestions Found",
@@ -1629,19 +1619,25 @@ class SuggestionCog(commands.Cog):
                 view = SupportAwarePlainView()
 
                 async def continue_anyway(interaction_inner):
-                    logger.info(f"User {user.id} chose to submit despite similar suggestions")
                     # Close the prompt first, so a second click cannot post it again.
                     view.stop()
                     await interaction_inner.response.edit_message(
                         content="Submitting your suggestion...", embed=None, view=None
                     )
+                    # Read again: the member may have paused data collection while the
+                    # prompt was open, and a posted name cannot be taken back.
+                    forced = forced_anonymous or await _opted_out(
+                        interaction.client, user.id, interaction.guild_id
+                    )
+                    sender = "an anonymous member" if forced else who
+                    logger.info(f"Submit chosen by {sender} despite similar suggestions")
                     await self._create_suggestion_post(
-                        interaction, suggestion_text, anonymous, category,
-                        forced_anonymous=forced_anonymous,
+                        interaction, suggestion_text, anonymous or forced, category,
+                        forced_anonymous=forced,
                     )
 
                 async def cancel_suggestion(interaction_inner):
-                    logger.info(f"User {user.id} cancelled submission after seeing similar suggestions")
+                    logger.info(f"Submission cancelled by {who} after seeing similar suggestions")
                     view.stop()
                     await interaction_inner.response.edit_message(
                         content="✅ Suggestion cancelled.", embed=None, view=None
@@ -1659,7 +1655,7 @@ class SuggestionCog(commands.Cog):
 
                 await interaction.followup.send(embed=embed, view=view, ephemeral=True)
             else:
-                logger.info(f"No similar suggestions found for user {user.id}'s submission, proceeding directly")
+                logger.info(f"No similar suggestions found for the submission of {who}, proceeding directly")
                 await self._create_suggestion_post(
                     interaction, suggestion_text, anonymous, category,
                     forced_anonymous=forced_anonymous,
@@ -1680,7 +1676,7 @@ class SuggestionCog(commands.Cog):
             return channel
 
         logger.warning(
-            f"Suggestion by {interaction.user.id} blocked - no usable suggestions "
+            "Suggestion blocked - no usable suggestions "
             f"channel in guild {interaction.guild.id}"
         )
         await send_setup_notice(
@@ -1774,17 +1770,16 @@ class SuggestionCog(commands.Cog):
                 admin_embed.add_field(name="Suggestion ID", value=suggestion_id, inline=False)
 
                 if forced_anonymous:
-                    # The member opted out of being linked to what they post, and
-                    # the privacy page tells them there is "no record tied to you".
-                    # The admin copy used to name them anyway, which made that a
-                    # false promise. Identity is not in the channel at all now; it
-                    # is written to the audit log below, so moderating an abusive
-                    # anonymous suggestion is a deliberate lookup rather than a
-                    # name sitting in a channel every admin can read.
-                    admin_embed.set_author(name="Anonymous (privacy opt-out)")
+                    # The member opted out of being linked to what they post (or
+                    # their choices could not be read, which counts the same), so
+                    # nothing anywhere holds who wrote this: not this copy, not the
+                    # change history, not a log line (owner ruling 2026-12-27; until
+                    # then the change history kept the author for a year).
+                    admin_embed.set_author(name="Anonymous (author not stored)")
                     admin_embed.set_footer(
-                        text="Author withheld. Look this Suggestion ID up in Change "
-                             "History on the dashboard if you need it."
+                        text="The author is not stored and cannot be looked up: this "
+                             "member has paused data collection, or their choices could "
+                             "not be checked when it was sent."
                     )
                 else:
                     user_avatar_url = user.avatar.url if user.avatar else None
@@ -1856,35 +1851,22 @@ class SuggestionCog(commands.Cog):
                 else:
                     logger.warning("Admin channel not found, admin copy not sent")
 
-                # The author of a forced-anonymous suggestion is withheld from the
-                # channel but recorded here, so an admin who needs it can look it
-                # up by Suggestion ID. Best-effort: a failed audit write must not
-                # cost the member their suggestion, which is already posted.
-                if forced_anonymous:
-                    try:
-                        await write_anonymous_author_audit(
-                            guild_id=interaction.guild_id,
-                            suggestion_id=suggestion_id,
-                            author=user,
-                        )
-                    except Exception as audit_error:
-                        logger.error(
-                            f"Failed to record the author of anonymous suggestion "
-                            f"{suggestion_id}: {audit_error}",
-                            exc_info=True,
-                        )
-
                 # Notify user
                 success_message = f"✅ Your {'anonymous ' if anonymous else ''}suggestion has been posted! (ID: {suggestion_id[:8]})"
                 if forced_anonymous:
                     success_message += (
-                        "\n\nIt was posted anonymously because you have turned off "
-                        "data collection, so it is not linked to your account. That "
+                        "\n\nIt was posted anonymously because data collection is "
+                        "paused for you, or Codex could not check your choices just "
+                        "now, so it is not linked to your account. That "
                         "means you will not get status updates by direct message, it "
                         "will not show up in your stats or under your own "
-                        "suggestions. You can turn data "
-                        "collection back on any time on the privacy page of the "
-                        "dashboard."
+                        "suggestions. You can change your choices any time on the "
+                        "privacy page of the dashboard."
+                    )
+                elif anonymous:
+                    success_message += (
+                        "\n\nYour name is hidden from other members. Server staff can "
+                        "still see who sent it."
                     )
 
                 if hasattr(interaction, 'followup'):
@@ -2056,10 +2038,10 @@ class SuggestionCog(commands.Cog):
         # It must reply on every path (after a defer too) and never raise.
         mark_error_handled(interaction)
         if isinstance(error, app_commands.errors.CommandOnCooldown):
-            logger.info(f"User {interaction.user.id} hit cooldown on suggestion command")
+            logger.info("A member hit the cooldown on the suggestion command")
             message = f"⏳ You're on cooldown! Please try again in {int(error.retry_after)} seconds."
         else:
-            logger.error(f"Unhandled error in suggestion command for user {interaction.user.id}: {error}",
+            logger.error(f"Unhandled error in suggestion command: {error}",
                          exc_info=True)
             message = f"❌ An unexpected error occurred. Please try again later.\n\n{SUPPORT_LINE}"
         try:

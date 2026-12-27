@@ -26,6 +26,7 @@ import discord
 
 from startup.bot import bot
 from storage.log import get_logger
+from storage.error_text import describe_error, traceback_for
 from Features.interaction_errors import SupportAwareViewMixin
 from commands.help.help_content import SUPPORT_LINE
 from storage.settings.collections import db_manager
@@ -51,8 +52,8 @@ UNSUBSCRIBE_LABEL = "🔕 Turn Off Pings"
 async def _opted_out(user_id, guild_id=None) -> bool:
     """Whether this member has turned off data collection for WYR.
 
-    Fails OPEN: if the preference cache never attached, prompts and preference
-    writes behave exactly as they did before the opt-out existed. Note that a
+    Fails CLOSED (owner ruling 2026-12-27): while the choices cannot be read, or
+    the preference cache never attached, the answer is "opted out". Note that a
     member who has opted out can still join and leave the ping role - that is
     Discord state, not something stored here - they simply get no prompt and
     nothing about them is written to the preferences collection.
@@ -64,14 +65,12 @@ async def _opted_out(user_id, guild_id=None) -> bool:
     """
     prefs = getattr(bot, "privacy_prefs", None)
     if prefs is None:
-        return False
+        return True
     try:
         return await prefs.is_opted_out(str(user_id), "wyr", guild_id=guild_id)
     except Exception as e:
-        logger.error(
-            f"Could not read privacy preferences for {user_id}: {e}", exc_info=True
-        )
-        return False
+        logger.error(f"Could not read a member's privacy preferences ({type(e).__name__})")
+        return True
 
 
 async def _not_available(
@@ -155,16 +154,19 @@ async def _get_prefs(guild_id: int, user_id: int) -> dict:
         )
         return doc or {}
     except Exception as e:
-        logger.error(f"Error reading WYR notify prefs for {user_id} in {guild_id}: {e}", exc_info=True)
+        logger.error(
+            f"Error reading a member's WYR notify prefs in {guild_id}: {describe_error(e)}",
+            exc_info=traceback_for(e))
         return {}
 
 
-async def _write_prefs(guild_id: int, user_id: int, changes: dict) -> None:
+async def _write_prefs(guild_id: int, user_id: int, changes: dict) -> bool:
+    """Store ``changes`` for this member. Returns whether they were stored."""
     # Nothing about an opted-out member is stored here. This is the single gate
     # for every write to the preferences collection, so the dismissal record and
     # the "last advertised" stamp are both covered by it.
     if await _opted_out(user_id, guild_id):
-        return
+        return False
 
     now = datetime.now(timezone.utc)
     try:
@@ -180,13 +182,18 @@ async def _write_prefs(guild_id: int, user_id: int, changes: dict) -> None:
             },
             upsert=True,
         )
+        return True
     except Exception as e:
-        logger.error(f"Error writing WYR notify prefs for {user_id} in {guild_id}: {e}", exc_info=True)
+        logger.error(
+            f"Error writing a member's WYR notify prefs in {guild_id}: {describe_error(e)}",
+            exc_info=traceback_for(e))
+        return False
 
 
-async def set_dismissed(guild_id: int, user_id: int, dismissed: bool = True) -> None:
-    """Remember that a member does (or no longer does) want to be left alone."""
-    await _write_prefs(guild_id, user_id, {"dismissed": dismissed})
+async def set_dismissed(guild_id: int, user_id: int, dismissed: bool = True) -> bool:
+    """Remember that a member does (or no longer does) want to be left alone. Returns
+    whether it was stored."""
+    return await _write_prefs(guild_id, user_id, {"dismissed": dismissed})
 
 
 def _as_utc(value) -> datetime | None:
@@ -421,11 +428,14 @@ class NotifyManageView(SupportAwareViewMixin, discord.ui.View):
         await apply_subscription(interaction, subscribe=False)
 
     async def _dismiss(self, interaction: discord.Interaction):
-        await set_dismissed(interaction.guild_id, interaction.user.id, True)
-        logger.info(f"{interaction.user} ({interaction.user.id}) dismissed the WYR notify prompt")
+        stored = await set_dismissed(interaction.guild_id, interaction.user.id, True)
+        logger.info("A member dismissed the WYR notify prompt")
         await _reply(
             interaction,
-            "Got it - I won't bring this up again. `/question notify` is there if you change your mind.",
+            "Got it - I won't bring this up again. `/question notify` is there if you change your mind."
+            if stored else
+            "Got it. Your answer was not saved, so I may ask again another time. "
+            "`/question notify` is there if you change your mind.",
             None,
         )
 

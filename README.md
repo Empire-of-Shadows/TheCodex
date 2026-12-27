@@ -84,7 +84,8 @@ question, and runs a suggestion box.
 
 ### Suggestions
 - `/suggest` posts an idea with four vote buttons and a discussion thread, and warns about
-  similar existing suggestions first. It can be anonymous.
+  similar existing suggestions first. The sender's name can be hidden from other members; server
+  staff still see it, unless the sender has paused data collection.
 - Statuses: Pending, Under Review, Approved, Implemented, Rejected, On Hold. The author gets a
   DM when the status changes.
 - `/suggestions` searches and filters them.
@@ -146,8 +147,10 @@ login as every Empire of Shadows site.
 
 ## Privacy
 
-- Members can opt out from the dashboard's Privacy page, and export or erase what is held about
-  them. Opted-out members cannot vote or submit.
+- Members can pause data collection from the dashboard's Privacy page or with `/privacy`, for every
+  server or for one, and export or erase what is held about them. A member who has paused it cannot
+  vote or submit a daily question. They can still post a suggestion: it is posted anonymously, and
+  nothing stored links it to them.
 - Command usage is counted in aggregate only, never per member.
 - The full policy covering every Empire of Shadows bot is at
   [eosofficial.club/privacy](https://eosofficial.club/privacy).

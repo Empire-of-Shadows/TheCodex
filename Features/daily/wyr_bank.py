@@ -45,7 +45,8 @@ Document shape::
       format: "wyr",
       text_key: "<sha256>",             # duplicate detection
       added_via: "admin",               # seed | admin | import | submission | owner
-      submitted_by / approved_by / approved_at / promoted_by / promoted_at,
+      submitted_by,                     # member submissions; removed on promotion
+      approved_by / approved_at / promoted_by / promoted_at,
       created_at,
       guilds: { "<gid>": {used_count, last_posted, vote_counts} }   # written by the cog
     }
@@ -569,6 +570,10 @@ class WYRBank:
         "the guild that privately owns this" - and the partial index over
         guild-scoped questions stays correct. The origin is preserved separately.
 
+        ``submitted_by`` is unset too: nothing credits the submitter, and a question
+        every server draws from has no reason to carry the id of the member who
+        first wrote it (owner, 2026-12-27; migration m26 cleared the earlier ones).
+
         ``guilds.<gid>.used_count`` is deliberately NOT reset: the origin guild
         has already seen this question, and least-used-first correctly puts it
         behind everything that server has not seen yet.
@@ -588,7 +593,7 @@ class WYRBank:
                     "promoted_by": str(actor_id),
                     "promoted_at": datetime.now(timezone.utc),
                 },
-                "$unset": {"guild_id": ""},
+                "$unset": {"guild_id": "", "submitted_by": ""},
             }
             if question.get("guild_id"):
                 update["$set"]["origin_guild_id"] = str(question["guild_id"])

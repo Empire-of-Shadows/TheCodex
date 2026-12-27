@@ -572,8 +572,8 @@ LAYOUT = Layout(entries=(
     # On the dashboard this is a pointer to the panel (owner ruling 2026-12-23): the
     # delete also clears the bot's memory, which only the bot process can do.
     Feature("delete_server_data", "Delete Server Data", sides=BOTH,
-            description=("Delete all of this server's stored data and put every setting back "
-                         "to its default.")),
+            description=("Delete this server's stored data and put every setting back to its "
+                         "default.")),
 ))
 
 

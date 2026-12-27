@@ -2,8 +2,8 @@
 Delete Server Data - the admin panel entry that empties this server's stored data.
 
 Owner-approved 2026-12-22. One entry in the Main Configurations group of
-``/admin panel``: it deletes everything this bot stores for the server the admin is
-in and puts every setting back to its default, so Would You Rather, New Members
+``/admin panel``: it deletes what this bot stores for the server the admin is in
+(what is kept is listed below) and puts every setting back to its default, so Would You Rather, New Members
 Processing, Member Suggestions, the Guide, the trackers and Panel Access Roles all end
 up off or unset. The bot stays in the server.
 
@@ -13,7 +13,9 @@ one list, and then sets the server up the way a rejoin does (default config, the
 handler's cache). So the rule "new stored state goes in the wipe" covers this entry
 too, with nothing to keep in step here. Kept, as the wipe keeps them: the admin audit
 log (``settings_audit_log``) and each member's own privacy choices
-(``settings_user_privacy``). Messages already posted in Discord are not removed.
+(``settings_user_privacy``). Members' suggestion totals (``suggestions_userstats``, one
+row per account across servers) and questions already promoted to the shared bank stay
+too. Messages already posted in Discord are not removed.
 
 The node is the engine's ``scoped_guild_action`` with ``runner=``, ``pre_check=`` and
 ``audit_action=`` (see ``admin/actions/structure/scoped.py``):
@@ -61,21 +63,23 @@ _STAY_OFF = ", ".join(label(path) for path in (
     "guide_settings"))
 
 CONFIRM_TEXT = (
-    "This deletes everything this bot stores for this server: every setting, daily "
+    "This deletes what this bot stores for this server: every setting, daily "
     "questions, their votes and leaderboards, suggestions and their votes, the guide, "
     "the info board, color sets, booster and drop records, saved embed drafts, and the "
     "server's stored member, channel and usage records.\n\n"
     "Every setting goes back to its default, so features switch off. "
     f"{_STAY_OFF} and {label('trackers')} stay off "
     f"until they are set up again, and {label('admin_roles')} are cleared.\n\n"
-    "Kept: the change history, each member's own privacy choices, and messages already "
-    "posted in Discord.\n\n"
+    "Kept: the change history, each member's own privacy choices, members' suggestion "
+    "totals (they are counted per account, not per server), questions moved to the shared "
+    "question bank, and messages already posted in Discord.\n\n"
     "This cannot be undone."
 )
 
 SUCCESS_TEXT = (
-    "Everything this bot stored for this server has been deleted and every setting is "
-    "back to its default. Features stay off until you set them up again."
+    "This server's stored data has been deleted, apart from what the confirmation listed as "
+    "kept, and every setting is back to its default. Features stay off until you set them up "
+    "again."
 )
 
 FAILURE_TEXT = (

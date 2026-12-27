@@ -67,9 +67,9 @@ class BoostTracker(commands.Cog):
     async def _opted_out(self, user_id, guild_id=None) -> bool:
         """Whether this member has turned off data collection for boosts.
 
-        Fails OPEN: if the preference cache never attached (its startup wiring
-        failed), boost tracking behaves exactly as it did before the opt-out
-        existed. ``is_opted_out`` already folds in the "all" master switch.
+        Fails CLOSED (owner ruling 2026-12-27): while the choices cannot be read,
+        or the preference cache never attached, the answer is "opted out" and no
+        boost is recorded. ``is_opted_out`` already folds in the "all" master switch.
 
         The id is coerced to ``str`` here, in the bot's own seam. The preference
         document stores it as a string like every other snowflake in codex, and
@@ -80,14 +80,12 @@ class BoostTracker(commands.Cog):
         """
         prefs = getattr(self.bot, "privacy_prefs", None)
         if prefs is None:
-            return False
+            return True
         try:
             return await prefs.is_opted_out(str(user_id), "boosts", guild_id=guild_id)
         except Exception as e:
-            logger.error(
-                f"Could not read privacy preferences for {user_id}: {e}", exc_info=True
-            )
-            return False
+            logger.error(f"Could not read a member's privacy preferences ({type(e).__name__})")
+            return True
 
     async def _reconcile_on_ready(self):
         """Sync the active-boosters collection with live Discord state after a restart.
@@ -226,8 +224,8 @@ class BoostTracker(commands.Cog):
             if before.premium_since and not after.premium_since:
                 await self._clear_active_booster(after.guild.id, after.id)
             logger.info(
-                f"Boost change for {after.id} in guild {after.guild.id} not tracked: "
-                f"data collection is turned off for this member"
+                f"A boost change in guild {after.guild.id} was not tracked: the member paused "
+                f"data collection, or their choices could not be read"
             )
             return
 

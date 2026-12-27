@@ -496,8 +496,9 @@ async def build_members(gid: str) -> dict:
     """``MembersOverview`` - snapshot totals, joins, departures and whitelist size.
 
     ``total`` comes from the guild snapshot rather than counting member rows:
-    the member snapshot only ever upserts, so rows for people who left are never
-    removed and counting them would over-report the server.
+    the member snapshot only ever upserts, so rows for people who left stay for
+    about six months (``Features/NewMembers/tasks/departed_member_cleanup.py``) and
+    counting them would over-report the server.
 
     Departures are inferred: every member present at the last refresh has a
     fresh ``updated_at`` (the engine stamps it on every write), while someone

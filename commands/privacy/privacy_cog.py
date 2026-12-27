@@ -33,7 +33,7 @@ _TOGGLES = (
     PrivacyToggleDef(
         key="all",
         label="Pause all data collection",
-        description="One switch covering all four features below. Codex keeps working, it just stops writing new data about you.",
+        description="One switch for all four features below. It stops their optional records about you.",
         is_master=True,
     ),
     PrivacyToggleDef(
@@ -44,7 +44,7 @@ _TOGGLES = (
     PrivacyToggleDef(
         key="suggestions",
         label="Pause suggestions",
-        description="Your suggestions post anonymously with no record tied to you, and your votes on other suggestions are not recorded.",
+        description="Your suggestions post anonymously and nothing stored links them to you, so staff cannot see who sent them either. Your votes on suggestions are not recorded.",
     ),
     PrivacyToggleDef(
         key="boosts",
@@ -54,7 +54,12 @@ _TOGGLES = (
     PrivacyToggleDef(
         key="member_snapshot",
         label="Pause member snapshot",
-        description="Codex stops caching your server profile (nickname, roles, and join date).",
+        description=(
+            "Codex stops refreshing its copy of your server profile: your user ID, names, avatar "
+            "link, roles, join date, whether the account is a bot, and when the copy was last "
+            "refreshed. "
+            "Your joins and departures are also left out of the server's 30-day record."
+        ),
     ),
 )
 
@@ -98,6 +103,8 @@ class PrivacyCog(commands.Cog):
                 + deleted.get("dm_limit_records", 0)
                 + deleted.get("embed_edit_rights", 0)
                 + deleted.get("embed_drafts", 0)
+                + deleted.get("member_events", 0)
+                + deleted.get("guide_sessions", 0)
             )
 
             lines = []
@@ -108,7 +115,7 @@ class PrivacyCog(commands.Cog):
             if boost_count:
                 lines.append(f"- {boost_count} boost history record(s)")
             if other_count:
-                lines.append(f"- {other_count} snapshot/utility record(s)")
+                lines.append(f"- {other_count} server profile, join/leave and short-lived record(s)")
 
             summary = "**Removed:**\n" + "\n".join(lines) if lines else ""
             return PrivacyDeleteResult(
@@ -121,28 +128,58 @@ class PrivacyCog(commands.Cog):
             bot_name="TheCodex",
             stored_summary=(
                 f"- {DAILY_QUESTIONS} votes, submissions, and notification preferences\n"
-                "- Named suggestions you sent and votes you cast on suggestions\n"
-                "- Member profile snapshots, boost history, and temporary utility records\n"
-                "- An embed you started in the builder and have not posted yet (kept for a day)"
+                "- Suggestions you sent under your name and the status messages about them, votes you "
+                "cast on suggestions, and totals of both\n"
+                "- Anonymous suggestions, without your ID. If you only tick Anonymous, server staff "
+                "still see you on their copy in the staff channel\n"
+                "- Your server profile, your boost history, and when you joined or left (join and "
+                "leave records are kept for 30 days)\n"
+                "- Short-lived records: an open guide, an unfinished embed (a day), your right to edit "
+                "an embed you posted (an hour and a quarter), and a counter of messages to new accounts\n"
+                "- Your whitelist entry if staff added one, admin actions you took (one year), and "
+                "your privacy choices\n"
+                "- Technical logs, which can hold your ID and name for a limited time"
             ),
             not_stored_summary=(
                 "- Your general messages or DMs\n"
-                "- Identity behind anonymous suggestions\n"
+                "- Who sent a suggestion while data collection was paused for them\n"
                 "- Personal information (email, IP, location)"
             ),
             toggles=_TOGGLES,
             toggles_intro=(
-                "Use the scope button below to choose **this server** or **all servers**. "
-                "Switches only stop future collection."
+                "Use the scope button below to choose **this server** or **all servers**. A choice "
+                "for one server adds to your choices for all servers. Switches stop future "
+                "collection and remove nothing already stored.\n"
+                "**Still stored while paused:** what you create yourself (an unfinished embed, the "
+                "right to edit an embed you posted, an open guide), a short-lived anti-spam counter "
+                "for new accounts, status messages about suggestions you sent under your name before, "
+                "a whitelist entry staff add, admin actions you take, these choices, your dashboard "
+                "login session, technical logs, and your ID in a server's own records: the server's "
+                "record if you own the server, and the change history when staff take you off the "
+                "whitelist."
             ),
             delete_summary=(
                 f"- {DAILY_QUESTIONS} votes, leaderboard rows, submissions, and notification preferences\n"
-                "- Named suggestions, suggestion votes, boost history, member snapshots, and temporary edit/DM records"
+                "- Suggestions sent under your name and their status messages, suggestion votes, boost "
+                "history, your server profile, join and leave records, open guides, unfinished embeds, "
+                "embed edit rights, and the new-account message counter\n"
+                "- Your suggestion totals, only when you delete for all servers (they are counted "
+                "per account, not per server)\n"
+                "Deleting does not stop collection: your server profile is stored again the next time "
+                "the server's members are refreshed. To stop it, pause it under Toggles."
             ),
             delete_keeps=(
-                "- Staff-authored whitelist entries and the change history of admin actions\n"
-                "- Anonymous suggestions (unlinkable by design)\n"
-                "- Your privacy switches above"
+                "- Whitelist entries staff wrote, and the change history of admin actions (one year)\n"
+                "- Your ID on records you handled as staff, such as a question you approved, in a "
+                "server's own record if you own the server, and in the change history if staff took "
+                "you off the whitelist\n"
+                "- Questions you submitted that staff approved, without your ID\n"
+                "- Anonymous suggestions: the stored record does not say who sent it, so it cannot "
+                "be found\n"
+                "- Messages already posted in Discord, including a suggestion post, its thread and "
+                "the staff copy\n"
+                "- Your privacy choices, your dashboard login session, and technical logs (kept for a "
+                "limited time)"
             ),
             dashboard_url=f"{DASHBOARD_URL}/me/privacy",
             get_toggles=_get_toggles,

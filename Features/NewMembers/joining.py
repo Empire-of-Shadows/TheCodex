@@ -659,15 +659,20 @@ class GuildEventHandler:
             return
 
         if guild_config.new_members["auto_kick"] and account_age.days < guild_config.new_members["account_age_requirement_days"]:
+            # Set when the whitelist could not be read at all: the account is still kicked
+            # (owner ruling 2026-12-27), but it and the admin are told the real reason.
+            whitelist_unreadable = False
             # Check if user is whitelisted before kicking: the whitelist runs while a
             # Whitelist Role is set (an id, or a name that is not blank; owner ruling
             # 2026-12-22, there is no Whitelist System switch)
             if whitelist_is_on(guild_config.new_members):
                 from storage.settings.collections import db_manager
+                whitelist_read = False
                 try:
                     whitelist_collection = db_manager.get_collection_manager('serverdata_whitelist')
                     whitelist_entry = await self._find_whitelist_entry(
                         guild.id, member.id, whitelist_collection)
+                    whitelist_read = True
 
                     if whitelist_entry:
                         # User is whitelisted - allow them to join and assign role
@@ -693,8 +698,16 @@ class GuildEventHandler:
                                 self.logger.error(f"Error sending greeting message: {e}\n")
                         return  # Exit early, don't kick
                 except Exception as whitelist_error:
-                    self.logger.error(f"\n{s}Error checking whitelist: {whitelist_error}\n", exc_info=True)
                     # Continue with normal flow if whitelist check fails
+                    whitelist_unreadable = not whitelist_read
+                    if whitelist_unreadable:
+                        self.logger.error(
+                            f"Whitelist of guild {guild.id} could not be read "
+                            f"({type(whitelist_error).__name__}); a new account is kicked "
+                            f"without knowing whether it is on it"
+                        )
+                    else:
+                        self.logger.error(f"\n{s}Error checking whitelist: {whitelist_error}\n", exc_info=True)
 
             # Account is too new. The kick is the priority: every millisecond
             # before it is a window where the new account can read channels, so
@@ -706,13 +719,21 @@ class GuildEventHandler:
             can_dm, reason = await self.can_send_dm(
                 member, guild_config.new_members["account_age_requirement_days"])
             if can_dm:
-                try:
-                    await member.send(
+                if whitelist_unreadable:
+                    # The account may well be on the list, so "too new" would be wrong.
+                    notice = (
+                        f"You could not join {guild.name} just now. There was a temporary problem "
+                        f"checking the server's approved list. Please try joining again in a little while."
+                    )
+                else:
+                    notice = (
                         f"Hey {member.name}! 👋\n\n"
                         f"Unfortunately, your Discord account is too new to join our server (created {account_age.days} days ago).\n"
                         f"We require accounts to be at least {guild_config.new_members['account_age_requirement_days']} days old to help prevent spam and protect our community.\n\n"
                         f"You're welcome to try again once your account is older. Thanks for understanding! 🙏"
                     )
+                try:
+                    await member.send(notice)
                     await self.record_dm_sent(member)
                     self.logger.info(f"\n{s}Sent DM to {member} about new account restriction.\n")
                 except discord.Forbidden:
@@ -731,12 +752,16 @@ class GuildEventHandler:
             # the incident record or clear is written in the background
             # (defer_incidents) so the kick never waits on the database. A skip or
             # Discord's refusal is logged as Forbidden always was.
+            kick_reason = (f"Account too new ({account_age.days} days old, requires "
+                           f"{guild_config.new_members['account_age_requirement_days']})")
+            if whitelist_unreadable:
+                # Read by the admins in the server's own audit log, beside the kick.
+                kick_reason += (". The whitelist could not be checked because of a temporary "
+                                "problem, so this member may be on it")
             try:
                 kicked = await guarded(
                     guild, "new_members_auto_kick",
-                    lambda: member.kick(
-                        reason=f"Account too new ({account_age.days} days old, requires {guild_config.new_members['account_age_requirement_days']})"
-                    ),
+                    lambda: member.kick(reason=kick_reason),
                     where="auto-kick on join", defer_incidents=True,
                 )
                 if kicked.refused:
@@ -1734,6 +1759,14 @@ class GuildEventHandler:
             suggestion_ids = await col("suggestions_suggestions").collection.distinct(
                 "suggestion_id", {"guild_id": gid_str}
             )
+            # A suggestion its author erased is gone, but the votes other members cast on
+            # it were given this server's id at that moment (both privacy erasures do it),
+            # so its id is still found through them. Matching by suggestion id, not by that
+            # field, also takes a vote cast on the old post after the erasure.
+            erased_ids = await col("suggestions_votes").collection.distinct(
+                "suggestion_id", {"guild_id": gid_str}
+            )
+            suggestion_ids = suggestion_ids + [i for i in erased_ids if i not in suggestion_ids]
             if suggestion_ids:
                 totals["suggestions_votes"] = await col("suggestions_votes").delete_many(
                     {"suggestion_id": {"$in": suggestion_ids}}
@@ -1890,20 +1923,20 @@ async def _event_opted_out(user_id, guild_id=None) -> bool:
     needs no new toggle on the privacy page, and needs no change to the published
     policy - all three of which would be true in reverse for a new key.
 
-    Fails OPEN, matching every other privacy gate in this bot: if the preference
-    cache never attached, event logging behaves as it did before opt-outs
-    existed. ``is_opted_out`` already folds in the "all" master switch.
+    Fails CLOSED, matching every other privacy gate in this bot (owner ruling
+    2026-12-27): while the choices cannot be read, or the preference cache never
+    attached, the answer is "opted out" and no join or departure is logged.
+    ``is_opted_out`` already folds in the "all" master switch.
     """
     prefs = getattr(guild_handler.bot, "privacy_prefs", None)
     if prefs is None:
-        return False
+        return True
     try:
         return await prefs.is_opted_out(str(user_id), "member_snapshot", guild_id=guild_id)
     except Exception as e:
         guild_handler.logger.error(
-            f"Could not read privacy preferences for {user_id}: {e}", exc_info=True
-        )
-        return False
+            f"Could not read a member's privacy preferences ({type(e).__name__})")
+        return True
 
 
 async def on_interaction(interaction: discord.Interaction):

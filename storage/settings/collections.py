@@ -258,7 +258,12 @@ COLLECTIONS: dict[str, CollectionConfig] = {
         indexes=[
             IndexModel([('suggestion_id', 1), ('user_id', 1)], unique=True),
             IndexModel([('suggestion_id', 1)]),
-            IndexModel([('user_id', 1), ('created_at', -1)])
+            IndexModel([('user_id', 1), ('created_at', -1)]),
+            # A new vote stores `guild_id`; one cast before 2026-12-27 does not (its
+            # suggestion names the server). When a suggestion's author erases it, the older
+            # votes other members cast on it are given `guild_id`, so that server's wipe
+            # still finds them.
+            IndexModel([('guild_id', 1)], name='vote_guild_lookup', sparse=True),
         ]
     ),
 
@@ -390,6 +395,10 @@ COLLECTIONS: dict[str, CollectionConfig] = {
         indexes=[
             IndexModel([('guild_id', 1), ('id', 1)], unique=True, name='guild_member_unique'),
             IndexModel([('guild_id', 1), ('bot', 1)], name='guild_bot'),
+            # The daily sweep of departed members' rows (Features/NewMembers/tasks/
+            # departed_member_cleanup.py): a server's newest refresh, and the rows a
+            # long way behind it. The dashboard overview reads both the same way.
+            IndexModel([('guild_id', 1), ('updated_at', -1)], name='guild_updated_desc'),
         ]
     ),
 
@@ -452,6 +461,9 @@ COLLECTIONS: dict[str, CollectionConfig] = {
         indexes=[
             # SnapshotEventLog keys events off the stamped created_at datetime.
             IndexModel([('guild_id', 1), ('created_at', -1)], name='guild_created_desc'),
+            # One member's join and leave records, for their export and erasure (role and
+            # channel records name no member, so they are not in this index).
+            IndexModel([('data.user_id', 1)], name='event_member_lookup', sparse=True),
             # Auto-expire events after 30 days (replaces the old manual event pruning).
             IndexModel([('created_at', 1)], name='created_at_ttl', expireAfterSeconds=2592000),
         ]
@@ -578,10 +590,12 @@ COLLECTIONS: dict[str, CollectionConfig] = {
         ]
     ),
 
-    # Per-user data-collection opt-out. Account-wide, NOT per-guild: one
-    # document per person, holding a feature flag map plus the `all` master
-    # switch. A missing document (or a missing key) means the member has not
-    # opted out of anything, so every read path can treat absence as consent.
+    # Per-user data-collection opt-out: one document per person, holding the
+    # account-wide switches (`features`) and the ones set for a single server
+    # (`guilds.<guild id>`), each a feature flag map plus the `all` master
+    # switch. A reader acting in a server must honour both maps. A missing
+    # document (or a missing key) means the member has not opted out of
+    # anything, so every read path can treat absence as consent.
     # Forward-only - opting out stops future collection and never deletes what
     # was already stored.
     'settings_user_privacy': CollectionConfig(

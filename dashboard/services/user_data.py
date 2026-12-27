@@ -18,6 +18,11 @@ Guild-scoped, keyed by ``user_id``:
     the embed builder, kept 24 hours after the member's last change
     All three expire on their own (TTL), and all three are still exported and erased
     like the rest: a member asking for erasure does not wait for a timer.
+  - ServerData.Events            (data.user_id, guild_id) - the member's join and leave
+    records, kept 30 days (TTL). Role and channel records name no member.
+  - Guide.Sessions               (owner_id, guild_id) - the member's open guide messages,
+    each closed about 10 minutes after its last use. A guide whose session was erased
+    turns into the "Guide closed" card on its next click.
 
 Server-level only, holding nothing about any member (so neither exported nor
 erased here; the server wipe removes them): Daily.WYR_Schedule (the server's
@@ -30,7 +35,8 @@ Guild-scoped but keyed by the ACTOR rather than the subject:
   - Settings.AuditLog            (actor_id, guild_id) - EXPORT ONLY, see below
 
 Not guild-scoped at all (join through ``suggestion_id`` to scope them):
-  - Suggestions.Votes            (user_id, suggestion_id)
+  - Suggestions.Votes            (user_id, suggestion_id) - plus guild_id once the
+    suggestion was erased by its author, see ``_name_server_on_other_votes``
   - Suggestions.NotificationQueue(user_id, suggestion_id)
 
 Account-wide, no guild dimension:
@@ -39,7 +45,9 @@ Account-wide, no guild dimension:
 
 Shared content carrying the user only as attribution:
   - Daily.WYR                    (submitted_by) - the question bank. The question
-    belongs to the server, so a delete only strips the attribution.
+    belongs to the server, so a delete only strips the attribution. A question moved
+    to the shared bank loses it at that moment (since 2026-12-27; migration m26
+    clears the ones moved before).
 
 What is deliberately NOT deleted (owner rulings):
   - ServerData.Whitelist - a staff-authored moderation record. Exported so the
@@ -167,18 +175,46 @@ async def _guild_suggestion_ids(guild_id: int) -> list[str]:
     the whole guild's suggestions and not only the user's, because a member votes
     on other people's suggestions too. Restricting to ids the guild actually holds
     is what stops a scoped delete reaching into another server.
+
+    A suggestion its author erased is gone, but the votes other members cast on it
+    were given the server's id at that moment (``_name_server_on_other_votes``), so
+    its id is still found through them.
     """
-    return await db.suggestions_suggestions().distinct(
-        "suggestion_id", {"guild_id": str(guild_id)}
-    )
+    gid = str(guild_id)
+    ids = await db.suggestions_suggestions().distinct("suggestion_id", {"guild_id": gid})
+    erased = await db.suggestions_votes().distinct("suggestion_id", {"guild_id": gid})
+    return ids + [sid for sid in erased if sid not in ids]
+
+
+async def _name_server_on_other_votes(sugg_match: dict) -> None:
+    """Write the server's id on the votes on the suggestions about to be erased.
+
+    Other members' votes on them stay (they are not this member's data), and without
+    the suggestion nothing says which server they belong to: the server's wipe, and the
+    voters' own per-server export and erasure, could no longer find them. Runs BEFORE
+    the suggestions are deleted, and a failure stops the erasure there, so a second try
+    finds the suggestions still on file. The bot's /privacy does the same
+    (commands/privacy/privacy_actions.py).
+    """
+    by_guild: dict[str, list[str]] = {}
+    async for doc in db.suggestions_suggestions().find(
+        sugg_match, {"suggestion_id": 1, "guild_id": 1}
+    ):
+        if doc.get("suggestion_id") and doc.get("guild_id"):
+            by_guild.setdefault(str(doc["guild_id"]), []).append(doc["suggestion_id"])
+    for gid, ids in by_guild.items():
+        await db.suggestions_votes().update_many(
+            {"suggestion_id": {"$in": ids}}, {"$set": {"guild_id": gid}}
+        )
 
 
 def _wyr_question_match(user_id: int, guild_id: int | None) -> dict:
     """Match the bank questions this user submitted.
 
-    A promoted question drops ``guild_id`` and keeps ``origin_guild_id``, so a
-    guild-scoped view has to accept either or the submitter loses sight of their
-    own question the moment it is promoted.
+    A promoted question drops ``guild_id`` and keeps ``origin_guild_id``. Since
+    2026-12-27 it drops ``submitted_by`` too, so a promoted question only still
+    matches here until migration m26 has run; a guild-scoped view accepts either
+    field so that those are not missed meanwhile.
     """
     match: dict = {"submitted_by": str(user_id)}
     if guild_id is not None:
@@ -198,12 +234,11 @@ async def distinct_guild_ids(user_id: int) -> set[str]:
     data is sitting in it - so when a guild-scoped collection is added, add it here
     in the same pass.
 
-    Suggestions.Votes and Suggestions.NotificationQueue are deliberately absent and
-    that is NOT an oversight: neither carries a guild_id (the guild lives only on
-    the suggestion document), so they contribute no guild of their own. A member
-    who voted on somebody else's suggestion in a guild already sees that guild via
-    the suggestion collections above, and the unscoped export and delete reach
-    those votes in every case.
+    Suggestions.NotificationQueue is deliberately absent and that is NOT an
+    oversight: it carries no guild_id (the guild lives only on the suggestion
+    document), so it contributes no guild of its own. Suggestions.Votes carries one
+    when the vote is new (since 2026-12-27) or its suggestion was erased by its
+    author; an older vote adds no guild here either. The unscoped export and delete reach all of them in every case.
     """
     ids: set[str] = set()
     async for d in db.wyr_leaderboard().find({"user_id": str(user_id)}, {"guild_id": 1}):
@@ -237,6 +272,16 @@ async def distinct_guild_ids(user_id: int) -> set[str]:
         if d.get("guild_id") is not None:
             ids.add(str(d["guild_id"]))
     async for d in db.embed_drafts().find({"user_id": str(user_id)}, {"guild_id": 1}):
+        if d.get("guild_id") is not None:
+            ids.add(str(d["guild_id"]))
+    async for d in db.suggestions_votes().find({"user_id": str(user_id)}, {"guild_id": 1}):
+        if d.get("guild_id") is not None:
+            ids.add(str(d["guild_id"]))
+    # The join / leave records name the member inside `data`, a guide session as its owner.
+    async for d in db.serverdata_events().find({"data.user_id": str(user_id)}, {"guild_id": 1}):
+        if d.get("guild_id") is not None:
+            ids.add(str(d["guild_id"]))
+    async for d in db.guide_sessions().find({"owner_id": str(user_id)}, {"guild_id": 1}):
         if d.get("guild_id") is not None:
             ids.add(str(d["guild_id"]))
     # ServerData.Members keys the member as `id`, not `user_id` - see the module
@@ -349,7 +394,8 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
     boost record and boost event history, their member snapshot rows, their
     whitelist entries, the admin audit entries where they were the actor, their
     new-account DM limit records, their open ``/embed edit`` rights, their
-    unposted embed builder drafts, and their own privacy preferences.
+    unposted embed builder drafts, their join and leave records, their open guide
+    sessions, and their own privacy preferences.
 
     Two of those are read-only inclusions that delete_all deliberately leaves
     alone - the whitelist (a staff moderation record) and the audit log (the admin
@@ -383,11 +429,15 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
     dm_limits_match: dict = {"user_id": uid}
     edit_rights_match: dict = {"user_id": uid}
     drafts_match: dict = {"user_id": uid}
+    # ServerData.Events names the member inside `data`; Guide.Sessions as the owner.
+    events_match: dict = {"data.user_id": uid}
+    sessions_match: dict = {"owner_id": uid}
     if gid is not None:
         for match in (
             wyr_match, sugg_match, boost_match, votes_match, submissions_match,
             notify_match, boost_events_match, whitelist_match, members_match,
             audit_match, dm_limits_match, edit_rights_match, drafts_match,
+            events_match, sessions_match,
         ):
             match["guild_id"] = gid
 
@@ -424,9 +474,11 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
     ]
     # The whole draft: it is text the member wrote.
     embed_drafts = [_strip(d) async for d in db.embed_drafts().find(drafts_match)]
+    member_events = [_strip(d) async for d in db.serverdata_events().find(events_match)]
+    guide_sessions = [_strip(d) async for d in db.guide_sessions().find(sessions_match)]
 
-    # Suggestions.Votes / NotificationQueue carry no guild_id - scope them by
-    # joining through the ids of suggestions that live in the requested guild.
+    # Suggestions.Votes / NotificationQueue are scoped by joining through the ids of
+    # the requested guild's suggestions.
     sugg_vote_match: dict = {"user_id": uid}
     sugg_notif_match: dict = {"user_id": uid}
     if guild_id is not None:
@@ -480,6 +532,8 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
         "dm_limit_records": dm_limit_records,
         "embed_edit_rights": embed_edit_rights,
         "embed_drafts": embed_drafts,
+        "member_events": member_events,
+        "guide_sessions": guide_sessions,
         "privacy_preferences": privacy_preferences,
     }
 
@@ -494,8 +548,9 @@ async def delete_all(user_id: int, guild_id: int | None = None) -> dict[str, int
     and notification preferences, suggestions (named ones only) with their votes
     and queued notifications, the boost record and boost event history, the
     member snapshot rows, the new-account DM limit records, the ``/embed edit``
-    rights and the unposted embed builder drafts (all three would expire on their
-    own; an erasure does not wait for that).
+    rights, the unposted embed builder drafts, the join and leave records and the
+    open guide sessions (all five would expire on their own; an erasure does not
+    wait for that).
     On the bank questions the user submitted, only the
     ``submitted_by`` attribution is unset - the question itself is the server's
     content and stays, as do the staff ``approved_by`` / ``promoted_by`` fields.
@@ -524,11 +579,14 @@ async def delete_all(user_id: int, guild_id: int | None = None) -> dict[str, int
     dm_limits_match: dict = {"user_id": uid}
     edit_rights_match: dict = {"user_id": uid}
     drafts_match: dict = {"user_id": uid}
+    events_match: dict = {"data.user_id": uid}
+    sessions_match: dict = {"owner_id": uid}
     if gid is not None:
         for match in (
             wyr_match, sugg_match, boost_match, votes_match, submissions_match,
             notify_match, boost_events_match, members_match,
             dm_limits_match, edit_rights_match, drafts_match,
+            events_match, sessions_match,
         ):
             match["guild_id"] = gid
 
@@ -568,6 +626,7 @@ async def delete_all(user_id: int, guild_id: int | None = None) -> dict[str, int
     deleted["suggestion_notifications"] = (
         await db.suggestions_notification_queue().delete_many(sugg_notif_match)
     ).deleted_count
+    await _name_server_on_other_votes(sugg_match)
     deleted["suggestions"] = (
         await db.suggestions_suggestions().delete_many(sugg_match)
     ).deleted_count
@@ -588,6 +647,12 @@ async def delete_all(user_id: int, guild_id: int | None = None) -> dict[str, int
     ).deleted_count
     deleted["embed_drafts"] = (
         await db.embed_drafts().delete_many(drafts_match)
+    ).deleted_count
+    deleted["member_events"] = (
+        await db.serverdata_events().delete_many(events_match)
+    ).deleted_count
+    deleted["guide_sessions"] = (
+        await db.guide_sessions().delete_many(sessions_match)
     ).deleted_count
     if guild_id is None:
         deleted["suggestion_stats"] = (

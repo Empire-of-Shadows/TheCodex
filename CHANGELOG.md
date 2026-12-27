@@ -1,5 +1,40 @@
 # Changelog
 
+## [Unreleased] - 2026-12-27 (privacy: Codex keeps its promises and keeps less)
+
+### Changed
+- **Pausing the member snapshot for just one server now works.** Before, only the choice
+  for all servers stopped it.
+- **Codex keeps less about you.** Its copy of your server profile no longer holds your
+  permissions, boost date, account age, voice channel, top role or whether you own the
+  server. The channel records no longer list who is in a voice channel or which members a
+  channel's permissions name.
+- **If Codex cannot check your privacy choices for a moment, it treats you as paused.**
+  Nothing is recorded until it can read them again, and a suggestion you send in that
+  moment is posted anonymously. Messages about a vote or question that was not saved now
+  say this plainly and ask you to try again in a minute if you have not paused anything.
+- **When you have paused data collection, a suggestion you send is now truly anonymous:**
+  nothing records who sent it, not even for server staff. Older records of this kind are
+  being removed. Pausing while the "similar suggestions" question is open counts too.
+- **The Anonymous option on suggestions now says exactly what it does:** it hides your name
+  from other members, while server staff can still see who sent it.
+- **Exporting or deleting your data now also covers when you joined or left a server and
+  any guide you have open.**
+- **After you leave a server, the profile Codex kept for you there is deleted
+  automatically about six months later.**
+- **When a question you submitted moves to the question bank all servers share, your ID is
+  removed from it.**
+- **When a server's data is deleted, votes on suggestions whose author had erased them now
+  go too.** Delete Server Data also lists everything it keeps, including members'
+  suggestion totals.
+- **If a temporary problem stops Codex from checking a server's approved list, a new
+  account that gets removed is now told so and asked to try again,** and staff see the
+  reason in the server's audit log.
+- **"Not Interested" on the question reminder no longer promises to stay quiet when your
+  answer could not be saved.** It tells you it may ask again.
+- **The Privacy page, the privacy policy and `/privacy` now list exactly what is stored,**
+  what pausing stops, what an export holds and what stays after you delete your data.
+
 ## [Unreleased] - 2026-12-26 (one word for a setting that is not set)
 
 ### Changed

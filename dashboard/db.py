@@ -57,6 +57,17 @@ def guide_content():
     return _get_client()["Guide"]["Content"]
 
 
+def guide_sessions():
+    """Guide.Sessions - one document per open guide message (`message_id`), holding who the
+    guide is for (`owner_id`), its `guild_id` (strings) and that member's Back history.
+
+    Personal data: the privacy export lists it and an erasure deletes it. Short-lived: the
+    bot deletes it when it closes the guide, about 10 minutes after the last use. A guide
+    whose session is gone turns into the "Guide closed" card on its next click.
+    """
+    return _get_client()["Guide"]["Sessions"]
+
+
 def board_content():
     """Board.Content - one document per guild per board (board_id is "main" today)."""
     return _get_client()["Board"]["Content"]
@@ -76,7 +87,8 @@ def user_privacy():
     """Settings.UserPrivacy - per-user data-collection opt-out, one document per user.
 
     Bot-side registry key `settings_user_privacy`. Keyed by `user_id` (string, unique
-    index declared bot side); `features` holds the five opt-out booleans. A missing
+    index declared bot side); `features` holds the five opt-out booleans that apply in
+    every server, `guilds.<guild id>` the same five for that server only. A missing
     document means every toggle is off, so the absence of a document is a valid state
     and must never be treated as an error.
     """
@@ -164,8 +176,10 @@ def suggestions_suggestions():
 def suggestions_votes():
     """Suggestions.Votes - one document per (suggestion, user).
 
-    Carries NO guild_id - the guild is only on the suggestion document, so any
-    guild-scoped vote figure has to join through `suggestion_id`.
+    A vote cast since 2026-12-27 stores `guild_id` (string); an older one does not, so a
+    guild-scoped vote figure still joins through `suggestion_id`. When a suggestion's
+    author erases it, the older votes other members cast on it are given `guild_id` too,
+    which is then the only thing tying them to their server.
     """
     return _get_client()["Suggestions"]["Votes"]
 
@@ -220,8 +234,9 @@ def serverdata_events():
     on `created_at`, so nothing here needs pruning and no query needs a lower
     bound to avoid ancient data.
 
-    Member joins and departures are recorded by user id and ARE personal data,
-    which is why the writer skips members who turned off the member snapshot.
+    Member joins and departures are recorded by user id (`data.user_id`, a string) and
+    ARE personal data: the writer skips members who turned off the member snapshot, the
+    privacy export lists them and an erasure deletes them.
     Role and channel rows are structural and carry no user id.
     """
     return _get_client()["ServerData"]["Events"]
