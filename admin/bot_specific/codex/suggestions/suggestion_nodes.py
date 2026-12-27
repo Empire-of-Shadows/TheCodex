@@ -134,8 +134,9 @@ class _UpdateStatusSection(_Section):
     key = "sug_update_status"
     label = "Update Status"
 
-    def __init__(self, cog, guild, ctx):
+    def __init__(self, cog, guild, ctx, node: PanelNode):
         super().__init__(cog, guild, ctx)
+        self.node = node
         self.page = 0
         self.selected_id: Optional[str] = None
 
@@ -214,6 +215,16 @@ class _UpdateStatusSection(_Section):
             self.guild.id, suggestion_id, status,
             admin_id=mi.user.id, reason=reason, bot=self.cog.bot,
         )
+        if result.get("success"):
+            # The change history has no field of its own for the suggestion, so each side
+            # of the change carries its id. The author is never added: an anonymous
+            # suggestion's must not be found from here.
+            await self.cog._audit(
+                mi, self.guild.id, self.node,
+                old_value={"status": result.get("old_status"), "suggestion": suggestion_id},
+                new_value={"status": status, "suggestion": suggestion_id},
+                action="set", parent_node=self.ctx.parent_node,
+            )
         try:
             await self.draw(mi)
         except Exception:
@@ -232,9 +243,9 @@ def build_suggestion_update_status_node() -> PanelNode:
     """An ``action`` node: the Update Status section on the Suggestions page."""
 
     async def _on_run(cog, interaction, guild, ctx: ActionContext):
-        await _UpdateStatusSection(cog, guild, ctx).draw(interaction, opening=True)
+        await _UpdateStatusSection(cog, guild, ctx, node).draw(interaction, opening=True)
 
-    return PanelNode(
+    node = PanelNode(
         key="sug_update_status",
         label="Update Status",
         kind="action",
@@ -242,6 +253,7 @@ def build_suggestion_update_status_node() -> PanelNode:
         on_run=_on_run,
         inline_action=True,
     )
+    return node
 
 
 # -- Export ------------------------------------------------------------------------

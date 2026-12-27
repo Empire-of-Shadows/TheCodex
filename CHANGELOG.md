@@ -51,6 +51,7 @@
   read. It says the information could not be loaded.
 - Changing a suggestion's status now tells you when its post could not be updated. The status
   itself is saved.
+- Change History now shows who changed a suggestion's status, from what to what.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 

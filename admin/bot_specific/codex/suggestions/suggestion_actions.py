@@ -382,7 +382,8 @@ class SuggestionActions:
         from a list, so nobody types an id any more), resolved inside this server by
         one indexed read.
 
-        Returns ``{"success": bool, "message": str}``. A saved status whose post could not
+        Returns ``{"success": bool, "message": str}``, and on success ``old_status``, the
+        status it replaced (for the change history). A saved status whose post could not
         be found or edited is a success, and the message says the post was not updated.
         """
         short_id = str(suggestion_id)[:8]
@@ -397,6 +398,7 @@ class SuggestionActions:
                     "message": "That suggestion could not be found. It may have been removed.",
                 }
             full_id = suggestion["suggestion_id"]
+            old_status = suggestion.get("status") or "Pending"
 
             # Update in DB
             update_doc: Dict[str, Any] = {"status": status, "last_updated_by": str(admin_id)}
@@ -464,7 +466,7 @@ class SuggestionActions:
             message_text = f"Updated suggestion `{short_id}` to **{status}**."
             if post_updated is False:
                 message_text += " The status is saved, but its post could not be updated."
-            return {"success": True, "message": message_text}
+            return {"success": True, "message": message_text, "old_status": old_status}
 
         except Exception as e:
             logger.error("Error updating suggestion status: %s", e, exc_info=True)
