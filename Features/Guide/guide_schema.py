@@ -9,7 +9,6 @@ Error messages use human-readable paths:
   Page "Getting Started" -> Action Row #1 -> Button "Click Here" - target is required for navigate buttons.
 """
 
-import copy
 import json
 import re
 from typing import Any, Dict, List, Set, Tuple
@@ -86,7 +85,7 @@ def validate_guide_schema(data: Any) -> Tuple[bool, str]:
 	"""
 	if not isinstance(data, dict):
 		return False, "Top-level value must be a JSON object."
-	data = normalize_pages(copy.deepcopy(data))
+	data = normalize_pages(_with_own_pages(data))
 
 	try:
 		size = len(json.dumps(data, default=str))
@@ -139,7 +138,7 @@ def validate_guide_schema(data: Any) -> Tuple[bool, str]:
 			return False, msg
 
 	# Content-safety scan runs last so structural errors keep their specific messages.
-	ok, msg = check_no_dangerous_content(data)
+	ok, msg = check_no_dangerous_content(data, check_numbers=True)
 	if not ok:
 		return False, msg
 
@@ -164,6 +163,19 @@ def normalize_pages(data: Dict[str, Any]) -> Dict[str, Any]:
 		return data
 
 	_auto_id_pages(data["pages"], set())
+	return data
+
+
+def _with_own_pages(data: Dict[str, Any]) -> Dict[str, Any]:
+	"""``data`` with every page object copied, the only thing normalize_pages writes to. A loop,
+	so a guide nested however deep reaches the check that refuses it."""
+	data = dict(data)
+	todo = [(data, "pages")]
+	while todo:
+		holder, key = todo.pop()
+		if isinstance(holder.get(key), list):
+			holder[key] = [dict(page) if isinstance(page, dict) else page for page in holder[key]]
+			todo.extend((page, "children") for page in holder[key] if isinstance(page, dict))
 	return data
 
 

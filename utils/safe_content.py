@@ -14,7 +14,8 @@ Rejects:
     and allows ordinary markdown / mentions / non-Latin scripts.
   - Invisible / bidirectional control characters used for spoofing (Trojan Source).
   - What the database cannot store, so the save would fail: half of an emoji (a lone
-    surrogate), a whole number over 64 bits, a property name with a null character.
+    surrogate), a property name with a null character and, where numbers are stored as
+    numbers (``check_numbers``), a whole number over 64 bits.
 """
 
 import re
@@ -53,7 +54,8 @@ def check_safe_string(value: str, path: str) -> Tuple[bool, str]:
     return True, ""
 
 
-def check_no_dangerous_content(value: Any, path: str = "value") -> Tuple[bool, str]:
+def check_no_dangerous_content(
+        value: Any, path: str = "value", *, check_numbers: bool = False) -> Tuple[bool, str]:
     """Recursively scan a parsed JSON value.
 
     Returns (True, "") if clean, or (False, message) on the first violation. `path`
@@ -61,11 +63,11 @@ def check_no_dangerous_content(value: Any, path: str = "value") -> Tuple[bool, s
     """
     if isinstance(value, str):
         return check_safe_string(value, path)
-    if isinstance(value, int) and not -(2 ** 63) <= value < 2 ** 63:
+    if check_numbers and isinstance(value, int) and not -(2 ** 63) <= value < 2 ** 63:
         return False, f"{path} contains a number that is too large."
     if isinstance(value, list):
         for i, item in enumerate(value):
-            ok, msg = check_no_dangerous_content(item, f"{path}[{i}]")
+            ok, msg = check_no_dangerous_content(item, f"{path}[{i}]", check_numbers=check_numbers)
             if not ok:
                 return False, msg
         return True, ""
@@ -76,7 +78,7 @@ def check_no_dangerous_content(value: Any, path: str = "value") -> Tuple[bool, s
             if "\x00" in key or _LONE_SURROGATE.search(key):
                 return False, f"{path} contains a property name with a broken character."
             child_path = key if path == "value" else f"{path}.{key}"
-            ok, msg = check_no_dangerous_content(child, child_path)
+            ok, msg = check_no_dangerous_content(child, child_path, check_numbers=check_numbers)
             if not ok:
                 return False, msg
     return True, ""

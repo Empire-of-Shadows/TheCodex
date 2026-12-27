@@ -104,7 +104,7 @@ def validate_board_schema(data: Any) -> Tuple[bool, str]:
             return False, f"{prefix} -> {msg}"
 
     # Content-safety scan runs last so structural errors keep their specific messages.
-    return check_no_dangerous_content(data)
+    return check_no_dangerous_content(data, check_numbers=True)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
