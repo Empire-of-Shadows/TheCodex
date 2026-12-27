@@ -93,6 +93,8 @@
 - An Info Board role button whose role ID was typed with extra zeros in front now gives the role
   instead of saying the board no longer offers it, and open permission problems for roles written
   that way, or with stray spaces, now show on both the admin panel and the dashboard.
+- The dashboard's guide and board builder now shows the right role for a button whose role ID was
+  typed with extra zeros in front, instead of showing no role chosen.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 

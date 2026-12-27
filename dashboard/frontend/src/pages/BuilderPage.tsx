@@ -51,6 +51,7 @@ import { PermissionProblem } from "../_engine/components/permissions/PermissionP
 import { useToast, ToastStack } from "../_engine/components/ToastStack";
 import { useUnsavedGuard } from "../_engine/components/overview/GuildContext";
 import { ColorControl } from "../_engine/components/settings/color";
+import { canonicalRoleId } from "../components/builder/roleId";
 
 // Import file-size ceilings - mirror the backend byte limits
 // (guide_schema.py _MAX_GUIDE_BYTES / greeting_schema.py _MAX_GREETING_BYTES).
@@ -1160,12 +1161,12 @@ export default function BuilderPage() {
           break;
         }
         case "role": {
-          const r = roles.find((rl) => rl.id === action.target);
+          const r = roles.find((rl) => rl.id === canonicalRoleId(action.target));
           pushToast(`Would give/remove role @${r?.name || action.target}`, "info");
           break;
         }
         case "house": {
-          const r = roles.find((rl) => rl.id === action.target);
+          const r = roles.find((rl) => rl.id === canonicalRoleId(action.target));
           pushToast(`Would ask TheHost to put the member in @${r?.name || action.target}`, "info");
           break;
         }

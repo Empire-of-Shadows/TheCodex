@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import type { ComponentDef, BuilderMode, GuidePage, Channel, Role, BoardResponse } from "../../api/types";
 import { VALID_ACTIONS } from "../../api/types";
+import { canonicalRoleId } from "./roleId";
 import { ColorControl } from "../../_engine/components/settings/color";
 
 let _childId = 1;
@@ -285,7 +286,7 @@ const HOUSE_OPTION_LABEL = "Join a House (TheHost)";
 function HouseRolePicker({ target, roles, onChange }: { target: string; roles: Role[]; onChange: (target: string) => void }) {
   return (
     <>
-      <select aria-label="House role" value={target || ""} onChange={(e) => onChange(e.target.value)}>
+      <select aria-label="House role" value={canonicalRoleId(target)} onChange={(e) => onChange(e.target.value)}>
         <option value="">Select house role...</option>
         {roles.map((r) => (
           <option key={r.id} value={r.id} style={r.color ? { color: `#${r.color.toString(16).padStart(6, "0")}` } : undefined}>
@@ -354,7 +355,7 @@ function BoardActionPicker({
       ) : current === "house" ? (
         <HouseRolePicker target={target} roles={roles} onChange={(t) => onChange("house", t)} />
       ) : (
-        <select aria-label="Role" value={target || ""} onChange={(e) => onChange("role", e.target.value)}>
+        <select aria-label="Role" value={canonicalRoleId(target)} onChange={(e) => onChange("role", e.target.value)}>
           <option value="">Select role...</option>
           {roles.map((r) => (
             <option key={r.id} value={r.id} style={r.color ? { color: `#${r.color.toString(16).padStart(6, "0")}` } : undefined}>
@@ -413,7 +414,7 @@ function GuideActionPicker({
           ))}
         </select>
       ) : action === "role" ? (
-        <select aria-label="Role" value={target || ""} onChange={(e) => onChange("role", e.target.value)}>
+        <select aria-label="Role" value={canonicalRoleId(target)} onChange={(e) => onChange("role", e.target.value)}>
           <option value="">Select role...</option>
           {roles.map((r) => (
             <option key={r.id} value={r.id} style={r.color ? { color: `#${r.color.toString(16).padStart(6, "0")}` } : undefined}>
