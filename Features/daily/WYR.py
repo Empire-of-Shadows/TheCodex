@@ -1193,7 +1193,7 @@ class WYR(commands.Cog):
             await self._spend_skip_flag(guild_id, guild_config, config_mgr)
             logger.info(
                 f"Skip First Post for guild {guild_id} was for {skip_day!r}, not {local_date}: "
-                f"cleared, nothing skipped"
+                f"no question is skipped for it"
             )
 
         # Fast in-memory check - already handled this guild today
