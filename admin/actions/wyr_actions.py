@@ -5,9 +5,10 @@ All read/write goes through storage.config_manager (GuildConfigManager).
 WYR settings now live inside config.wyr on the GuildConfig dataclass.
 """
 
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 from storage.log import get_logger
-from storage.settings.wyr_rules import channel_allows_nsfw
+from storage.settings.wyr_rules import channel_allows_nsfw, local_day
 
 logger = get_logger("WYRConfigActions")
 
@@ -415,10 +416,14 @@ class WYRConfigActions:
 
     @staticmethod
     async def set_skip_initial_post(guild_id: int, skip: bool) -> bool:
-        """Set the skip_initial_post flag so the first catch-up post is suppressed."""
+        """Skip today's question: today is the server's own date at the press, and the skip
+        is stored with it, so it can never fall on a later day."""
         gcm = await _get_gcm()
         config = await gcm.get_config(guild_id)
         config.wyr["skip_initial_post"] = skip
+        config.wyr["skip_initial_post_date"] = (
+            local_day(config.wyr["timezone"], datetime.now(timezone.utc)) if skip else None
+        )
         return await gcm.save_config(config)
 
     @staticmethod

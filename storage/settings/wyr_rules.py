@@ -13,7 +13,10 @@ No discord and no database here, so the dashboard process imports it: a caller h
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Awaitable, Callable, Mapping
+
+import pytz
 
 #: Every format the bank accepts, in display order.
 FORMATS: tuple[str, ...] = ("wyr", "poll", "open")
@@ -27,6 +30,15 @@ DEFAULT_QUESTION_FORMATS: tuple[str, ...] = ("wyr",)
 #: shared. Without this the daily post would stop dead for every guild between deploying the
 #: code and running the backfill migration, an ordering dependency worth not having.
 SHARED_BANK: dict[str, Any] = {"$or": [{"scope": "global"}, {"scope": {"$exists": False}}]}
+
+
+def local_day(tz_name: str, moment: datetime) -> str:
+    """A server's calendar date at ``moment`` (timezone-aware), as ``YYYY-MM-DD``.
+
+    The one way the daily schedule names a day: the tick's "handled today", the stored day
+    record and the day a Skip First Post was pressed for.
+    """
+    return moment.astimezone(pytz.timezone(tz_name)).strftime("%Y-%m-%d")
 
 
 def channel_allows_nsfw(channel: Any) -> bool:

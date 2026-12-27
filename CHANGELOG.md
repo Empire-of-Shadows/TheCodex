@@ -71,6 +71,8 @@
   Suggestion Channel was changed.
 - When you press a house button and the connection drops at the wrong moment, the bot now tells
   you your choice may have gone through instead of telling you to try again.
+- Skip First Post now only ever skips the day you press it on. Before, switching Daily Questions
+  off that day, or the bot being offline, could make a later question go missing.
 
 ## [Unreleased] - 2026-12-25 (the last names that differed)
 

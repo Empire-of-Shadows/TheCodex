@@ -39,6 +39,7 @@ from storage.settings.wyr_rules import (
     channel_allows_nsfw,
     daily_category,
     formats_clause,
+    local_day,
     question_query,
     scope_clause,
 )
@@ -736,10 +737,6 @@ class WYR(commands.Cog):
         self.bot = bot
         self._posted_today: set = set()
         self._last_cleanup_date: str = ""
-        # guild_id -> the local date a Skip First Post was decided for but could
-        # not yet be stored (a database error). Retried every tick; it stops the
-        # skip from moving on to the next day (see _evaluate_guild_due).
-        self._skip_pending: dict = {}
         # Track startup tasks so cog_unload can cancel them (they wait_until_ready and
         # would otherwise linger past an unload/reload).
         self._bg_tasks = [
@@ -766,7 +763,7 @@ class WYR(commands.Cog):
 
     def forget_guild(self, guild_id) -> None:
         """Drop what this process remembers about one server's daily schedule: the
-        "already handled today" marks and a Skip First Post still waiting to be stored.
+        "already handled today" marks.
 
         For the admin panel's Delete Server Data (2026-12-22), which deletes the stored
         schedule; without this the memory would still call today settled for a server
@@ -774,9 +771,6 @@ class WYR(commands.Cog):
         match."""
         gid = str(guild_id)
         self._posted_today = {key for key in self._posted_today if str(key[0]) != gid}
-        skip_pending = getattr(self, "_skip_pending", None) or {}
-        for key in [k for k in skip_pending if str(k) == gid]:
-            del skip_pending[key]
 
     async def _register_views(self):
         """Register persistent views after bot is ready"""
@@ -1148,7 +1142,8 @@ class WYR(commands.Cog):
             logger.error(f"Error in WYR tick loop: {e}", exc_info=True)
 
     async def _spend_skip_flag(self, guild_id, guild_config, config_mgr) -> None:
-        """Clear a stored Skip First Post, if one is set: the day it was for is settled.
+        """Clear a stored Skip First Post, if one is set: the day it was for is settled
+        or over.
 
         The skip covers the day it was asked for and no other ("Posts begin tomorrow"),
         so a day settled any other way (already posted, nothing to post, or a skip on
@@ -1157,8 +1152,8 @@ class WYR(commands.Cog):
         """
         if not guild_config.wyr.get("skip_initial_post", False):
             return
-        (getattr(self, "_skip_pending", None) or {}).pop(guild_id, None)
         guild_config.wyr["skip_initial_post"] = False
+        guild_config.wyr["skip_initial_post_date"] = None
         try:
             await config_mgr.save_config(guild_config)
         except Exception as e:
@@ -1187,7 +1182,19 @@ class WYR(commands.Cog):
         tz = pytz.timezone(tz_name)
         now = datetime.now(tz)
 
-        today_key = (guild_id, now.strftime("%Y-%m-%d"))
+        local_date = local_day(tz_name, now)
+        today_key = (guild_id, local_date)
+
+        # A skip is for the server's day it was pressed on, and only that one. Daily
+        # Questions switched off, or the bot down, over that day does not move it to a
+        # later one. A flag stored without a date is spent the same way.
+        skip_day = guild_config.wyr.get("skip_initial_post_date")
+        if guild_config.wyr.get("skip_initial_post", False) and skip_day != local_date:
+            await self._spend_skip_flag(guild_id, guild_config, config_mgr)
+            logger.info(
+                f"Skip First Post for guild {guild_id} was for {skip_day!r}, not {local_date}: "
+                f"cleared, nothing skipped"
+            )
 
         # Fast in-memory check - already handled this guild today
         if today_key in self._posted_today:
@@ -1203,7 +1210,6 @@ class WYR(commands.Cog):
         # The stored record of today, in the guild's own calendar. It survives
         # a restart, which the in-memory set does not, so a day settled before
         # the restart (posted, skipped, or nothing to post) stays settled.
-        local_date = today_key[1]
         record = await self.get_day_outcome(guild_id)
         if (record and record.get("local_date") == local_date
                 and record.get("outcome") in SETTLED_DAY_OUTCOMES):
@@ -1235,39 +1241,26 @@ class WYR(commands.Cog):
         # The admin pressed Skip First Post when picking the channel. The panel offers it
         # whenever no channel was set, so it holds for a server that has posted before too
         # (until 2026-12-26 it was honoured only where nothing had ever been posted).
+        # A flag still set here is for today: any other was cleared above.
         if guild_config.wyr.get("skip_initial_post", False):
-            skip_pending = getattr(self, "_skip_pending", None)
-            if skip_pending is None:
-                skip_pending = self._skip_pending = {}
-            skip_day = skip_pending.get(guild_id, local_date)
-            if skip_day == local_date:
-                # Recorded BEFORE the flag is cleared, and the flag is cleared
-                # ONLY once the skip is on record. A restart in between finds the
-                # flag still set and skips again, which is the same answer; a
-                # flag cleared without the record would send the skipped post.
-                if not await self.record_day_outcome(
-                    guild_id, local_date, DAY_SKIPPED, reason=SKIP_REASON_INITIAL, tz_name=tz_name,
-                ):
-                    # Not settled: no post now, and tried again next tick.
-                    skip_pending[guild_id] = local_date
-                    logger.warning(
-                        f"Skipping initial WYR post for guild {guild_id}, but the skip could not be "
-                        f"stored yet; keeping Skip First Post on and retrying"
-                    )
-                    return None
-                self._posted_today.add(today_key)
-                await self._spend_skip_flag(guild_id, guild_config, config_mgr)
-                logger.info(f"Skipping initial WYR post for guild {guild_id} (skip_initial_post flag)")
+            # Recorded BEFORE the flag is cleared, and the flag is cleared
+            # ONLY once the skip is on record. A restart in between finds the
+            # flag still set and skips again, which is the same answer; a
+            # flag cleared without the record would send the skipped post.
+            if not await self.record_day_outcome(
+                guild_id, local_date, DAY_SKIPPED, reason=SKIP_REASON_INITIAL, tz_name=tz_name,
+            ):
+                # Not settled: no post now, and tried again next tick (until the day is
+                # over, when the flag is cleared above).
+                logger.warning(
+                    f"Skipping initial WYR post for guild {guild_id}, but the skip could not be "
+                    f"stored yet; keeping Skip First Post on and retrying"
+                )
                 return None
-            # The skip belonged to an earlier local day that never got on record
-            # (the database was down all that day). That day is over, and one
-            # skipped day is all the admin asked for: the flag is cleared and
-            # today posts as normal.
+            self._posted_today.add(today_key)
             await self._spend_skip_flag(guild_id, guild_config, config_mgr)
-            logger.info(
-                f"Skip First Post for guild {guild_id} was meant for {skip_day}; "
-                f"posting as normal on {local_date}"
-            )
+            logger.info(f"Skipping initial WYR post for guild {guild_id} (skip_initial_post flag)")
+            return None
 
         if scheduled_now:
             logger.info(f"Posting scheduled WYR for guild {guild_id} at {hour:02d}:{minute:02d}")
