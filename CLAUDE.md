@@ -1179,7 +1179,8 @@ until the texts follow. The rules behind them:
   account-wide and the per-server choice, and on a failed read excludes every member, so
   that refresh writes nobody.
 - **The member snapshot stores only `MEMBER_SNAPSHOT_FIELDS`** (`startup/sync.py`: ids,
-  names, avatar link, roles, bot, joined_at, plus the store's `updated_at`), and channel
+  names, roles, bot, joined_at, plus the store's `updated_at`; no avatar link since the
+  main site's avatar strip, its one reader, was removed), and channel
   rows hold no voice member lists and no member-specific overwrites. Changing the list
   means changing the three privacy texts and writing a migration (the snapshot only
   upserts). EmpiresWeb no longer shows member avatars (owner ruling 2026-12-27): it

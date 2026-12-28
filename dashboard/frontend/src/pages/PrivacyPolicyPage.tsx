@@ -108,7 +108,7 @@ export default function PrivacyPolicyPage() {
               for the servers the bot is in - kept so the dashboard and bot can resolve names and
               permissions quickly, along with usage analytics. Your part of that cache is the
               member snapshot, a copy of part of your server profile: which server it is, your
-              user ID, username, display name and nickname, a link to your avatar, your roles,
+              user ID, username, display name and nickname, your roles,
               when you joined, whether the account is a bot, and when the copy was last
               refreshed.
             </li>

@@ -3,6 +3,8 @@
 ## [Unreleased] - 2026-12-27 (privacy: Codex keeps its promises and keeps less)
 
 ### Changed
+- **Codex no longer keeps a link to your avatar.** The main site stopped showing members'
+  pictures on its home page, and nothing else used the link.
 - **Pausing the member snapshot for just one server now works.** Before, only the choice
   for all servers stopped it.
 - **Codex keeps less about you.** Its copy of your server profile no longer holds your

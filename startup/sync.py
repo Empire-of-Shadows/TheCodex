@@ -31,10 +31,11 @@ PRIORITY_COG_DIRECTORIES: list[str] = []
 
 # What the member snapshot (ServerData.Members) stores, beside the store's own updated_at:
 # the fields something reads, and the member's names and roles (owner ruling 2026-12-27).
+# No avatar link: its one reader, the main site's avatar strip, was removed that day.
 # The privacy policy, the Privacy page and /privacy list exactly these; a field added here
 # is stored about every member, so change those texts with it (test_privacy_texts.py).
 MEMBER_SNAPSHOT_FIELDS = (
-    "guild_id", "id", "username", "global_name", "display_name", "avatar_url", "roles",
+    "guild_id", "id", "username", "global_name", "display_name", "roles",
     "bot", "joined_at",
 )
 

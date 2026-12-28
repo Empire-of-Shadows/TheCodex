@@ -64,7 +64,7 @@ const FEATURES: { key: Feature; label: string; description: string }[] = [
     key: "member_snapshot",
     label: "Pause member snapshot",
     description:
-      "Codex stops refreshing its copy of your server profile: your user ID, names, avatar link, roles, join date, whether the account is a bot, and when the copy was last refreshed. Your joins and departures are also left out of the server's 30-day record.",
+      "Codex stops refreshing its copy of your server profile: your user ID, names, roles, join date, whether the account is a bot, and when the copy was last refreshed. Your joins and departures are also left out of the server's 30-day record.",
   },
 ];
 
