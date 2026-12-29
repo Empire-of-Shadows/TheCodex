@@ -69,18 +69,12 @@ class WYRConfigActions:
 
     @staticmethod
     async def clear_wyr_channel(guild_id: int) -> bool:
-        """Clear the WYR channel and switch WYR off, in one write.
-
-        WYR cannot post without a channel, and the dashboard refuses to save it
-        switched on without one, so clearing the channel never leaves it on.
-        Nothing else is touched: the question bank, stats and every other
-        setting stay as they are.
+        """Clear the WYR channel and nothing else, as the dashboard does (owner ruling
+        2026-12-29; it switched WYR off too until then). WYR posts nothing while no
+        channel is set, and its page says one is still to pick.
         """
         gcm = await _get_gcm()
-        config = await gcm.get_config(guild_id)
-        config.wyr["channel_id"] = None
-        config.wyr["enabled"] = False
-        return await gcm.save_config(config)
+        return await gcm.set_channel(guild_id, "wyr", None)
 
     # -- Schedule --------------------------------------------------------
 

@@ -54,7 +54,7 @@ from Features.ce_utilities.helpers.embed_modal import (
     get_max_description_length,
     get_user_color_sets,
 )
-from Features.interaction_errors import SupportAwareModalMixin, send_unexpected_failure
+from Features.interaction_errors import SupportAwareModalMixin, send_unexpected_failure, who
 from commands.help.help_content import SUPPORT_LINE
 from storage.log import get_logger
 from storage.permissions.mentions import MentionDecision, MentionRights
@@ -1257,7 +1257,7 @@ async def _fetch_target(interaction, draft) -> tuple[Optional[discord.Message], 
         return None, f"I can no longer see the channel that {noun} is in." + close
     except discord.HTTPException as e:
         # Passing, so the member is asked to try again rather than to close.
-        logger.error(f"Could not fetch the {noun} being edited: {e}", exc_info=True)
+        logger.error(f"Could not fetch the {noun} being edited by {who(interaction)}: {e}", exc_info=True)
         return None, f"The {noun} could not be loaded just now. Please try again.\n\n{SUPPORT_LINE}"
     # The draft is only ever started by /embed edit on a message of this
     # server; asked again here so a stored channel id can never reach across.
@@ -1367,9 +1367,9 @@ async def _hand_back(interaction, draft: dict, access: BuilderAccess, base: dict
     if isinstance(e, discord.Forbidden):
         pass
     elif _is_refusal(e):
-        logger.warning(f"Discord refused a member-built {what}: {e}")
+        logger.warning(f"Discord refused a {what} built by {who(interaction)}: {e}")
     else:
-        logger.error(f"Sending a member-built {what} failed: {e!r}", exc_info=e)
+        logger.error(f"Sending a {what} built by {who(interaction)} failed: {e!r}", exc_info=e)
     notice, support = _send_failure(e, editing=editing, components=components)
     tail = f"\n\n{SUPPORT_LINE}" if support else ""
     try:
@@ -1380,7 +1380,8 @@ async def _hand_back(interaction, draft: dict, access: BuilderAccess, base: dict
         )
         restored = await drafts.update(restored, ui=draft.get("ui") or {}) or restored
     except Exception as restore_error:
-        logger.error(f"Could not put a builder draft back after a failed send: {restore_error!r}",
+        logger.error(f"Could not put a builder draft back after a failed send by {who(interaction)}: "
+                     f"{restore_error!r}",
                      exc_info=restore_error)
         await _show_closed(interaction, notice + " Your unfinished work could not be kept." + tail)
         return
@@ -1394,7 +1395,7 @@ async def _grant_edit_right(interaction, message, *, components: bool) -> str:
         await edit_rights.grant(message.id, interaction.user.id, interaction.guild.id)
     except Exception as e:
         # It is posted; the worst case is asking an admin to change it.
-        logger.error(f"Could not store edit rights for message {message.id}: {e}", exc_info=True)
+        logger.error(f"Could not store edit rights for message {message.id} for {who(interaction)}: {e}", exc_info=True)
         return (
             f"{noun} posted. It could not be set up for editing, so ask an admin if it "
             "needs a change."

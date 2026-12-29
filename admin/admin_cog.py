@@ -175,6 +175,18 @@ def _ids_as_text(value: object) -> object:
     return value
 
 
+def _same_value(old: object, new: object) -> bool:
+    """Whether a save left a setting as it was. A picker hands back text for a stored
+    number (and the other way round), so scalars are compared as text."""
+    if isinstance(old, dict) and isinstance(new, dict):
+        return old.keys() == new.keys() and all(_same_value(old[k], new[k]) for k in old)
+    if isinstance(old, (list, tuple)) and isinstance(new, (list, tuple)):
+        return len(old) == len(new) and all(_same_value(a, b) for a, b in zip(old, new))
+    if old is None or new is None or isinstance(old, (dict, list, tuple)) or isinstance(new, (dict, list, tuple)):
+        return old is new
+    return str(old) == str(new)
+
+
 def _take_msg2_picture(session) -> Optional[ScreenPicture]:
     """Hand over the picture tracker of the message 2 being replaced (see
     ``PanelSession.take_msg2_picture``), or None for a session without picture
@@ -513,9 +525,20 @@ class AdminCog(commands.Cog):
         screen that holds more than the setting its node is for). Ids are stored as text
         (``_ids_as_text``), whatever type the node's own save works with.
 
+        A "set" or "clear" that left the stored value as it was records nothing, as on
+        the dashboards (2026-12-28). A node with no ``get_values`` has no value to compare,
+        so its entry is always written.
+
         Failures are swallowed: an audit-write failure must never block a
         user-visible save from appearing successful.
         """
+        if (
+            action in ("set", "clear")
+            and old_value is not None
+            and getattr(node, "get_values", None) is not None
+            and _same_value(old_value, new_value)
+        ):
+            return
         try:
             await audit_log_entry(
                 guild_id=int(guild_id),

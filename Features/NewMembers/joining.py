@@ -519,9 +519,10 @@ class GuildEventHandler:
             # Disable all toggleable features - owner turns them on in settings. Greeting
             # Messages and the Whitelist have no switch (owner ruling 2026-12-22): they run
             # once a Greeting Channel / Whitelist Role is set, and a new config sets neither.
+            # Thread Auto-Create keeps its default, on (owner ruling 2026-12-29): picking the
+            # Announcement Channel is what starts the threads, and a new config sets none.
             config.new_members['enabled'] = False
             config.new_members['auto_kick'] = False
-            config.announcement['thread_auto_create'] = False
             config.announcement['auto_delete_threads'] = False
             config.tag_tracker['enabled'] = False
 
@@ -623,7 +624,7 @@ class GuildEventHandler:
             )
             self.logger.info(f"\n{s}Assigned whitelist role to {member}\n")
         except Exception as role_error:
-            self.logger.error(f"\n{s}Failed to assign whitelist role to {member}: {role_error}\n")
+            self.logger.error(f"\n{s}Failed to assign whitelist role to {member} ({member.id}): {role_error}\n")
 
     async def _process_member_join(self, member: discord.Member):
         """Handle member join with bot filtering and comprehensive tracking"""
@@ -737,12 +738,12 @@ class GuildEventHandler:
                     await self.record_dm_sent(member)
                     self.logger.info(f"\n{s}Sent DM to {member} about new account restriction.\n")
                 except discord.Forbidden:
-                    self.logger.warning(f"\n{s}Could not DM {member} before kick (Forbidden).\n")
+                    self.logger.warning(f"\n{s}Could not DM {member} ({member.id}) before kick (Forbidden).\n")
                     # Only a delivered DM counts against the limit. Given back
                     # in the background: the kick does not wait on the database.
                     self._in_background(self.release_dm_slot(member))
                 except Exception as e:
-                    self.logger.error(f"\n{s}Failed to DM {member}: {e}")
+                    self.logger.error(f"\n{s}Failed to DM {member} ({member.id}): {e}")
                     self._in_background(self.release_dm_slot(member))
             else:
                 self.logger.info(f"\n{s}Skipped DM to {member} due to rate limiting: {reason}\n")
@@ -772,7 +773,7 @@ class GuildEventHandler:
                     await self.update_guild_metrics(guild, "member_kick", member=member)
                     self.logger.info(f"\n{s}Kicked {member} due to account age ({account_age.days} days).\n")
             except Exception as e:
-                self.logger.error(f"\n{s}Failed to kick {member}: {e}\n")
+                self.logger.error(f"\n{s}Failed to kick {member} ({member.id}): {e}\n")
             return
 
         # Auto-kick is off: a whitelisted new account still gets its role, as the

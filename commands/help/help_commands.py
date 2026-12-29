@@ -35,7 +35,7 @@ from commands.help.help_content import (
     SUPPORT_LINE,
     WIKI_URL,
 )
-from Features.interaction_errors import SupportAwareViewMixin
+from Features.interaction_errors import SupportAwareViewMixin, who
 from utils.assets import art_path, rejected_before_anything_changed
 from utils.holiday_art import holiday_for_guild
 
@@ -253,7 +253,7 @@ class HelpCommands(commands.Cog):
                 },
             )
         except Exception as e:
-            logger.error(f"Error in help command: {e}", exc_info=True)
+            logger.error(f"Error in help command for {who(interaction)}: {e}", exc_info=True)
             if not interaction.response.is_done():
                 await interaction.response.send_message(
                     "An error occurred while loading the help menu. Please try again later."

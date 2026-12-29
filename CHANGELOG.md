@@ -1,5 +1,38 @@
 # Changelog
 
+## [Unreleased] - 2026-12-29 (the Guide switch, Change History, quieter logs)
+
+### Added
+- **Change History now shows when someone saves the guide, the greeting or the Info Board in the
+  dashboard builder,** and who did it. Until now only uploads in the admin panel were listed. It
+  says that the content changed, not what changed, and a save that changed nothing is not listed.
+
+### Changed
+- **Clearing the Question Channel in the admin panel no longer switches Daily Questions off.** It
+  only clears the channel, as the dashboard already did, so you can pick a new one right away.
+  Nothing is posted until you do, and the page says so.
+- **Switching the Guide off now switches all of it off.** Until now only mentioning the bot
+  stopped working. The Open Guide button on a greeting now says the guide is switched off, and a
+  guide somebody still has open closes the next time it is clicked. If your greeting has an Open
+  Guide button, keep the Guide switched on in `/admin panel` or on the dashboard.
+- **A role button you take out of the guide stops giving its role right away,** also for someone
+  who still has the old page open, as on the Info Board. They can still remove the role from
+  themselves.
+- **`/whitelist` no longer gives the Whitelist Role while New Members Processing is switched
+  off.** You can still put people on the list, and the card says no role is given. Somebody
+  already in the server who was listed while it was off gets the role only if you remove them and
+  add them again.
+- **On a newly added server, picking the Announcement Channel is now enough to get discussion
+  threads.** Thread Auto-Create used to start switched off there. Servers that already use the bot
+  keep their setting; if your threads never opened, switch Thread Auto-Create on.
+- **The bot's technical logs no longer record how you voted** on a daily question or a suggestion.
+  A daily question pick was written there even while you had paused data collection. When something
+  goes wrong for you, the log keeps your user ID, so we can find the fault if you report it.
+- **Saving a setting in the admin panel without changing it no longer adds an entry to Change
+  History.**
+- **Holiday Artwork now says what it covers:** the pictures in the bot's messages. The bot's own
+  avatar and banner change for the holidays in every server, whatever this setting says.
+
 ## [Unreleased] - 2026-12-28 (who a Components message can ping)
 
 ### Changed

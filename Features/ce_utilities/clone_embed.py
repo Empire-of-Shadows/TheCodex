@@ -28,7 +28,7 @@ from Features.ce_utilities.embed_switch import (
     embeds_off_notice,
     embeds_off_state,
 )
-from Features.interaction_errors import SupportAwareViewMixin
+from Features.interaction_errors import SupportAwareViewMixin, who
 from commands.help.help_content import SUPPORT_LINE
 
 logger = get_logger("CloneEmbed")
@@ -82,7 +82,7 @@ class _CloneDestinationView(SupportAwareViewMixin, discord.ui.View):
             # All embeds in one message, exactly as they appeared on the source.
             await channel.send(embeds=self._embeds)
         except discord.HTTPException as e:
-            logger.error(f"Failed to clone embed(s) for {interaction.user}: {e}", exc_info=True)
+            logger.error(f"Failed to clone embed(s) for {who(interaction)}: {e}", exc_info=True)
             await interaction.response.edit_message(
                 content=f"Couldn't clone the embed(s). Please try again.\n\n{SUPPORT_LINE}", view=None,
             )

@@ -14,6 +14,7 @@ from storage.settings.collections import db_manager
 from admin.setup_notice import send_setup_notice
 from Features.error_handler import mark_error_handled
 from Features.interaction_errors import (
+    who,
     SupportAwareModalMixin,
     SupportAwarePlainView,
     SupportAwareViewMixin,
@@ -185,26 +186,26 @@ class SuggestionView(SupportAwareViewMixin, discord.ui.View):
 
     @discord.ui.button(label="👍", style=cast(discord.ButtonStyle, discord.ButtonStyle.success), custom_id="upvote")
     async def upvote(self, interaction: discord.Interaction, button: discord.ui.Button):
-        logger.debug(f"Upvote button clicked by user {interaction.user.id} for suggestion {self.suggestion_id}")
+        logger.debug(f"Vote button pressed on suggestion {self.suggestion_id}")
         await self._handle_vote(interaction, "upvote")
 
     @discord.ui.button(label="👎", style=cast(discord.ButtonStyle, discord.ButtonStyle.danger), custom_id="downvote")
     async def downvote(self, interaction: discord.Interaction, button: discord.ui.Button):
-        logger.debug(f"Downvote button clicked by user {interaction.user.id} for suggestion {self.suggestion_id}")
+        logger.debug(f"Vote button pressed on suggestion {self.suggestion_id}")
         await self._handle_vote(interaction, "downvote")
 
     @discord.ui.button(label="❤️", style=cast(discord.ButtonStyle, discord.ButtonStyle.primary), custom_id="love")
     async def love(self, interaction: discord.Interaction, button: discord.ui.Button):
-        logger.debug(f"Love button clicked by user {interaction.user.id} for suggestion {self.suggestion_id}")
+        logger.debug(f"Vote button pressed on suggestion {self.suggestion_id}")
         await self._handle_vote(interaction, "love")
 
     @discord.ui.button(label="🤔", style=cast(discord.ButtonStyle, discord.ButtonStyle.secondary), custom_id="thinking")
     async def thinking(self, interaction: discord.Interaction, button: discord.ui.Button):
-        logger.debug(f"Thinking button clicked by user {interaction.user.id} for suggestion {self.suggestion_id}")
+        logger.debug(f"Vote button pressed on suggestion {self.suggestion_id}")
         await self._handle_vote(interaction, "thinking")
 
     async def _handle_vote(self, interaction: discord.Interaction, vote_type: str):
-        with PerformanceLogger(logger, f"handle_vote_{vote_type}"):
+        with PerformanceLogger(logger, "handle_suggestion_vote"):
             user_id = interaction.user.id
 
             # A vote is stored against the voter's id, so there is no way to
@@ -233,8 +234,8 @@ class SuggestionView(SupportAwareViewMixin, discord.ui.View):
                 stored_status = found.get("status") if found else None
             if not suggestion_id:
                 logger.warning(
-                    f"Could not resolve suggestion for {vote_type} vote from user "
-                    f"{user_id} on message {interaction.message.id}"
+                    f"Could not resolve suggestion for a vote from {who(interaction)} "
+                    f"on message {interaction.message.id}"
                 )
                 await interaction.response.send_message(
                     "❌ Could not determine which suggestion you're voting on.",
@@ -242,14 +243,16 @@ class SuggestionView(SupportAwareViewMixin, discord.ui.View):
                 )
                 return
 
-            logger.info(f"Processing {vote_type} vote from user {user_id} for suggestion {suggestion_id}")
+            # Neither who voted nor what they chose is logged (owner ruling 2026-12-29);
+            # an error line below carries the member's id, never the choice.
+            logger.info(f"Processing a vote on suggestion {suggestion_id}")
 
             try:
                 result = await self.db_manager.add_vote(
                     suggestion_id, user_id, vote_type, guild_id=interaction.guild_id)
 
                 if result["success"]:
-                    logger.info(f"Vote processed successfully: {result['message']}")
+                    logger.info(f"Vote saved on suggestion {suggestion_id}")
                     metric = _VOTE_OUTCOME_METRICS.get(result.get("outcome"))
                     if metric:
                         from Features.usage_tracking import record_success
@@ -304,12 +307,13 @@ class SuggestionView(SupportAwareViewMixin, discord.ui.View):
                         await interaction.response.send_message(f"✅ {result['message']}", ephemeral=True)
                 else:
                     # add_vote only reports failure from its exception path.
-                    logger.warning(f"Vote processing failed: {result['message']}")
+                    logger.warning(f"Vote on suggestion {suggestion_id} failed for {who(interaction)}")
                     await interaction.response.send_message(
                         f"❌ {result['message']}\n\n{SUPPORT_LINE}", ephemeral=True)
 
             except Exception as e:
-                logger.error(f"Error handling vote: {e}", exc_info=True)
+                logger.error(f"Error handling a vote on suggestion {suggestion_id} for {who(interaction)}: {e}",
+                             exc_info=True)
                 if not interaction.response.is_done():
                     await interaction.response.send_message(
                         f"❌ An error occurred while processing your vote.\n\n{SUPPORT_LINE}",
@@ -317,6 +321,8 @@ class SuggestionView(SupportAwareViewMixin, discord.ui.View):
 
 
 class SuggestionModal(SupportAwareModalMixin, discord.ui.Modal):
+    names_member = False  # the sender may be anonymous
+
     def __init__(self, template_type: str, anonymous: bool = False):
         super().__init__(title=f"{template_type} Suggestion")
         self.template_type = template_type
@@ -406,6 +412,8 @@ class SuggestionBuilderModal(SupportAwareModalMixin, discord.ui.Modal):
     back onto the parent builder view and re-renders the builder message.
     """
 
+    names_member = False  # the sender may be anonymous
+
     def __init__(self, builder: "SuggestionBuilderView"):
         super().__init__(title="Suggestion Details")
         self.builder = builder
@@ -457,6 +465,8 @@ class SuggestionBuilderView(SupportAwareViewMixin, discord.ui.LayoutView):
     a toggle button flips anonymity; Submit hands off to the cog's normal
     processing path.
     """
+
+    names_member = False  # the sender may be anonymous
 
     def __init__(
         self,
@@ -1015,7 +1025,7 @@ class SuggestionDatabaseManager:
         await self._ensure_initialized()
 
         with PerformanceLogger(logger, "add_vote"):
-            logger.debug(f"Processing {vote_type} vote from user {user_id} for suggestion {suggestion_id}")
+            logger.debug(f"Storing a vote on suggestion {suggestion_id}")
 
             try:
                 uid = str(user_id)
@@ -1025,7 +1035,7 @@ class SuggestionDatabaseManager:
                 for _ in range(3):
                     # 1. Same type on file: this click takes it back.
                     if await votes.delete_one({**key, "vote_type": vote_type}):
-                        logger.info(f"Removed {vote_type} vote from user {user_id} for suggestion {suggestion_id}")
+                        logger.info(f"Removed a vote on suggestion {suggestion_id}")
                         return {"success": True, "message": f"Removed your {vote_type} vote",
                                 "outcome": VOTE_REMOVED}
 
@@ -1034,8 +1044,7 @@ class SuggestionDatabaseManager:
                         {**key, "vote_type": {"$ne": vote_type}},
                         {"$set": {"vote_type": vote_type}},
                     ):
-                        logger.info(
-                            f"Changed vote to {vote_type} for user {user_id} on suggestion {suggestion_id}")
+                        logger.info(f"Changed a vote on suggestion {suggestion_id}")
                         return {"success": True, "message": f"Changed vote to {vote_type}",
                                 "outcome": VOTE_CHANGED}
 
@@ -1050,7 +1059,7 @@ class SuggestionDatabaseManager:
                         # again against the vote that is now on file.
                         continue
                     await self._update_user_stats(user_id, "votes_cast")
-                    logger.info(f"Added new {vote_type} vote from user {user_id} for suggestion {suggestion_id}")
+                    logger.info(f"Added a vote on suggestion {suggestion_id}")
                     return {"success": True, "message": f"Added {vote_type} vote",
                             "outcome": VOTE_ADDED}
 
@@ -1058,7 +1067,8 @@ class SuggestionDatabaseManager:
                 return {"success": False, "message": "Failed to process vote"}
 
             except Exception as e:
-                logger.error(f"Error adding vote: {e}", exc_info=True)
+                logger.error(f"Error adding a vote by user {user_id} on suggestion {suggestion_id}: {e}",
+                             exc_info=True)
                 return {"success": False, "message": "Failed to process vote"}
 
     async def get_vote_counts(self, suggestion_id: str) -> Dict[str, int]:
@@ -1349,7 +1359,7 @@ class SuggestionDatabaseManager:
                 },
                 upsert=True
             )
-            logger.debug(f"Updated {stat_type} stat for user {user_id}")
+            logger.debug(f"Updated a {stat_type} stat")
         except Exception as e:
             logger.error(f"Error updating user stats: {e}", exc_info=True)
 
@@ -1617,6 +1627,7 @@ class SuggestionCog(commands.Cog):
                     color=discord.Color.orange()
                 )
                 view = SupportAwarePlainView()
+                view.names_member = False  # the sender may be anonymous
 
                 async def continue_anyway(interaction_inner):
                     # Close the prompt first, so a second click cannot post it again.

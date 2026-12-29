@@ -19,6 +19,7 @@ from dashboard._engine.permissions import (
     refusal_message,
 )
 from dashboard.auth.panel_role import require_guild_admin, require_guild_admin_for_write
+from dashboard.routers.discord_objects import _actor
 from storage.log import get_logger
 
 # Make project-root feature modules importable (Features.* lives above dashboard/).
@@ -94,8 +95,8 @@ async def _refuse_while_locked(guild_id: str, switch: str, setting: str | None) 
 
 
 async def _stored_content(guild_id: str, feature_key: str) -> Any:
-    """The stored guide or board content (``{}`` when there is none). Raises when it
-    cannot be read."""
+    """The stored guide, board or greeting content (``{}`` when there is none). Raises when
+    it cannot be read."""
     gid = str(int(guild_id))
     if feature_key == "guide":
         doc = await db.guide_content().find_one({"guild_id": gid})
@@ -103,7 +104,57 @@ async def _stored_content(guild_id: str, feature_key: str) -> Any:
     if feature_key == "board":
         doc = await db.board_content().find_one({"guild_id": gid, "board_id": _DEFAULT_BOARD_ID})
         return (doc or {}).get("board_data") or {}
+    if feature_key == "greeting":
+        doc = await db.guild_config().find_one({"guild_id": gid})
+        return ((doc or {}).get("new_members") or {}).get("greeting_components") or {}
     return {}
+
+
+# ── Change history (owner ruling 2026-12-29) ─────────────────────────────────
+#
+# A save that changed something leaves one entry under the pair the panel's upload of the
+# same content stores, so Change History names both alike. Like the panel's (a file name),
+# the entry says that it changed and never holds the content, which can be large.
+HISTORY_PAIRS = {
+    "guide": ("guide_settings", "guide_upload"),
+    "greeting": ("new_members", "nm_greeting_builder"),
+    "board": ("board_settings", "board_builder"),
+}
+HISTORY_VALUE = "Saved in the dashboard builder"
+
+
+async def _differs_from_stored(guild_id: str, feature_key: str, data: Any) -> bool:
+    """Whether ``data`` differs from what is stored, read before the write. Content that
+    cannot be read counts as different: an entry too many beats a change nobody sees."""
+    try:
+        return await _stored_content(guild_id, feature_key) != data
+    except Exception as exc:
+        logger.warning("Stored %s unreadable before a save (%s)", feature_key, type(exc).__name__)
+        return True
+
+
+async def _record_save(guild_id: str, session: dict, feature_key: str) -> None:
+    """One change history entry for a builder save that went through, in the settings
+    save's document shape. Never fails the save."""
+    actor_id, actor_name = _actor(session)
+    if actor_id is None:
+        return
+    section, key = HISTORY_PAIRS[feature_key]
+    try:
+        await db.audit_log().insert_one({
+            "guild_id": str(int(guild_id)),
+            "actor_id": actor_id,
+            "actor_name": actor_name,
+            "source": "dashboard",
+            "section": section,
+            "key": key,
+            "old_value": None,
+            "new_value": HISTORY_VALUE,
+            "action": "set",
+            "created_at": datetime.now(timezone.utc),
+        })
+    except Exception as exc:
+        logger.warning("Audit log write failed for guild %s (%s)", guild_id, type(exc).__name__)
 
 
 async def present_role_targets(guild_id: str, feature_key: str) -> set[str] | None:
@@ -199,6 +250,7 @@ async def put_guide(
     await _refuse_unusable_role_buttons(guild_id, "guide", guide_data)
 
     user_id = int(session["user_data"]["id"])
+    changed = await _differs_from_stored(guild_id, "guide", guide_data)
     logger.info("Saving guide for guild %s by user %s", guild_id, user_id)
     await db.guide_content().update_one(
         {"guild_id": str(int(guild_id))},
@@ -210,6 +262,8 @@ async def put_guide(
         }},
         upsert=True,
     )
+    if changed:
+        await _record_save(guild_id, session, "guide")
     await _clear_dropped_role_buttons(guild_id, "guide", guide_data)
     return {"ok": True, "guide_data": guide_data}
 
@@ -245,6 +299,7 @@ async def put_greeting(
         raise HTTPException(status_code=422, detail=error)
 
     user_id = int(session["user_data"]["id"])
+    changed = await _differs_from_stored(guild_id, "greeting", greeting_data)
     logger.info("Saving greeting for guild %s by user %s", guild_id, user_id)
     # upsert + guild_id in $set so the save still lands if the config doc was
     # never seeded (or was removed by guild-data cleanup) - matches put_guide.
@@ -257,6 +312,8 @@ async def put_greeting(
         }},
         upsert=True,
     )
+    if changed:
+        await _record_save(guild_id, session, "greeting")
     return {"ok": True}
 
 
@@ -303,6 +360,7 @@ async def put_board(
     await _refuse_unusable_role_buttons(guild_id, "board", board_data)
 
     user_id = int(session["user_data"]["id"])
+    changed = await _differs_from_stored(guild_id, "board", board_data)
     logger.info("Saving board for guild %s by user %s", guild_id, user_id)
     await db.board_content().update_one(
         {"guild_id": str(int(guild_id)), "board_id": _DEFAULT_BOARD_ID},
@@ -315,5 +373,7 @@ async def put_board(
         }},
         upsert=True,
     )
+    if changed:
+        await _record_save(guild_id, session, "board")
     await _clear_dropped_role_buttons(guild_id, "board", board_data)
     return {"ok": True}

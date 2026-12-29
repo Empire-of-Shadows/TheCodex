@@ -26,6 +26,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from Features.interaction_errors import who
 from commands.help.help_content import SUPPORT_LINE
 from storage.log import get_logger
 
@@ -87,7 +88,7 @@ class ErrorHandler(commands.Cog):
 
         if isinstance(error, app_commands.BotMissingPermissions):
             perms = ", ".join(p.replace("_", " ").title() for p in error.missing_permissions)
-            logger.warning(f"Bot missing permissions in guild {interaction.guild_id}: {perms}")
+            logger.warning(f"Bot missing permissions for {who(interaction)}: {perms}")
             await self._respond(
                 interaction,
                 "Bot Missing Permissions",
@@ -117,7 +118,7 @@ class ErrorHandler(commands.Cog):
             return
 
         if isinstance(original, discord.Forbidden):
-            logger.warning(f"Forbidden in guild {interaction.guild_id}: {original}")
+            logger.warning(f"Forbidden for {who(interaction)}: {original}")
             await self._respond(
                 interaction,
                 "Permission Denied",

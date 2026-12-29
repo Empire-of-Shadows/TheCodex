@@ -45,7 +45,7 @@ from storage.settings.wyr_rules import (
 )
 from admin.actions.wyr_question_actions import WYRQuestionActions
 from admin.setup_notice import send_setup_notice
-from Features.interaction_errors import SupportAwareViewMixin
+from Features.interaction_errors import SupportAwareViewMixin, who
 from commands.help.help_content import SUPPORT_LINE
 from Features.channel_scope import in_guild
 from utils.assets import (
@@ -432,7 +432,7 @@ class WYRCommandGroup(app_commands.Group):
             record_success(interaction, "wyr", "submit_opened")
 
         except Exception as e:
-            logger.error(f"Error opening WYR submit for {interaction.user}: {e}", exc_info=True)
+            logger.error(f"Error opening WYR submit for {who(interaction)}: {e}", exc_info=True)
             if not interaction.response.is_done():
                 await interaction.response.send_message(
                     f"❌ Something went wrong opening the suggestion box.\n\n{SUPPORT_LINE}",
@@ -519,10 +519,10 @@ class WYRCommandGroup(app_commands.Group):
                 from Features.usage_tracking import record_success
                 record_success(interaction, "wyr", "stats")
 
-                logger.info(f"WYR stats successfully displayed for {target_user} (Total votes: {stats['total_votes']})")
+                logger.info(f"WYR stats successfully displayed for {target_user}")
 
         except Exception as e:
-            logger.error(f"Error retrieving WYR stats for {target_user}: {e}", exc_info=True)
+            logger.error(f"Error retrieving WYR stats of user {target_user.id} for {who(interaction)}: {e}", exc_info=True)
             await interaction.response.send_message(
                 f"❌ An error occurred while fetching stats.\n\n{SUPPORT_LINE}", ephemeral=True
             )
@@ -543,7 +543,7 @@ class WYRCommandGroup(app_commands.Group):
                 from Features.usage_tracking import record_success
                 record_success(interaction, "wyr", "notify_menu")
         except Exception as e:
-            logger.error(f"Error opening WYR notify settings for {interaction.user}: {e}", exc_info=True)
+            logger.error(f"Error opening WYR notify settings for {who(interaction)}: {e}", exc_info=True)
             await interaction.response.send_message(
                 f"❌ An error occurred while checking your notification settings.\n\n{SUPPORT_LINE}",
                 ephemeral=True,
@@ -558,7 +558,7 @@ class WYRCommandGroup(app_commands.Group):
         logger.info(f"WYR results requested by {interaction.user} for message ID: {message_id}")
 
         if not message_id:
-            logger.warning(f"WYR results request missing message ID from {interaction.user}")
+            logger.warning(f"WYR results request missing message ID from {who(interaction)}")
             await interaction.response.send_message(
                 "Please provide the message ID of the daily question you want to check results for.", ephemeral=True)
             return
@@ -568,7 +568,7 @@ class WYRCommandGroup(app_commands.Group):
             question_id = await self.cog.get_question_id_from_message(
                 int(message_id), guild_id=interaction.guild_id)
             if not question_id:
-                logger.warning(f"No question mapping found for message ID {message_id} by {interaction.user}")
+                logger.warning(f"No question mapping found for message ID {message_id} by {who(interaction)}")
                 await interaction.response.send_message(
                     "No daily question found for that message ID. It might be from an older post.", ephemeral=True)
                 return
@@ -632,10 +632,10 @@ class WYRCommandGroup(app_commands.Group):
             logger.info(f"Successfully showed results for question {question_id} via command")
 
         except (ValueError, discord.NotFound):
-            logger.warning(f"Invalid or not found message ID {message_id} requested by {interaction.user}")
+            logger.warning(f"Invalid or not found message ID {message_id} requested by {who(interaction)}")
             await interaction.response.send_message("Invalid message ID or message not found.", ephemeral=True)
         except Exception as e:
-            logger.error(f"Error fetching WYR results for message {message_id}: {e}", exc_info=True)
+            logger.error(f"Error fetching WYR results for message {message_id} for {who(interaction)}: {e}", exc_info=True)
             await interaction.response.send_message(
                 f"An error occurred while fetching results.\n\n{SUPPORT_LINE}", ephemeral=True
             )
@@ -722,7 +722,7 @@ class WYRCommandGroup(app_commands.Group):
                 logger.info(f"WYR leaderboard successfully generated with {len(top_users)} users")
 
         except Exception as e:
-            logger.error(f"Error generating WYR leaderboard: {e}", exc_info=True)
+            logger.error(f"Error generating WYR leaderboard for {who(interaction)}: {e}", exc_info=True)
             if shown:
                 # The leaderboard is up; nothing to take back or add.
                 return
@@ -1578,7 +1578,7 @@ class WYR(commands.Cog):
             )
 
         except Exception as e:
-            logger.error(f"Error processing a submission in guild {guild_id}: {e}",
+            logger.error(f"Error processing a submission from {who(interaction)}: {e}",
                          exc_info=True)
             notice = f"❌ Something went wrong sending your suggestion.\n\n{SUPPORT_LINE}"
             if not interaction.response.is_done():
@@ -1939,7 +1939,7 @@ class WYR(commands.Cog):
         index. ``score`` mirrors ``total_votes``, as it always has.
         """
         try:
-            with PerformanceLogger(logger, f"update_user_leaderboard_{user_id}_{guild_id}"):
+            with PerformanceLogger(logger, f"update_user_leaderboard_{guild_id}"):
                 user_id_str = str(user_id)
                 gid_str = str(guild_id)
                 now = datetime.now(timezone.utc)
@@ -1975,9 +1975,7 @@ class WYR(commands.Cog):
                         # retries once and lands as an update on the winner's.
                         if attempt == 2:
                             raise
-                logger.info(
-                    f"Counted a vote on the leaderboard for user {user_id} in guild {guild_id}: {option_chosen}"
-                )
+                logger.info(f"Counted a vote on the leaderboard in guild {guild_id}")
 
         except Exception as e:
             logger.error(f"Error updating user leaderboard for {user_id} in guild {guild_id}: {e}", exc_info=True)
@@ -2183,7 +2181,7 @@ class WYR(commands.Cog):
                     "last_vote": user_stats.get("last_vote"),
                 })
 
-                logger.info(f"Retrieved stats for user {user_id}: {stats['total_votes']} total votes")
+                logger.info(f"Retrieved stats for user {user_id}")
                 return stats
 
         except Exception as e:
@@ -2212,7 +2210,7 @@ class WYR(commands.Cog):
         document to decide on.
         """
         try:
-            with PerformanceLogger(logger, f"record_vote_{user_id}_{guild_id}_{option}"):
+            with PerformanceLogger(logger, f"record_vote_{guild_id}"):
                 gid = str(guild_id)
                 uid = str(user_id)
                 key = {"question_id": question_id, "guild_id": gid, "user_id": uid}
@@ -2230,8 +2228,8 @@ class WYR(commands.Cog):
                 if (prior and prior.get("option") == option and _counted_option(prior) == option
                         and not prior.get(MOVE_FIELD)):
                     logger.info(
-                        f"Recorded duplicate vote for user {user_id} on question {question_id} "
-                        f"in guild {guild_id}: {option}"
+                        f"Recorded duplicate vote on question {question_id} "
+                        f"in guild {guild_id}"
                     )
                     return VOTE_SAVED  # nothing changed, and the vote is on file
                 if prior and COUNTED_FIELD not in prior:
@@ -2308,20 +2306,20 @@ class WYR(commands.Cog):
 
                 if previous_vote == option:
                     logger.info(
-                        f"Recorded duplicate vote for user {user_id} on question {question_id} "
-                        f"in guild {guild_id}: {option}"
+                        f"Recorded duplicate vote on question {question_id} "
+                        f"in guild {guild_id}"
                     )
                     return VOTE_SAVED
 
                 vote_type = "new" if is_new_vote else "changed"
                 logger.info(
-                    f"Recorded {vote_type} vote for user {user_id} on question {question_id} in guild {guild_id}: {option}"
+                    f"Recorded {vote_type} vote on question {question_id} in guild {guild_id}"
                 )
                 return VOTE_SAVED
 
         except Exception as e:
             logger.error(
-                f"Error recording vote (user: {user_id}, guild: {guild_id}, question: {question_id}, option: {option}): {e}",
+                f"Error recording vote (user: {user_id}, guild: {guild_id}, question: {question_id}): {e}",
                 exc_info=True,
             )
             return VOTE_FAILED
@@ -2571,10 +2569,7 @@ class WYRView(SupportAwareViewMixin, discord.ui.View):
         would leave every button voting for the last option.
         """
         async def _callback(interaction: discord.Interaction):
-            logger.info(
-                f"Option {option_number} vote button clicked by {interaction.user} "
-                f"(ID: {interaction.user.id}) for question {self.question_id}"
-            )
+            logger.info(f"Vote button pressed on question {self.question_id}")
             await self.handle_vote(interaction, f"option{option_number}")
         return _callback
 
@@ -2589,15 +2584,13 @@ class WYRView(SupportAwareViewMixin, discord.ui.View):
     @discord.ui.button(label="Option 1", style=discord.ButtonStyle.primary, emoji=OPTION1_EMOJI,
                        custom_id="wyr:option1")
     async def option1_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        logger.info(
-            f"Option 1 vote button clicked by {interaction.user} (ID: {interaction.user.id}) for question {self.question_id}")
+        logger.info(f"Vote button pressed on question {self.question_id}")
         await self.handle_vote(interaction, "option1")
 
     @discord.ui.button(label="Option 2", style=discord.ButtonStyle.primary, emoji=OPTION2_EMOJI,
                        custom_id="wyr:option2")
     async def option2_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        logger.info(
-            f"Option 2 vote button clicked by {interaction.user} (ID: {interaction.user.id}) for question {self.question_id}")
+        logger.info(f"Vote button pressed on question {self.question_id}")
         await self.handle_vote(interaction, "option2")
 
     @discord.ui.button(label="Show Results", style=discord.ButtonStyle.secondary, custom_id="wyr:results")
@@ -2616,7 +2609,7 @@ class WYRView(SupportAwareViewMixin, discord.ui.View):
                     question_id = await cog.get_question_id_from_message(interaction.message.id)
 
                 if not question_id:
-                    logger.error(f"Could not determine question ID for results request from {interaction.user}")
+                    logger.error(f"Could not determine question ID for results request from {who(interaction)}")
                     await interaction.response.send_message("❌ Could not determine which question to show results for.",
                                                             ephemeral=True)
                     return
@@ -2683,14 +2676,14 @@ class WYRView(SupportAwareViewMixin, discord.ui.View):
                 logger.info(f"Successfully showed results for question {question_id} to {interaction.user}")
 
         except Exception as e:
-            logger.error(f"Error showing results: {e}", exc_info=True)
+            logger.error(f"Error showing results to {who(interaction)}: {e}", exc_info=True)
             await interaction.response.send_message(
                 f"❌ An error occurred while fetching results.\n\n{SUPPORT_LINE}", ephemeral=True
             )
 
     async def handle_vote(self, interaction: discord.Interaction, option):
         try:
-            with PerformanceLogger(logger, f"handle_vote_{option}"):
+            with PerformanceLogger(logger, "handle_vote"):
                 # Checked before anything is read or written. A vote cannot be
                 # stored without the voter's id, so an opted-out member is told
                 # plainly rather than having a vote quietly dropped: no vote
@@ -2714,7 +2707,7 @@ class WYRView(SupportAwareViewMixin, discord.ui.View):
                     question_id = await cog.get_question_id_from_message(interaction.message.id)
 
                 if not question_id:
-                    logger.error(f"Could not determine question ID for vote from {interaction.user}")
+                    logger.error(f"Could not determine question ID for vote from {who(interaction)}")
                     await interaction.response.send_message("❌ Could not determine which question you're voting on.",
                                                             ephemeral=True)
                     return
@@ -2751,17 +2744,18 @@ class WYRView(SupportAwareViewMixin, discord.ui.View):
                     ephemeral=True,
                     **await wyr_notify.prompt_kwargs(interaction.user),
                 )
-                logger.info(f"Vote successfully processed for {interaction.user} (ID: {interaction.user.id}): {option}")
+                # Neither who voted nor what they chose is logged (owner ruling 2026-12-29).
+                logger.info(f"Vote saved on question {question_id} in guild {interaction.guild_id}")
 
         except Exception as e:
-            logger.error(f"Error handling vote from {interaction.user} (ID: {interaction.user.id}): {e}", exc_info=True)
+            logger.error(f"Error handling vote from {who(interaction)}: {e}", exc_info=True)
             try:
                 await interaction.response.send_message(
                     f"❌ There was an error recording your vote. Please try again.\n\n{SUPPORT_LINE}",
                     ephemeral=True
                 )
             except:
-                logger.error(f"Failed to send error message to {interaction.user}")
+                logger.error(f"Failed to send error message to {who(interaction)}")
 
 
 async def setup(bot):

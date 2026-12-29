@@ -245,7 +245,8 @@ TheHost's; unset means every house press reads as unavailable.
   `from_dict` field, no panel option, no dashboard toggle). The greeting runs exactly while
   New Members Processing is on AND a Greeting Channel is set; the whitelist (the Auto-Kick
   bypass, the role on join, `/whitelist`'s role, the hourly cleanup's incidents, the panel
-  removal) exactly while Processing is on AND a Whitelist Role is set: an id, or a
+  removal; the command's role since 2026-12-29, the entry itself is always saved) exactly
+  while Processing is on AND a Whitelist Role is set: an id, or a
   `whitelist_role_name` that is not blank (the find-by-name fallback), whose default is
   now "". Every reader asks ONE helper, `greeting_is_on(new_members)` /
   `whitelist_is_on(new_members)` in `storage/settings/config_manager.py`, and the frontend's
@@ -827,10 +828,11 @@ TheHost's; unset means every house press reads as unavailable.
   words that are in no text). Still written in `sections.tsx`, by design: state texts (a
   tier limit with or without roles, the server tag readout, pending and error notes), the
   switches' and the parts' notes (the layout has no slot for either), the builder links
-  and the Danger Zone's explanation. Two stops: Question Channel (its "Clearing it turns Daily
-  Questions off." is true only on the panel and a picker note on an inline page is one line) and the
+  and the Danger Zone's explanation. One stop: the
   Feature Access leaves (shared sentence plus the panel's own is 101 characters, over the
-  100 the section menu's validation allows) keep each side's own text. The Suggestions
+  100 the section menu's validation allows) keep each side's own text. Clearing the Question
+  Channel clears only the channel on both sides (owner ruling 2026-12-29; the panel's Clear
+  also switched Daily Questions off until then), so it has the shared text. The Suggestions
   page's three actions (codex-only engine master) and the Info Board's Post / View Status
   (`board_actions.py`) keep literals equal to the layout's, pinned by the test.
   `test_settings_layout.py` fails on a panel description that is not the layout's (or not
@@ -859,7 +861,10 @@ TheHost's; unset means every house press reads as unavailable.
 - **The Change History page is named from the settings layout, when it is read** (round J3,
   2026-12-25, same owner ruling). Audit entries are stored as they always were: the panel as
   (menu key, node key), a flow under its `audit_section`, the dashboard as (config section,
-  dotted path), Color Sets as (`embed_settings`, `color_tiers`) from both. No migration, and
+  dotted path), Color Sets as (`embed_settings`, `color_tiers`) from both. A guide, greeting or
+  board saved in the dashboard builder stores the panel upload's own pair since 2026-12-29
+  (owner ruling; `HISTORY_PAIRS` in `routers/builder.py`): one entry per save that changed
+  something, never the content (`test_builder_change_history.py`). No migration, and
   do not change a writer to "fix" a name. `dashboard/routers/audit_log.py` names each entry
   through the dashboard engine's `ChangeHistory(LAYOUT, sections={"discord": ...})`:
   `feature`, `feature_label`, `setting_label` beside the stored `section` and `key`;
@@ -1160,7 +1165,10 @@ TheHost's; unset means every house press reads as unavailable.
   through `canonicalRoleId` in `components/builder/roleId.ts`); `test_one_role_scanner.py`
   fails on a second scanner; `BOARD_ROLE_REMOVED` otherwise), so an older copy of an
   edited board cannot hand out a role the admin took off it. Pinned by
-  `test_board_role_after_reset.py`.
+  `test_board_role_after_reset.py`. The guide does the same since 2026-12-29 (owner ruling):
+  `_handle_role_action` gives a role only while the saved guide, read fresh through
+  `guide_store.get_guide`, still has a button for it (`GUIDE_ROLE_REMOVED`; pinned by
+  `test_guide_role_still_offered.py`).
 
 ### Privacy: what the code promises (round of 2026-12-27, owner-approved after research)
 
@@ -1197,6 +1205,14 @@ until the texts follow. The rules behind them:
   in `commands/privacy/privacy_actions.py`) cover `ServerData.Events` (`data.user_id`) and
   `Guide.Sessions` (`owner_id`) too. An erased guide session closes that guide on its next
   click.
+- **The log finds a member's failure, never their vote** (owner ruling 2026-12-29). An error or
+  warning a member ran into carries their id through `who(interaction)`
+  (`Features/interaction_errors.py`), never the choice; a line about a vote that worked, a timing
+  label included, holds neither the member nor the choice, and no line before the privacy check
+  names them. The suggestion form's views and modals set `names_member = False` (the sender may be
+  anonymous), and a failed read of someone's privacy choices names nobody. Never claim the logs
+  hold no member ids: other lines (joins, commands, roles) do, and the policy says so. Pinned by
+  `test_logs_find_a_member_not_a_vote.py`.
 - **A vote names its server.** A new suggestion vote stores `guild_id` (text); an erasure
   writes it onto other members' older votes before deleting the suggestions; the wipe (and
   m19's `full_wipe`) finds votes through the server's suggestions and through votes naming
@@ -1379,6 +1395,17 @@ each section shows a feature in use and says what it is for. It is served to EVE
 so it holds only navigate and link actions: no channel, role or house target, and no
 picture gallery (it has no hosted image). Houses are left out on the owner's word. The
 closed-guide card names no support server: the guide is the server's own.
+
+### The Guide switch covers everything
+
+Owner ruling 2026-12-29 (until then it stopped only new mentions). `Features/Guide/guide_switch.py`
+is the one home of the rule and the sentence. While off (a missing key is off): the mention stays
+silent, `open_private_guide` answers the notice and returns False (the greeting then counts
+nothing), and `_open_session` and the Search form turn an open guide into the closed card before
+anything else happens, whoever clicked. Unreadable settings (`_load_failed`) RAISE there, so an
+outage is an unexpected failure, never "switched off". A new way into the guide must ask
+`guide_is_off`. Pinned by `test_guide_switch_covers_everything.py`; tests that click a guide use
+conftest's `guide_switch`.
 
 ### Guide search
 

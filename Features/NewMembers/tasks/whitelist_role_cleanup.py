@@ -164,7 +164,7 @@ class WhitelistRoleCleanupTask(commands.Cog):
                                     raise GuardRefused(taken)
                                 logger.info(f"Removed whitelist role from {member} (account age: {account_age_days} days)")
                             except Exception as role_error:
-                                logger.error(f"Failed to remove role from {member}: {role_error}")
+                                logger.error(f"Failed to remove role from {member} ({member.id}): {role_error}")
                                 errors += 1
                                 continue
 
@@ -203,7 +203,7 @@ class WhitelistRoleCleanupTask(commands.Cog):
                         except discord.Forbidden:
                             logger.debug(f"Could not send DM to {member} (Forbidden)")
                         except Exception as dm_error:
-                            logger.warning(f"Failed to send DM to {member}: {dm_error}")
+                            logger.warning(f"Failed to send DM to {member} ({member.id}): {dm_error}")
 
                 except Exception as entry_error:
                     logger.error(f"Error processing whitelist entry: {entry_error}", exc_info=True)

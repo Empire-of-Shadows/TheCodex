@@ -88,8 +88,8 @@ def decode_custom_id(raw: str) -> tuple[str | None, dict]:
 
 async def _handle_open_guide(interaction, params: dict):
     from Features.Guide.guide import open_private_guide
-    await open_private_guide(interaction)
-    _answered(interaction)
+    if await open_private_guide(interaction):
+        _answered(interaction)
 
 
 async def _handle_server_info(interaction, params: dict):

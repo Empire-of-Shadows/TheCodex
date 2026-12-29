@@ -16,6 +16,7 @@ from admin.views.privacy_panel import (
     PrivacySession,
     PrivacyToggleDef,
 )
+from Features.interaction_errors import who
 from commands.help.help_content import DASHBOARD_URL
 from commands.privacy.privacy_actions import (
     delete_user_data,
@@ -219,7 +220,7 @@ class PrivacyCog(commands.Cog):
             message = f"Please wait {error.retry_after:.0f} seconds before using this command again."
         else:
             logger.error(
-                f"Privacy command error: {error}",
+                f"Privacy command error for {who(interaction)}: {error}",
                 exc_info=(type(error), error, error.__traceback__),
             )
             message = with_support_line("An unexpected error occurred.")

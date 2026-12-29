@@ -805,7 +805,7 @@ async def _set_wyr_channel(guild_id: int, ids: list) -> bool:
 
 
 async def _clear_wyr_channel(guild_id: int) -> bool:
-    """Clearing the channel also switches WYR off (it cannot post without one)."""
+    """Clearing the channel leaves WYR on, waiting for one (owner ruling 2026-12-29)."""
     _wyr_first_channel_saves.discard(guild_id)
     ok = await WYRConfigActions.clear_wyr_channel(guild_id)
     if ok:
@@ -861,7 +861,7 @@ WYR_CHANNEL_CONFIG = PanelNode(
     key="wyr_channel",
     label=_label("wyr_settings/wyr_channel"),
     kind="channel_select",
-    description=f"Where the daily question is posted. Clearing it turns {DAILY_QUESTIONS} off.",
+    description=_describe("wyr_settings/wyr_channel"),
     get_values=WYRConfigActions._get_channel_list,
     set_values=_set_wyr_channel,
     clear_values=_clear_wyr_channel,

@@ -28,6 +28,7 @@ from Features.Guide.guide_sessions import (
 	reset_path,
 	SWEEP_INTERVAL_SECONDS,
 )
+from Features.Guide.guide_switch import GUIDE_SWITCHED_OFF_NOTICE, guide_is_off
 from Features.Guide.guide_actions import (
 	decode_custom_id,
 	decode_select_value,
@@ -35,10 +36,11 @@ from Features.Guide.guide_actions import (
 )
 from admin.setup_notice import setup_notice_text
 from Features.house_join import join_house
-from Features.interaction_errors import SupportAwareModalMixin, send_unexpected_failure
+from Features.interaction_errors import SupportAwareModalMixin, send_unexpected_failure, who
 from commands.help.help_content import SUPPORT_LINE
 from Features.role_safety import blocked_role_reason, is_blocked
 from storage.permissions.guard import GuardRefused, guarded, note_refusal
+from storage.settings.role_buttons import canonical_role_id, role_targets
 from utils.component_builders import strip_duplicate_suffix
 from utils.assets import (
 	ART_GUIDE_SEARCH,
@@ -427,6 +429,9 @@ class GuideSearchModal(SupportAwareModalMixin, discord.ui.Modal):
 		query = self.search_input.value
 		try:
 			message_id = int(self.session["message_id"])
+			if await guide_is_off(self.guild_id):
+				await _respond_closed(interaction, self.guild_id, message_id, switched_off=True)
+				return
 			# The guide may have closed while the form was open.
 			if not await guide_sessions.touch(message_id):
 				await _respond_closed(interaction, self.guild_id, message_id)
@@ -449,7 +454,7 @@ class GuideSearchModal(SupportAwareModalMixin, discord.ui.Modal):
 			)
 			await _after_edit(interaction, self.session, message_id, path=None)
 		except Exception as e:
-			logger.error(f"Search error: {e}", exc_info=True)
+			logger.error(f"Search error for {who(interaction)}: {e}", exc_info=True)
 			notice = f"An error occurred while searching. Please try again.\n\n{SUPPORT_LINE}"
 			if interaction.response.is_done():
 				# After the silent update: a private followup, the guide left as it was.
@@ -487,6 +492,12 @@ async def _handle_channel_action(interaction: discord.Interaction, channel_id: s
 	await reply(interaction, f"Head over to <#{channel_id}>!")
 
 
+#: A role button on an open guide whose role is on no button of the saved guide any more.
+GUIDE_ROLE_REMOVED = (
+	"This guide no longer offers that role. Mention me to open the latest guide."
+)
+
+
 async def _handle_role_action(interaction: discord.Interaction, role_id: str, reply=_reply_privately):
 	"""Toggle a role on the interacting member."""
 	guild = interaction.guild
@@ -522,6 +533,15 @@ async def _handle_role_action(interaction: discord.Interaction, role_id: str, re
 			record_success(interaction, "guide", "role_removed")
 			await reply(interaction, f"Removed **{role.name}** from you.")
 		else:
+			# A guide already open keeps its old buttons after an admin edits the guide,
+			# so a role is given only while the SAVED guide (read fresh, not the cache)
+			# still has a button for it, as the info board does (owner ruling
+			# 2026-12-29). Taking a role off, above, stays possible. A read that fails
+			# raises: no role, and the dispatcher says something went wrong.
+			saved = await guide_store.get_guide(guild.id)
+			if canonical_role_id(role.id) not in role_targets(saved):
+				await reply(interaction, GUIDE_ROLE_REMOVED)
+				return
 			if is_blocked(role, where="guide"):
 				# The member keeps this sentence; the admin gets the same refusal as a
 				# permission incident (the manifest's verdict for the role, 2026-12-21).
@@ -542,7 +562,7 @@ async def _handle_role_action(interaction: discord.Interaction, role_id: str, re
 	except (discord.Forbidden, GuardRefused):
 		await reply(interaction, "I don't have permission to manage that role.")
 	except discord.HTTPException as e:
-		logger.error(f"Role toggle error: {e}", exc_info=True)
+		logger.error(f"Role toggle error for {who(interaction)}: {e}", exc_info=True)
 		await reply(interaction, f"Something went wrong managing the role.\n\n{SUPPORT_LINE}")
 
 
@@ -563,20 +583,23 @@ def _message_lock(message_id: Any) -> asyncio.Lock:
 	return lock
 
 
-async def _closed_view(guild_id: int) -> discord.ui.LayoutView:
+async def _closed_view(guild_id: int, *, switched_off: bool = False) -> discord.ui.LayoutView:
 	"""The closed card in the guide's own colour. Reads the guide without
 	creating one, so closing a guide in a server the bot has left cannot
 	write a fresh default guide there."""
 	guide_data = guide_manager._guide_cache.get(guild_id)
 	if guide_data is None:
 		guide_data = await guide_store.get_guide(guild_id)
-	return GuideRenderer.render_closed(guide_data)
+	return GuideRenderer.render_closed(guide_data, switched_off=switched_off)
 
 
-async def _respond_closed(interaction: discord.Interaction, guild_id: int, message_id: int) -> None:
+async def _respond_closed(
+	interaction: discord.Interaction, guild_id: int, message_id: int, *, switched_off: bool = False,
+) -> None:
 	"""Answer a click on a guide that has closed by turning it into the closed card."""
 	await guide_sessions.close(message_id)
-	await interaction.response.edit_message(view=await _closed_view(guild_id), **_no_art())
+	await interaction.response.edit_message(
+		view=await _closed_view(guild_id, switched_off=switched_off), **_no_art())
 
 
 async def _open_session(
@@ -586,6 +609,7 @@ async def _open_session(
 
 	- No session, or its time is up: the guide is closed and the click says so.
 	  This also covers guides posted before sessions existed.
+	- The Guide is switched off: anyone's click closes it (owner ruling 2026-12-29).
 	- Someone other than the owner: a private refusal; the guide is untouched and
 	  its timer is NOT renewed.
 	- The owner: the timer is renewed and the session handed back.
@@ -601,6 +625,10 @@ async def _open_session(
 	session = await guide_sessions.get(message_id)
 	if session is None or session.get("expires_at", 0) <= now_ts():
 		await _respond_closed(interaction, guild_id, message_id)
+		return None
+
+	if await guide_is_off(guild_id):
+		await _respond_closed(interaction, guild_id, message_id, switched_off=True)
 		return None
 
 	if session.get("owner_id") != str(interaction.user.id):
@@ -665,16 +693,20 @@ async def post_guide(
 	return message
 
 
-async def open_private_guide(interaction: discord.Interaction) -> None:
+async def open_private_guide(interaction: discord.Interaction) -> bool:
 	"""Send the guide's Home page privately to whoever clicked (the greeting's
-	"Open Guide" button) and open its session."""
+	"Open Guide" button) and open its session. False when the Guide is switched off
+	(the member is told so, and it is no use of the guide)."""
+	if await guide_is_off(interaction.guild.id):
+		await interaction.response.send_message(GUIDE_SWITCHED_OFF_NOTICE, ephemeral=True)
+		return False
 	path: List[str] = []
 	layout = await guide_manager.get_home_view(
 		interaction.guild.id, path, interaction=interaction,
 	)
 	callback = await interaction.response.send_message(view=layout, ephemeral=True)
 	if not has_interactive_items(layout):
-		return
+		return True
 	message_id = getattr(callback, "message_id", None)
 	try:
 		if message_id is None:
@@ -688,8 +720,9 @@ async def open_private_guide(interaction: discord.Interaction) -> None:
 		# The member already has their guide; only its session is missing, so
 		# its first click will show it closed. Not worth a failure notice.
 		logger.error(f"Could not record private guide session ({message_id}): {e}", exc_info=True)
-		return
+		return True
 	guide_sessions.remember_interaction(message_id, interaction)
+	return True
 
 
 async def _close_guide_message(client: Any, session: Dict[str, Any]) -> bool:

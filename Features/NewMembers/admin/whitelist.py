@@ -43,6 +43,11 @@ WHITELIST_ROLE_SETUP_DETAIL = (
 # and why, in the notice sent beside the confirmation (the engine's refusal, with its
 # Grant permissions link when a grant fixes it).
 ROLE_REFUSED_DETAIL = "**Role Assigned:** No (the bot could not give the role, see the notice below)"
+# The whitelist runs only while New Members Processing is on (owner ruling 2026-12-22, applied
+# to /whitelist 2026-12-29): the entry is saved, no role is given.
+PROCESSING_OFF_DETAIL = "**Role Assigned:** No (New Members Processing is switched off)"
+# Something broke on the way; the role may or may not have been given.
+ROLE_FAILED_DETAIL = "**Role Assigned:** Not confirmed (something went wrong, check the member's roles)"
 
 # Writes that must not hold up the admin's answer (the found role's id): kept by strong
 # reference until done, as the engine guard keeps its deferred incident writes.
@@ -355,6 +360,11 @@ class WhitelistStateCard(SupportAwareViewMixin, discord.ui.LayoutView):
         """Whether whitelisting this person would hand them the role."""
         if self.account_age_days >= self.age_requirement_days:
             return f"**{self.role_name}:** not needed at their account age."
+        if not self.new_members.get("enabled", False):
+            return (
+                "**Whitelist role:** New Members Processing is switched off, so "
+                "whitelisting them gives no role."
+            )
         if self._resolve_whitelist_role() is None:
             return (
                 "**Whitelist role:** none is set, so whitelisting them gives no "
@@ -839,7 +849,9 @@ class WhitelistGroup(commands.Cog):
                         assigned, age, refusal = await self._assign_role_if_new(
                             interaction, guild, member, whitelist_collection
                         )
-                        if assigned:
+                        if isinstance(assigned, str):
+                            details += f"\n{assigned}"
+                        elif assigned:
                             details += f"\n**Role Assigned:** Yes (account age: {age} days)"
                         elif assigned is None:
                             details += f"\n{NO_WHITELIST_ROLE_DETAIL}"
@@ -878,7 +890,9 @@ class WhitelistGroup(commands.Cog):
                 )
 
             details = f"**User:** {username} (`{user_id}`)\n**Reason:** {reason}"
-            if role_assigned:
+            if isinstance(role_assigned, str):
+                details += f"\n{role_assigned}"
+            elif role_assigned:
                 details += f"\n**Role Assigned:** Yes (account age: {account_age} days)"
             elif member and role_assigned is None:
                 details += f"\n{NO_WHITELIST_ROLE_DETAIL}"
@@ -915,7 +929,10 @@ class WhitelistGroup(commands.Cog):
         Returns ``(assigned, account_age_days, refusal)``. Shared by a first add and a
         reactivation, so both follow one rule. ``assigned`` is None (falsy, like
         False) when the member needed the role but no whitelist role is set: nothing
-        is given or created, and the caller shows the admin the setup notice.
+        is given or created, and the caller shows the admin the setup notice. It is a
+        text, the confirmation's line, when nothing was tried because New Members
+        Processing is off (``PROCESSING_OFF_DETAIL``) or something broke
+        (``ROLE_FAILED_DETAIL``).
         ``refusal`` (2026-12-21, B7) is the engine's ``PermissionNotice`` when the bot
         tried and could not give the role (a role with moderator powers, or the guard's
         refusal), so the admin is told why; None otherwise. The incident writes run in
@@ -923,9 +940,15 @@ class WhitelistGroup(commands.Cog):
         """
         guild_config = await get_config(guild.id)
         account_age = (datetime.now(timezone.utc) - member.created_at).days
+        if getattr(guild_config, "_load_failed", False):
+            # Defaults, not this server's settings: they would read as switched off.
+            logger.error(f"Whitelist role not given in guild {guild.id}: settings unreadable")
+            return ROLE_FAILED_DETAIL, account_age, None
         if account_age >= guild_config.new_members["account_age_requirement_days"]:
             return False, account_age, None
         try:
+            if not guild_config.new_members.get("enabled", False):
+                return PROCESSING_OFF_DETAIL, account_age, None
             role = await self._find_whitelist_role(guild)
             if role is None:
                 logger.info(f"No whitelist role set in guild {guild.id}; {member} gets no role")
@@ -962,7 +985,7 @@ class WhitelistGroup(commands.Cog):
             return True, account_age, None
         except Exception as e:
             logger.error(f"Failed to assign whitelist role: {e}")
-            return False, account_age, None
+            return ROLE_FAILED_DETAIL, account_age, None
 
     async def _fetch_whitelist_entry(self, guild_id: int, user_id: int) -> Optional[dict]:
         """The whitelist document for one member in one guild, active or not.

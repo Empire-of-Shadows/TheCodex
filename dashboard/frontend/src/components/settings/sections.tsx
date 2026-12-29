@@ -892,6 +892,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
             channels={channels}
             channelTypes={POSTING_CHANNEL_TYPES}
             onChange={(v) => setWyr({ channel_id: v })}
+            description={described(t)}
           />,
         )],
         waysOut([t.label, "clear", wyr.channel_id, () => setWyr({ channel_id: null })]),

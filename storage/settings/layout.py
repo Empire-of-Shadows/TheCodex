@@ -208,8 +208,11 @@ LAYOUT = Layout(entries=(
     Feature(
         "holiday_art", "Holiday Artwork",
         parts=(Part("server.holiday_art_enabled"),),
-        description=("My pictures change for the holidays: Halloween all of October, Christmas "
-                     "from December 1 to 25, and New Year from December 26 to January 3."),
+        # The profile is one for every server, so this switch does not cover it (profile_art.py).
+        description=("The pictures in the bot's messages change for the holidays: Halloween all "
+                     "of October, Christmas from December 1 to 25, and New Year from December 26 "
+                     "to January 3. The bot's avatar and banner change in every server and are "
+                     "not part of this setting."),
         # How each side switches it off: the panel's Enabled / Disabled options, the
         # dashboard's switch.
         panel_extra="Choose **Disabled** to keep the standard pictures all year in this server.",
@@ -380,12 +383,8 @@ LAYOUT = Layout(entries=(
             description=f"Configure {DAILY_QUESTIONS} scheduling and behavior.",
             readouts=(Readout("own_questions", "This server's own questions"),
                       Readout("member_questions_waiting", "Member questions waiting")), items=(
-        # No description here (round J1): only the panel's Clear switches WYR off
-        # (WYRConfigActions.clear_wyr_channel), while the dashboard leaves the switch as it
-        # is and flags the missing channel (requirements.ts), so "Clearing it turns Daily
-        # Questions off." is the panel's own; split off as its extra it would join with a blank line, and a
-        # picker's note on an inline page is one line. The panel keeps its own text for now.
-        Item("wyr_channel", _QUESTION_CHANNEL, parts=(Part("wyr.channel_id"),)),
+        Item("wyr_channel", _QUESTION_CHANNEL, parts=(Part("wyr.channel_id"),),
+             description="Where the daily question is posted."),
         # On the panel the bank holds Add, Import and Browse, which the dashboard does not
         # have, so the panel's sentence about it is the panel's own.
         Item("wyr_questions", "Question Bank", kind="group",

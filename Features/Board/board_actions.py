@@ -34,7 +34,7 @@ from typing import Optional, Tuple
 import discord
 
 from storage.log import get_logger
-from Features.interaction_errors import send_unexpected_failure
+from Features.interaction_errors import send_unexpected_failure, who
 from Features.house_join import join_house
 from commands.help.help_content import SUPPORT_LINE
 from Features.role_safety import blocked_role_reason, is_blocked
@@ -172,7 +172,7 @@ async def _handle_reply(interaction: discord.Interaction, response_id: str) -> N
         # The board was re-saved without this response while the old message was
         # still on screen. Say so plainly rather than failing silently.
         logger.warning(
-            f"Board response '{response_id}' not found for guild {interaction.guild.id}"
+            f"Board response '{response_id}' not found for {who(interaction)}"
         )
         await interaction.response.send_message(
             "That option is no longer available. The board may have been updated - "
@@ -284,7 +284,7 @@ async def _handle_role(interaction: discord.Interaction, role_id: str) -> None:
             "I don't have permission to manage that role.", ephemeral=True
         )
     except discord.HTTPException as e:
-        logger.error(f"Board role toggle error: {e}", exc_info=True)
+        logger.error(f"Board role toggle error for {who(interaction)}: {e}", exc_info=True)
         await interaction.response.send_message(
             f"Something went wrong managing the role.\n\n{SUPPORT_LINE}", ephemeral=True
         )

@@ -13,6 +13,7 @@ role itself, including when TheHost cannot be reached.
 import discord
 
 from ipc import get_client, is_engine_code
+from Features.interaction_errors import who
 from storage.log import get_logger
 
 logger = get_logger("HouseJoin")
@@ -98,7 +99,7 @@ async def join_house(interaction: discord.Interaction, role_id: str, *, feature:
     else:
         # No verdict. The role is never handed out from here instead.
         logger.warning(
-            f"houses.join ({feature}) got no verdict for guild {guild.id}: "
+            f"houses.join ({feature}) got no verdict for {who(interaction)}: "
             f"{result.code or 'no code'} ({result.reason or 'no reason'})"
         )
         not_run = result.code in _NOT_RUN or result.code == _REFUSED_CALLER

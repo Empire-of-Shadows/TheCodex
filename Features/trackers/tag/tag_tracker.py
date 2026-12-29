@@ -319,7 +319,7 @@ class TagTracker(commands.Cog):
             try:
                 await self._sync_member(member, role)
             except discord.HTTPException as e:
-                logger.error(f"Tag sync on user update failed for {after} in {guild.name}: {e}")
+                logger.error(f"Tag sync on user update failed for {after} ({after.id}) in {guild.name}: {e}")
 
     @check_tags.before_loop
     async def before_check_tags(self):

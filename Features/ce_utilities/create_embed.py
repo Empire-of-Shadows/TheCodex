@@ -6,6 +6,7 @@ import discord
 from discord import app_commands, Interaction
 from discord.ext import commands, tasks
 
+from Features.interaction_errors import who
 from Features.ce_utilities.embed_drafts import drafts
 from Features.ce_utilities.embed_edit_rights import SAVE_GRACE_SECONDS, edit_rights
 from Features.ce_utilities.embed_switch import EmbedsOff, answer_embeds_off, embeds_off_state
@@ -376,7 +377,7 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
                     from Features.usage_tracking import record_success
                     record_success(interaction, "embeds", "create_opened")
             except Exception as e:
-                logger.error(f"Error opening the embed builder for {interaction.user}: {e}", exc_info=True)
+                logger.error(f"Error opening the embed builder for {who(interaction)}: {e}", exc_info=True)
                 if not interaction.response.is_done():
                     await interaction.response.send_message(
                         f"❌ An internal error occurred while opening the builder.\n\n{SUPPORT_LINE}",
@@ -462,7 +463,7 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
                 try:
                     data = await edit_rights.get(parsed_message_id)
                 except Exception as e:
-                    logger.error(f"Could not read edit rights for embed {parsed_message_id}: {e}", exc_info=True)
+                    logger.error(f"Could not read edit rights for embed {parsed_message_id} for {who(interaction)}: {e}", exc_info=True)
                     await interaction.response.send_message(
                         f"❌ Could not check whether you can edit this embed. Please try again.\n\n{SUPPORT_LINE}",
                         ephemeral=True,
@@ -522,7 +523,7 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
                                                         ephemeral=True)
                 return
             except Exception as e:
-                logger.error(f"Fetch error for channel {channel_id} / message {parsed_message_id}: {e}", exc_info=True)
+                logger.error(f"Fetch error for channel {channel_id} / message {parsed_message_id} for {who(interaction)}: {e}", exc_info=True)
                 await interaction.response.send_message(
                     f"❌ Failed to fetch the message.\n\n{SUPPORT_LINE}", ephemeral=True
                 )
@@ -563,7 +564,7 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
                     from Features.usage_tracking import record_success
                     record_success(interaction, "embeds", "edit_opened")
             except Exception as e:
-                logger.error(f"Failed to open the embed builder for an edit: {e}", exc_info=True)
+                logger.error(f"Failed to open the embed builder for an edit by {who(interaction)}: {e}", exc_info=True)
                 if not interaction.response.is_done():
                     await interaction.response.send_message(
                         f"❌ Failed to open the embed builder.\n\n{SUPPORT_LINE}", ephemeral=True
@@ -577,7 +578,7 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
             return
         mark_error_handled(interaction)
         try:
-            logger.error(f"Unhandled error in {label}: {error}", exc_info=True)
+            logger.error(f"Unhandled error in {label} for {who(interaction)}: {error}", exc_info=True)
             # Answer after a defer too: the tree handler stays quiet for these
             # commands, so this is the member's only reply.
             message = f"❌ Something went wrong. Please try again later.\n\n{SUPPORT_LINE}"
@@ -588,7 +589,7 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
         except discord.errors.NotFound:
             pass
         except Exception as inner_e:
-            logger.error(f"Error in {label} error handler: {inner_e}", exc_info=True)
+            logger.error(f"Error in {label} error handler for {who(interaction)}: {inner_e}", exc_info=True)
 
     @create.error
     async def _create_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):

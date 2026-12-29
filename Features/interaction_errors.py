@@ -41,17 +41,28 @@ def unexpected_failure_message() -> str:
     return f"{UNEXPECTED_FAILURE_TEXT}\n\n{SUPPORT_LINE}"
 
 
+def who(interaction: Any) -> str:
+    """The member behind an interaction, for an ERROR line: ids only, so searching the log
+    for a member's id finds what went wrong for them (owner, 2026-12-29). A line about a vote
+    that worked names nobody, and nothing here may name a sender who may be anonymous."""
+    user_id = getattr(getattr(interaction, "user", None), "id", None)
+    return f"user {user_id} in guild {getattr(interaction, 'guild_id', None)}"
+
+
 async def send_unexpected_failure(
-    interaction: discord.Interaction, error: BaseException, where: str
+    interaction: discord.Interaction, error: BaseException, where: str, *,
+    names_member: bool = True,
 ) -> None:
     """Log an exception nothing else caught, then tell the member it failed.
 
     Ephemeral, through ``followup.send`` when the interaction was already
     answered and ``response.send_message`` otherwise. Never raises: it runs as
     an error handler, and raising here would bury the original failure.
+    ``names_member=False`` leaves the member's id out of the log line.
     """
     logger.error(
-        f"Ignoring exception in {where}",
+        f"Ignoring exception in {where} for "
+        + (who(interaction) if names_member else "a member who may be anonymous"),
         exc_info=(type(error), error, error.__traceback__),
     )
     try:
@@ -67,19 +78,27 @@ async def send_unexpected_failure(
 class SupportAwareViewMixin:
     """``on_error`` for a View or LayoutView subclass. List it before the base."""
 
+    #: False where the member may be sending something anonymously.
+    names_member = True
+
     async def on_error(
         self, interaction: discord.Interaction, error: Exception, item: Any, /
     ) -> None:
         await send_unexpected_failure(
-            interaction, error, f"view {type(self).__name__} for item {item!r}"
+            interaction, error, f"view {type(self).__name__} for item {item!r}",
+            names_member=self.names_member,
         )
 
 
 class SupportAwareModalMixin:
     """``on_error`` for a Modal subclass. List it before the base."""
 
+    #: False where the member may be sending something anonymously.
+    names_member = True
+
     async def on_error(self, interaction: discord.Interaction, error: Exception, /) -> None:
-        await send_unexpected_failure(interaction, error, f"modal {type(self).__name__}")
+        await send_unexpected_failure(interaction, error, f"modal {type(self).__name__}",
+                                      names_member=self.names_member)
 
 
 class SupportAwareLayoutView(SupportAwareViewMixin, ui.LayoutView):
