@@ -157,6 +157,24 @@ _ANSWERS_ITSELF_KINDS = frozenset({"modal_input", "action"})
 _ACTION_SESSION: ContextVar[Optional[PanelSession]] = ContextVar("eos_admin_action_session", default=None)
 
 
+# The largest whole number a browser reads exactly (2**53 - 1). Every Discord id is larger.
+_JS_SAFE_INTEGER = 2 ** 53 - 1
+
+
+def _ids_as_text(value: object) -> object:
+    """``value`` with every Discord id held as a number turned into text, through lists
+    and dicts. The pickers hand their ids over as integers, and an integer that long is
+    rounded to a different id by a browser reading the change history. Ordinary numbers,
+    true and false, and everything else are returned as they are."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value if -_JS_SAFE_INTEGER <= value <= _JS_SAFE_INTEGER else str(value)
+    if isinstance(value, dict):
+        return {key: _ids_as_text(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_ids_as_text(item) for item in value]
+    return value
+
+
 def _take_msg2_picture(session) -> Optional[ScreenPicture]:
     """Hand over the picture tracker of the message 2 being replaced (see
     ``PanelSession.take_msg2_picture``), or None for a session without picture
@@ -492,7 +510,8 @@ class AdminCog(commands.Cog):
         """Persist an audit entry for a successful admin-driven mutation.
 
         Stored under the node's own key unless ``key`` names another (round J4: a bespoke
-        screen that holds more than the setting its node is for).
+        screen that holds more than the setting its node is for). Ids are stored as text
+        (``_ids_as_text``), whatever type the node's own save works with.
 
         Failures are swallowed: an audit-write failure must never block a
         user-visible save from appearing successful.
@@ -504,8 +523,8 @@ class AdminCog(commands.Cog):
                 actor_name=str(interaction.user),
                 section=section or self._resolve_section(node, parent_node),
                 key=key or node.key,
-                old_value=old_value,
-                new_value=new_value,
+                old_value=_ids_as_text(old_value),
+                new_value=_ids_as_text(new_value),
                 action=action,
             )
         except Exception as e:
