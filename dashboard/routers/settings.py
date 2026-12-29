@@ -17,6 +17,7 @@ from typing import Any
 import pytz
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from pymongo.errors import DuplicateKeyError
 
 from dashboard import db
 from dashboard._engine.auth.panel_access import has_manage_guild
@@ -53,10 +54,19 @@ from storage.permissions import Verdict  # noqa: E402
 from storage.settings.config_manager import DEFAULT_CONFIG  # noqa: E402
 from storage.settings import color_store  # noqa: E402
 from storage.settings.embed_rules import (  # noqa: E402
+    CHANNEL_LISTS,
     EMBED_CHANNEL_NOT_HERE,
     EMBED_CHANNEL_TYPES,
     EMBED_CHANNEL_WRONG_TYPE,
+    PING_CHANNEL_WRONG_TYPE,
+    PING_MEMBERS_UNCHECKED,
+    PING_MEMBER_NOT_HERE,
+    PING_ROLE_NOT_HERE,
     EmbedSaveRefused,
+    changed_meanwhile,
+    channel_list_view,
+    never_ping_view,
+    ping_rules_view,
     plan_dashboard_save,
     resolve_embed,
     tiers_emptied_by,
@@ -462,6 +472,11 @@ def _section_from_doc(section: str, doc: dict | None) -> dict:
         # As the bot reads it (GuildConfig.from_dict): Embed creation never switched
         # on or off by hand is on exactly while a tier holds a role.
         merged = resolve_embed(stored)
+        # As the page edits them: what cannot be read is marked, never left out.
+        for key in CHANNEL_LISTS:
+            merged[key] = channel_list_view(merged[key])
+        merged["ping_rules"] = ping_rules_view(merged["ping_rules"])
+        merged["never_ping"] = never_ping_view(merged["never_ping"])
     elif isinstance(stored, dict):
         merged = {**default, **stored}
     else:
@@ -516,7 +531,8 @@ class SettingsPatch(BaseModel):
 # refuses, and switches Embed creation on when the save gives a tier its first role, as
 # the panel's first tier save does. A role the save adds to the map must be one of this
 # server's (failing closed, as every other role field), and so must a channel the save adds
-# to Embed Channels. A save that takes a tier's last
+# to Embed Channels or Ping Channels, and a role or member it adds to Ping Rules or Never
+# Ping (a member Discord could not be asked about is refused too, saying that). A save that takes a tier's last
 # role while its limit, a feature or a color set still uses it after the save is refused
 # "Tier Still In Use" (owner ruling 2026-12-24); the color sets are read for that save only
 # (``_tier_color_sets``), and one that cannot read them is refused. The bot reads the result through
@@ -545,15 +561,23 @@ async def _embed_save(gid: str, value: dict, stored: Any):
     # The color sets are read only for a save that takes a tier's last role.
     tier_color_sets = await _tier_color_sets(gid) if tiers_emptied_by(value, stored) else {}
     try:
-        plan = plan_dashboard_save(value, stored, tier_color_sets=tier_color_sets)
+        plan = plan_dashboard_save(value, stored, tier_color_sets=tier_color_sets, guild_id=gid)
     except EmbedSaveRefused as refused:
         raise HTTPException(status_code=400, detail=str(refused))
-    await refuse_foreign_roles(gid, [(plan.added_roles, ROLE_NOT_HERE)], status_code=400)
+    await refuse_foreign_roles(gid, [(plan.added_roles, ROLE_NOT_HERE),
+                                     (plan.added_ping_roles, PING_ROLE_NOT_HERE)], status_code=400)
     await refuse_foreign_channels(gid, [
         ChannelPick(channel_id, not_here=EMBED_CHANNEL_NOT_HERE, types=EMBED_CHANNEL_TYPES,
-                    wrong_type=EMBED_CHANNEL_WRONG_TYPE)
-        for channel_id in plan.added_channels
+                    wrong_type=wrong_type)
+        for added, wrong_type in ((plan.added_channels, EMBED_CHANNEL_WRONG_TYPE),
+                                  (plan.added_ping_channels, PING_CHANNEL_WRONG_TYPE))
+        for channel_id in added
     ], status_code=400, each_once=True)
+    if plan.added_ping_members:
+        _found, gone, unknown = await discord_cache.find_members(gid, plan.added_ping_members)
+        if gone or unknown:
+            raise HTTPException(
+                status_code=400, detail=PING_MEMBER_NOT_HERE if gone else PING_MEMBERS_UNCHECKED)
     if plan.auto_enabled:
         # So the permission check below judges the switch as it will be stored.
         value["enabled"] = True
@@ -607,6 +631,16 @@ async def _embed_channel_choices(gid: str) -> list[dict]:
         return []
 
 
+async def _ping_role_choices(gid: str) -> list[dict]:
+    """Every role Ping Rules and Never Ping can name, the ones other apps manage included:
+    they are named there, not handed out. [] when they could not be read, as above."""
+    try:
+        return await discord_cache.guild_roles_all(gid)
+    except Exception:
+        logger.warning("The roles for Ping Rules could not be read in guild %s", gid, exc_info=True)
+        return []
+
+
 @router.get("/guilds/{guild_id}/settings")
 async def get_settings(guild_id: str, session: dict = Depends(get_current_user)):
     role = await require_panel_access(session, guild_id)
@@ -622,6 +656,7 @@ async def get_settings(guild_id: str, session: dict = Depends(get_current_user))
         # config, saved through their own route; None when they could not be read.
         "color_sets": await color_sets_answer(gid),
         "embed_channel_choices": await _embed_channel_choices(gid),
+        "ping_role_choices": await _ping_role_choices(gid),
     }
 
 
@@ -692,6 +727,9 @@ async def update_settings(
     # creation switched on by a first tier save. (A tier chosen with no roles is refused
     # since 2026-12-24, owner ruling, so it is no longer a notice.)
     notices: list[dict] = []
+    # What must still be stored when this is written (the settings of Embed Settings that are
+    # saved whole: the two channel lists, Ping Rules and Never Ping).
+    expect: dict[str, Any] = {}
 
     for section, value in payload.items():
         if section not in _MUTABLE_SECTIONS:
@@ -719,6 +757,9 @@ async def update_settings(
             plan = await _embed_save(gid, value, (doc or {}).get("embed", {}))
             update_set.update(plan.sets)
             update_unset.extend(plan.unsets)
+            # With no document yet, none of them may have been saved meanwhile.
+            expect.update(plan.expect if doc is not None
+                          else {path: {"$exists": False} for path in plan.expect})
             audit_entries.extend(
                 {"section": "embed", "key": key, "old_value": old, "new_value": new,
                  "action": "set"}
@@ -818,11 +859,20 @@ async def update_settings(
     if doc is None:
         update_ops["$setOnInsert"] = {"guild_id": gid, "created_at": now}
 
-    await db.guild_config().update_one(
-        {"guild_id": gid},
-        update_ops,
-        upsert=True,
-    )
+    try:
+        result = await db.guild_config().update_one(
+            {"guild_id": gid, **expect},
+            update_ops,
+            upsert=doc is None or not expect,
+        )
+        landed = not expect or bool(result.matched_count or result.upserted_id is not None)
+    except DuplicateKeyError:
+        if not expect:
+            raise
+        landed = False  # the server's first settings were saved meanwhile, with one of these
+    if not landed:
+        # Somebody changed one of them between the read above and this write.
+        raise HTTPException(status_code=409, detail=changed_meanwhile(expect))
 
     if audit_entries and actor_id is not None:
         try:

@@ -85,6 +85,15 @@ _EMBED_FEATURES = (
 _EMBED_CHANNELS = "Embed Channels"
 EMBED_CHANNELS_FIRST = f"Set {_EMBED_CHANNELS} before you give members an embed tier."
 
+#: The two sides of a ping rule, on the panel and the dashboard
+#: (``components/settings/PingRulesField.tsx``, pinned equal).
+PING_RULE_FROM = "Who may ping"
+PING_RULE_TO = "Who may be pinged"
+
+_CHANNEL_LIST_NOTE = ("Up to 25. Empty allows every channel. A deleted channel counts until you "
+                      "change the list.")
+_CHANNEL_MODE_NOTE = "Counts only while at least one channel is listed."
+
 
 def _tier_label(tier: str) -> str:
     return f"Tier {tier.rsplit('_', 1)[1]}"
@@ -559,11 +568,10 @@ LAYOUT = Layout(entries=(
                           Option("except", "Everywhere Except These",
                                  "Members can use embeds everywhere but in the listed channels"),
                       ),
-                      description="Counts only while at least one channel is listed."),
+                      description=_CHANNEL_MODE_NOTE),
                  Item("embed_channel_list", "Channels",
                       parts=(Part("embed.channels.ids"),),
-                      description=("Up to 25. Empty allows every channel. A deleted channel counts "
-                                   "until you change the list.")),
+                      description=_CHANNEL_LIST_NOTE),
              )),
         Item("role_tiers", "Role Tier Mapping", kind="group",
              parts=(Part("embed.role_tier"),),
@@ -598,6 +606,41 @@ LAYOUT = Layout(entries=(
              # now (listed in test_settings_layout.py).
              children=tuple(Item(key, label, parts=(Part(f"embed.feature_access.{key}"),))
                             for key, label in _EMBED_FEATURES)),
+        # Who may ping whom in a Components message (owner rulings 2026-12-29). Ping Rules
+        # and Never Ping are one stored value each. Their labels name the setting they belong
+        # to: the change history shows a label on its own.
+        Item("ping_rules", "Ping Rules", parts=(Part("embed.ping_rules"),),
+             description=("Choose who may ping whom in a Components message. Without a rule, "
+                          "members ping only themselves. A role that may be pinged means the "
+                          "role, not each of its members. Admins need no rule.")),
+        Item("never_ping", "Never Ping", kind="group",
+             description=("Choose roles and members nobody can ping in a Components message, "
+                          "admins included. A role here does not cover its members. Pick "
+                          "@everyone to block @everyone and @here."),
+             history=(("embed", "embed.never_ping"),),
+             children=(
+                 Item("never_ping_list", "Never Ping List", parts=(Part("embed.never_ping"),),
+                      description="Up to 25 roles and members together."),
+             )),
+        Item("ping_channels", "Ping Channels", kind="group",
+             description=("Choose where members can ping others. Anywhere else they ping only "
+                          "themselves. Threads follow their channel. Admins are never limited. "
+                          "With no channel listed, every channel is allowed."),
+             history=(("embed", "embed.ping_channels"),),
+             children=(
+                 Item("ping_channel_mode", "How The Ping Channels List Works",
+                      parts=(Part("embed.ping_channels.mode"),),
+                      options=(
+                          Option("only", "Only These Channels",
+                                 "Members can ping others in the listed channels and nowhere else"),
+                          Option("except", "Everywhere Except These",
+                                 "Members can ping others everywhere but in the listed channels"),
+                      ),
+                      description=_CHANNEL_MODE_NOTE),
+                 Item("ping_channel_list", "Ping Channels List",
+                      parts=(Part("embed.ping_channels.ids"),),
+                      description=_CHANNEL_LIST_NOTE),
+             )),
     )),
 
     Divider("danger", "Danger Zone"),

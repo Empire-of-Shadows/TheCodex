@@ -15,7 +15,7 @@ export type {
   Role,
 } from "../_engine/api/types";
 // Also needed in local scope below - a `export type {...}` re-export does not bind.
-import type { Channel, FeatureStatus, PanelRole } from "../_engine/api/types";
+import type { Channel, FeatureStatus, PanelRole, Role } from "../_engine/api/types";
 import type { HistoryCount, HistoryFeature, HistoryName } from "../_engine/api/history";
 
 export interface User extends SessionUser {
@@ -782,7 +782,23 @@ export interface EmbedSection {
    *  everyone who can use /embed create. */
   feature_access: Record<string, string[]>;
   /** Embed Channels: where members may use embeds; no ids is every channel. */
-  channels?: { mode: string; ids: string[] };
+  channels?: { mode: string; ids: string[]; damaged?: boolean };
+  /** Ping Rules: who may ping whom in a Components message. Saved as `{ rules, was }`
+   *  (`components/settings/pingRules.ts`). */
+  ping_rules?: PingRule[];
+  /** Never Ping. `damaged`: part of what is stored cannot be read. */
+  never_ping?: { roles: string[]; members: string[]; damaged?: boolean };
+  /** Ping Channels: where members' pings may notify others; no ids is every channel. */
+  ping_channels?: { mode: string; ids: string[]; damaged?: boolean };
+}
+
+/** One rule of Ping Rules. `id` is "" for one that is not saved yet; a `damaged` one allows
+ *  nothing and can only be removed. */
+export interface PingRule {
+  id: string;
+  from: { roles: string[]; members: string[] };
+  to: { roles: string[]; members: string[] };
+  damaged?: boolean;
 }
 
 /** A line the save answers for the page (the panel's followups): Embed creation switched
@@ -938,6 +954,9 @@ export interface SettingsResponse {
   color_sets?: ColorSetsState | null;
   /** Every channel Embed Channels can list; empty when they could not be read. */
   embed_channel_choices?: Channel[];
+  /** Every role Ping Rules and Never Ping can name, managed ones included; empty when they
+   *  could not be read. */
+  ping_role_choices?: Role[];
 }
 
 // ── Fleet staff dashboard ─────────────────────────────────────────────────

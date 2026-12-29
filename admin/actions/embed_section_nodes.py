@@ -188,6 +188,8 @@ class SectionSpec:
     option_description: Callable[[discord.Guild, PanelNode, list], str]
     help_label: Optional[str] = None
     help_text: Optional[str] = None
+    #: Optional async ``(guild) -> str``: a line under the intro, from stored values.
+    current_text: Optional[Callable[[discord.Guild], Awaitable[str]]] = None
 
 
 class MenuSection:
@@ -198,7 +200,8 @@ class MenuSection:
     stored values). ``items`` is this section's owner on the parent page: the SAME
     object on every call (stored once), because the page recognises the open section
     by identity. Calling it rebuilds the section from STORED values: the second
-    dropdown, and the open picker's own stored block.
+    dropdown, and the open picker's own stored block. A menu with one setting, a picker,
+    has no second dropdown: the section opens with that picker drawn.
     """
 
     def __init__(self, cog, guild: discord.Guild, ctx: ActionContext, spec: SectionSpec):
@@ -212,6 +215,8 @@ class MenuSection:
         # ONE object for the life of the section (a bound method is a new object on
         # every attribute access).
         self._owner = self.items
+        #: The page has not drawn this section yet (``open``).
+        self._first_draw = False
 
     # -- building ----------------------------------------------------------------------
 
@@ -273,11 +278,20 @@ class MenuSection:
         row.add_item(button)
         return row
 
+    def _only_picker(self) -> Optional[PanelNode]:
+        """The menu's one setting when it is a picker, else None."""
+        children = list(self.menu.children.values())
+        return children[0] if len(children) == 1 and children[0].kind in PICKER_KINDS else None
+
     async def _items_with(self, picker_items: Optional[list]) -> List[discord.ui.Item]:
-        items: List[discord.ui.Item] = [
-            discord.ui.TextDisplay(f"**{self.spec.label}**\n{self.spec.intro}"),
-            await self._dropdown_row(),
-        ]
+        text = f"**{self.spec.label}**\n{self.spec.intro}"
+        if self.spec.current_text is not None:
+            current = await self.spec.current_text(self.guild)
+            text += f"\n\n{current}" if current else ""
+        items: List[discord.ui.Item] = [discord.ui.TextDisplay(text)]
+        # With its one picker closed (it could not be drawn) the dropdown is the way back.
+        if self._only_picker() is None or not picker_items:
+            items.append(await self._dropdown_row())
         if picker_items:
             items.extend(picker_items)
         help_row = self._help_row()
@@ -298,6 +312,7 @@ class MenuSection:
 
     async def _page(self, items: List[discord.ui.Item], opening: bool) -> discord.ui.LayoutView:
         """The parent page with ``items`` as this section, or a screen of its own."""
+        opening, self._first_draw = opening or self._first_draw, False
         if self._inline:
             return await self.ctx.inline_host(items, self._owner, opening)
         builder = AdminLayoutBuilder()
@@ -338,6 +353,16 @@ class MenuSection:
             await self.cog._ack(interaction, self.spec.key)
         view = self.cog._rebind_session_view(self.ctx.session, await self._page(await self.items(), opening))
         await self.cog._send_or_edit(interaction, view, edit)
+
+    async def open(self, interaction: discord.Interaction) -> None:
+        """The first draw."""
+        only = self._only_picker()
+        if only is None or not self._inline:
+            await self.draw(interaction, opening=True)
+            return
+        await self.cog._ack(interaction, self.spec.key)
+        self._first_draw = True
+        await self._open_picker(interaction, only)
 
     async def _picker_host(self, node_key: str, picker_items: list, owner, opening: bool) -> discord.ui.LayoutView:
         """``inline_host`` handed to ``cog._show_select`` for a leaf of this section.
@@ -463,7 +488,7 @@ def build_menu_section_node(
     validate_panel(spec.menu)
 
     async def _on_run(cog, interaction, guild, ctx: ActionContext):
-        await MenuSection(cog, guild, ctx, spec).draw(interaction, opening=True)
+        await MenuSection(cog, guild, ctx, spec).open(interaction)
 
     node = PanelNode(
         key=spec.key,

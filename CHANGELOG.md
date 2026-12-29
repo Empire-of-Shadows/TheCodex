@@ -1,5 +1,40 @@
 # Changelog
 
+## [Unreleased] - 2026-12-29 (who may ping whom)
+
+### Added
+- **Admins can let members ping others in a Components message.** The new Ping Rules setting, in
+  `/admin panel` and on the dashboard under Embed Settings, says which roles and members may ping
+  which roles and members, for example "Events Team may ping Events". Without a rule members still
+  ping only themselves, and admins need no rule. @everyone and @here stay for admins who hold
+  Mention Everyone.
+- **Never Ping lists roles and members nobody can ping in a Components message,** admins included.
+  Add @everyone to it to stop @everyone and @here as well.
+- **Ping Channels sets where members can ping others:** only in the channels you list, or
+  everywhere except those. Anywhere else they ping only themselves.
+- **The builder still names every ping that will not notify anyone before you post,** and a ping
+  that is not allowed never stops your message.
+
+### Changed
+- **Two admins changing the same list no longer undo each other.** For Embed Channels, Ping Rules,
+  Never Ping and Ping Channels, a dashboard page that was left open is told that somebody else
+  changed the list, and the admin panel changes only what you picked. After a save on the
+  dashboard, settings you have not touched show what is stored now, and an edit made while a save
+  is running is kept.
+- **The privacy pages say that staff can name members in these settings.** Your ID is then part of
+  the server's settings until staff remove it or the server's data is deleted. Your data export
+  says which of them name you.
+
+## [Unreleased] - 2026-12-29 (clearer permission warnings)
+
+### Changed
+- **The warning about a Question Ping Role the bot cannot ping now starts with the smallest fix:**
+  allow the ping for the bot in that one channel. Letting every member mention the role comes
+  second. The Grant permissions button is gone from this warning, because it would allow the ping
+  in the whole server.
+- **A Guide or Info Board page with many failing role buttons stays short enough to open.** It
+  explains up to three of them in full and names the rest together.
+
 ## [Unreleased] - 2026-12-29 (where embeds may be used)
 
 ### Added

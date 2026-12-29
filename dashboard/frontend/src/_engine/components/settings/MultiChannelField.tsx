@@ -1,9 +1,14 @@
+/* VENDORED from dashboard_engine/ - DO NOT EDIT HERE.
+   Edit the master at EmpireSystems/dashboard_engine/ and run:
+     python EmpireSystems/tools/sync_dashboard_engine.py
+   Drift is enforced by:
+     python EmpireSystems/tools/sync_dashboard_engine.py --check */
 import { useId, type ReactNode } from "react";
 import type { Channel } from "../../api/types";
 
 /*
- * A list of channels, drawn like the engine's MultiRoleField (2026-12-29, for Embed
- * Channels). Bot-owned: no engine field picks several channels.
+ * A list of channels, drawn like MultiRoleField (2026-12-29, moved here as it was from
+ * TheCodex, whose Embed Channels it was written for).
  *
  * A listed channel that is not in `channels` (deleted since) stays listed and is shown, so
  * nothing leaves the list without somebody unticking it. The order is the server's.

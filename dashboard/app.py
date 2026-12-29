@@ -37,6 +37,7 @@ from dashboard.routers.discord_objects import router as discord_objects_router
 from dashboard.routers.staff import router as staff_router
 from dashboard._engine.freshness import make_freshness_router
 from dashboard._engine.hidden_routes import is_api_path, unknown_address
+from dashboard._engine.members import make_members_router
 from dashboard._engine.permissions import make_permission_router
 from dashboard.auth.dependencies import get_current_user
 from dashboard.auth.panel_role import require_guild_admin, require_guild_admin_for_write
@@ -148,6 +149,8 @@ app.include_router(overview_router, prefix="/api")
 app.include_router(user_data_router, prefix="/api")
 app.include_router(entitlements_router, prefix="/api")
 app.include_router(discord_objects_router, prefix="/api")
+# Members by name and by id, for Ping Rules and Never Ping (the dashboard engine's routes).
+app.include_router(make_members_router(guild_admin=require_guild_admin), prefix="/api")
 app.include_router(staff_router, prefix="/api")
 # The permission system's engine routes (2026-12-21, as on TheHost's dashboard).
 # GET /guilds/{id}/permission-incidents: the bot's open runtime permission failures for

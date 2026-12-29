@@ -250,6 +250,16 @@ def _order(channel) -> tuple:
     )
 
 
+async def ping_settings(guild_id: int) -> dict:
+    """The server's ``embed`` section, for who may ping whom. Raises when the settings could
+    not be read: Never Ping binds admins too, so nobody may go on without it. Read past the
+    cache, so a Post follows a Never Ping saved a moment before."""
+    config = await get_config(guild_id, use_cache=False)
+    if getattr(config, "_load_failed", False):
+        raise RuntimeError("the server's settings could not be read")
+    return config.embed if isinstance(config.embed, dict) else {}
+
+
 async def embed_scope(interaction: discord.Interaction) -> EmbedScope:
     """The rules for this press. Raises when the settings could not be read, except for
     somebody who is an admin without them (Manage Server): the settings never limit them.

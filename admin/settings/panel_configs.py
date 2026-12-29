@@ -22,7 +22,10 @@ import discord
 
 from ..auth import ensure_panel_access
 from ..layout import apply_layout, panel_options
-from ..views.panel_engine import NOT_SET, PanelNode
+from ..views.panel_engine import (
+    NOT_SET, PanelNode, mentionable_names, mentionable_values, mentionables_gone,
+    split_mentionables,
+)
 from ..views.base import SupportAwareView, build_notice_layout
 from ..views.embed_views import TIER_NAMES, TIER_LABELS, FEATURE_OPTIONS
 from ..views.drops_views import format_drops_status
@@ -47,13 +50,22 @@ from storage.settings.text_limits import TEXT_LIMITS
 # G3a, 2026-12-23).
 from storage.settings.embed_rules import (
     AUTO_ENABLED_MESSAGE,
+    CHANNEL_LISTS,
     CHANNEL_MODES,
     CHANNEL_MODE_ONLY,
     DEFAULT_DESCRIPTION_LIMIT,
+    EMBED_CHANNELS_FULL,
     EMBED_CHANNELS_MAX,
     EMBED_CHANNEL_NOT_HERE,
     EMBED_CHANNEL_TYPES,
     EMBED_CHANNEL_WRONG_TYPE,
+    NEVER_PING_DAMAGED,
+    NEVER_PING_FULL,
+    PING_GONE_NEVER,
+    PING_CHANNEL_WRONG_TYPE,
+    PING_PICKS_MAX,
+    PING_SETTINGS_UNREAD,
+    PING_ROLE_NOT_HERE,
     RETIRED_EMBED_FEATURES,
     TIER_NOT_CONFIGURED_TITLE,
     TIER_ROLE_MAX,
@@ -81,6 +93,7 @@ from ..actions.color_set_nodes import build_color_tiers_node
 from ..actions.embed_section_nodes import (
     SectionSpec, build_menu_section_node, fit_option_text, refused_feature_tiers, tier_clear_check,
 )
+from ..actions.ping_rule_nodes import build_ping_rules_node, short_names
 from ..actions.tracker_nodes import build_boost_tracker_node, build_tag_tracker_node
 from ..actions.wyr_question_nodes import build_wyr_questions_group
 from ..actions.greeting_nodes import build_greeting_test_node
@@ -637,68 +650,145 @@ DESCRIPTION_LIMITS_CONFIG = PanelNode(
 # rules, the cap and the refusals are embed_rules', shared with the dashboard's save.
 
 
-async def _embed_channels_validator(guild, values):
+def _channels_validator(key: str, wrong_type: str):
     """A channel the save ADDS must be one of this server's, of a kind the list takes; one
     already listed never blocks a save (it may have been deleted since)."""
-    stored = await EmbedConfigActions.get_embed_channel_ids(guild.id)
-    for value in values:
-        if int(value) in stored:
-            continue
-        channel = guild.get_channel(int(value))
-        if channel is None:
-            return EMBED_CHANNEL_NOT_HERE
-        if channel.type.value not in EMBED_CHANNEL_TYPES:
-            return EMBED_CHANNEL_WRONG_TYPE
-    return None
+
+    async def _check(guild, values):
+        stored = await EmbedConfigActions.get_embed_channel_ids(guild.id, key)
+        if len(values) > EMBED_CHANNELS_MAX:  # merged with another admin's picks
+            return EMBED_CHANNELS_FULL
+        for value in values:
+            if int(value) in stored:
+                continue
+            channel = guild.get_channel(int(value))
+            if channel is None:
+                return EMBED_CHANNEL_NOT_HERE
+            if channel.type.value not in EMBED_CHANNEL_TYPES:
+                return wrong_type
+        return None
+
+    return _check
 
 
-async def _get_embed_channel_mode(guild_id: int) -> list:
-    return [await EmbedConfigActions.get_embed_channel_mode(guild_id)]
+_embed_channels_validator = _channels_validator("channels", EMBED_CHANNEL_WRONG_TYPE)
 
 
-async def _set_embed_channel_mode(guild_id: int, values: list) -> bool:
-    if len(values) != 1 or str(values[0]) not in CHANNEL_MODES:
-        return False
-    return await EmbedConfigActions.set_embed_channel_mode(guild_id, str(values[0]))
+def _channel_list_menu(entry: str, stored: str, mode_key: str, list_key: str, validator) -> PanelNode:
+    """The menu of one channel list (Embed Channels, Ping Channels): how it works, and the
+    channels. ``entry``: its key in the layout; ``stored``: its key in ``embed``."""
+
+    async def _get_mode(guild_id: int) -> list:
+        return [await EmbedConfigActions.get_embed_channel_mode(guild_id, stored)]
+
+    async def _set_mode(guild_id: int, values: list) -> bool:
+        if len(values) != 1 or str(values[0]) not in CHANNEL_MODES:
+            return False
+        return await EmbedConfigActions.set_embed_channel_mode(guild_id, str(values[0]), stored)
+
+    async def _get_ids(guild_id: int) -> list:
+        return await EmbedConfigActions.get_embed_channel_ids(guild_id, stored)
+
+    async def _set_ids(guild_id: int, values: list, was: list) -> bool:
+        return await EmbedConfigActions.set_embed_channel_ids(guild_id, values, stored, was)
+
+    async def _clear(guild_id: int) -> bool:
+        return await EmbedConfigActions.set_embed_channel_ids(guild_id, [], stored)
+
+    path = f"embed_settings/{entry}"
+    return PanelNode(
+        key=entry,
+        label=_label(path),
+        kind="menu",
+        inline_pickers=True,
+        description=_describe(path),
+        children={
+            mode_key: PanelNode(
+                key=mode_key,
+                label=_label(f"{path}/{mode_key}"),
+                kind="option_select",
+                description=_describe(f"{path}/{mode_key}"),
+                options=_options(f"{path}/{mode_key}"),
+                get_values=_get_mode,
+                set_values=_set_mode,
+                is_customized=_value_diverges(_get_mode, CHANNEL_MODE_ONLY),
+                min_values=1,
+                max_values=1,
+            ),
+            list_key: PanelNode(
+                key=list_key,
+                label=_label(f"{path}/{list_key}"),
+                kind="channel_select",
+                description=_describe(f"{path}/{list_key}"),
+                channel_types=[discord.ChannelType(value) for value in EMBED_CHANNEL_TYPES],
+                get_values=_get_ids,
+                set_values=_set_ids,
+                clear_values=_clear,
+                value_validator=validator,
+                # The list names channels that exist; a new one is made in Discord.
+                allow_create=False,
+                merge_picks=True,
+                min_values=1,
+                max_values=EMBED_CHANNELS_MAX,
+            ),
+        },
+    )
 
 
-async def _clear_embed_channels(guild_id: int) -> bool:
-    return await EmbedConfigActions.set_embed_channel_ids(guild_id, [])
+EMBED_CHANNELS_CONFIG = _channel_list_menu(
+    "embed_channels", "channels", "embed_channel_mode", "embed_channel_list",
+    _embed_channels_validator)
+
+# ── Ping Channels and Never Ping (Ping Rules: admin/actions/ping_rule_nodes.py) ─
+
+PING_CHANNELS_CONFIG = _channel_list_menu(
+    "ping_channels", "ping_channels", "ping_channel_mode", "ping_channel_list",
+    _channels_validator("ping_channels", PING_CHANNEL_WRONG_TYPE))
 
 
-EMBED_CHANNELS_CONFIG = PanelNode(
-    key="embed_channels",
-    label=_label("embed_settings/embed_channels"),
+async def _get_never_ping(guild_id: int) -> list:
+    listed = await EmbedConfigActions.get_never_ping(guild_id)
+    return mentionable_values(listed["roles"], listed["members"])
+
+
+async def _set_never_ping(guild_id: int, values: list, was: list) -> bool:
+    return await EmbedConfigActions.set_never_ping(
+        guild_id, *split_mentionables(values), was=split_mentionables(was))
+
+
+async def _clear_never_ping(guild_id: int) -> bool:
+    return await EmbedConfigActions.set_never_ping(guild_id, [], [])
+
+
+async def _never_ping_validator(guild, values):
+    """A role the save ADDS must be one of this server's; one already listed never blocks."""
+    listed = await _get_never_ping(guild.id)
+    if len(values) > max(PING_PICKS_MAX, len(listed)):
+        return NEVER_PING_FULL
+    stored = split_mentionables(listed)[0]
+    added = [r for r in split_mentionables(values)[0] if r not in stored]
+    return PING_ROLE_NOT_HERE if any(guild.get_role(int(r)) is None for r in added) else None
+
+
+NEVER_PING_CONFIG = PanelNode(
+    key="never_ping",
+    label=_label("embed_settings/never_ping"),
     kind="menu",
     inline_pickers=True,
-    description=_describe("embed_settings/embed_channels"),
+    description=_describe("embed_settings/never_ping"),
     children={
-        "embed_channel_mode": PanelNode(
-            key="embed_channel_mode",
-            label=_label("embed_settings/embed_channels/embed_channel_mode"),
-            kind="option_select",
-            description=_describe("embed_settings/embed_channels/embed_channel_mode"),
-            options=_options("embed_settings/embed_channels/embed_channel_mode"),
-            get_values=_get_embed_channel_mode,
-            set_values=_set_embed_channel_mode,
-            is_customized=_value_diverges(_get_embed_channel_mode, CHANNEL_MODE_ONLY),
-            min_values=1,
-            max_values=1,
-        ),
-        "embed_channel_list": PanelNode(
-            key="embed_channel_list",
-            label=_label("embed_settings/embed_channels/embed_channel_list"),
-            kind="channel_select",
-            description=_describe("embed_settings/embed_channels/embed_channel_list"),
-            channel_types=[discord.ChannelType(value) for value in EMBED_CHANNEL_TYPES],
-            get_values=EmbedConfigActions.get_embed_channel_ids,
-            set_values=EmbedConfigActions.set_embed_channel_ids,
-            clear_values=_clear_embed_channels,
-            value_validator=_embed_channels_validator,
-            # The list names channels that exist; a new one is made in Discord.
-            allow_create=False,
-            min_values=1,
-            max_values=EMBED_CHANNELS_MAX,
+        "never_ping_list": PanelNode(
+            key="never_ping_list",
+            label=_label("embed_settings/never_ping/never_ping_list"),
+            kind="mentionable_select",
+            description=_describe("embed_settings/never_ping/never_ping_list"),
+            get_values=_get_never_ping,
+            set_values=_set_never_ping,
+            clear_values=_clear_never_ping,
+            value_validator=_never_ping_validator,
+            merge_picks=True,
+            min_values=0,
+            max_values=PING_PICKS_MAX,
         ),
     },
 )
@@ -741,11 +831,11 @@ def _feature_option(guild, child, values: list) -> str:
     return ", ".join(TIER_LABELS.get(t, t) for t in values)
 
 
-def _embed_channel_option(guild, child, values: list) -> str:
-    """An entry of the Embed Channels dropdown: the mode, or the listed channels by name."""
+def _channel_list_option(guild, child, values: list) -> str:
+    """An entry of the Embed Channels or Ping Channels dropdown: the mode, or the listed
+    channels by name."""
     if child.kind == "option_select":
-        return LAYOUT.option_labels(
-            "embed_settings/embed_channels/embed_channel_mode").get(values[0], NOT_SET)
+        return LAYOUT.option_labels(CHANNEL_LISTS["channels"][1]).get(values[0], NOT_SET)
     if not values:
         return "None listed, every channel is allowed"
     names = []
@@ -755,19 +845,46 @@ def _embed_channel_option(guild, child, values: list) -> str:
     return fit_option_text(names)
 
 
-async def _listed_embed_channels(guild_id: int) -> list:
-    return await EmbedConfigActions.get_embed_channel_ids(guild_id)
+def _listed_channels(key: str):
+    async def _values(guild_id: int) -> list:
+        return await EmbedConfigActions.get_embed_channel_ids(guild_id, key)
+    return _values
 
 
-async def _embed_channels_summary(guild_id: int) -> str:
-    if not await EmbedConfigActions.embed_channels_readable(guild_id):
-        return "Damaged, closed to members until saved again"
-    listed = len(await _listed_embed_channels(guild_id))
-    if not listed:
-        return NOT_SET
-    mode = LAYOUT.option_labels("embed_settings/embed_channels/embed_channel_mode")[
-        await EmbedConfigActions.get_embed_channel_mode(guild_id)]
-    return f"{mode} ({listed})"
+def _channel_list_summary(key: str):
+    async def _summary(guild_id: int) -> str:
+        if not await EmbedConfigActions.embed_channels_readable(guild_id, key):
+            return "Damaged, closed to members until saved again"
+        listed = len(await EmbedConfigActions.get_embed_channel_ids(guild_id, key))
+        if not listed:
+            return NOT_SET
+        mode = LAYOUT.option_labels(CHANNEL_LISTS[key][1])[
+            await EmbedConfigActions.get_embed_channel_mode(guild_id, key)]
+        return f"{mode} ({listed})"
+    return _summary
+
+
+async def _never_ping_summary(guild_id: int) -> str:
+    listed = await EmbedConfigActions.get_never_ping(guild_id)
+    if listed.get("damaged"):
+        return "Damaged, saving the list again repairs it"
+    parts = [f"{n} {word}{'' if n == 1 else 's'}" for n, word in (
+        (len(listed["roles"]), "role"), (len(listed["members"]), "member")) if n]
+    return ", ".join(parts) or NOT_SET
+
+
+async def _never_ping_text(guild) -> str:
+    """Who is listed, the ones that are gone included, and what a damaged list does."""
+    if await EmbedConfigActions.settings_unreadable(guild.id):
+        return PING_SETTINGS_UNREAD
+    listed = await EmbedConfigActions.get_never_ping(guild.id)
+    values = mentionable_values(listed["roles"], listed["members"])
+    text = f"**Listed now:** {short_names(values, guild, limit=600) or 'nobody'}"
+    if mentionables_gone(values, guild):
+        text += "\n" + PING_GONE_NEVER
+    if listed.get("damaged"):
+        text = NEVER_PING_DAMAGED + "\n" + text
+    return text
 
 
 async def _mapped_tiers(guild_id: int) -> list:
@@ -823,11 +940,41 @@ EMBED_CHANNELS_SECTION = build_menu_section_node(
         intro=("List the channels, and pick whether members can use embeds only there or "
                "everywhere else. With none listed, every channel is allowed."),
         placeholder="Pick what to change...",
-        option_description=_embed_channel_option,
+        option_description=_channel_list_option,
     ),
     description=EMBED_CHANNELS_CONFIG.description,
-    get_values=_listed_embed_channels,
-    summary_builder=_embed_channels_summary,
+    get_values=_listed_channels("channels"),
+    summary_builder=_channel_list_summary("channels"),
+)
+
+NEVER_PING_SECTION = build_menu_section_node(
+    spec=SectionSpec(
+        key="never_ping",
+        label=NEVER_PING_CONFIG.label,
+        menu=NEVER_PING_CONFIG,
+        intro=NEVER_PING_CONFIG.description,
+        placeholder="Pick what to change...",
+        option_description=lambda guild, child, values: fit_option_text(
+            mentionable_names(values, guild, markdown=False)),
+        current_text=_never_ping_text,
+    ),
+    description=NEVER_PING_CONFIG.description,
+    get_values=_get_never_ping,
+    summary_builder=_never_ping_summary,
+)
+
+PING_CHANNELS_SECTION = build_menu_section_node(
+    spec=SectionSpec(
+        key="ping_channels",
+        label=PING_CHANNELS_CONFIG.label,
+        menu=PING_CHANNELS_CONFIG,
+        intro=PING_CHANNELS_CONFIG.description,
+        placeholder="Pick what to change...",
+        option_description=_channel_list_option,
+    ),
+    description=PING_CHANNELS_CONFIG.description,
+    get_values=_listed_channels("ping_channels"),
+    summary_builder=_channel_list_summary("ping_channels"),
 )
 
 ROLE_TIERS_SECTION = build_menu_section_node(
@@ -1883,6 +2030,9 @@ _EMBED_SETTINGS_GROUP = PanelNode(
         "description_limits": DESCRIPTION_LIMITS_SECTION,
         "color_tiers": build_color_tiers_node(),
         "feature_access": FEATURE_ACCESS_SECTION,
+        "ping_rules": build_ping_rules_node(),
+        "never_ping": NEVER_PING_SECTION,
+        "ping_channels": PING_CHANNELS_SECTION,
     },
 )
 

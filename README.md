@@ -151,6 +151,9 @@ login as every Empire of Shadows site.
   server or for one, and export or erase what is held about them. A member who has paused it cannot
   vote or submit a daily question. They can still post a suggestion: it is posted anonymously, and
   nothing stored links it to them.
+- A server's staff can name members in its ping settings (Ping Rules and Never Ping). Those members
+  are stored by ID as part of the server's settings. Staff remove them, or they go when the server's
+  data is deleted; a member erasing their own data does not remove them.
 - Command usage is counted in aggregate only, never per member.
 - The full policy covering every Empire of Shadows bot is at
   [eosofficial.club/privacy](https://eosofficial.club/privacy).
@@ -190,7 +193,10 @@ counting drops posts. The bot does not ask for the Mention Everyone permission. 
 daily question's ping role when you set one. A Components message built with `/embed create`
 notifies nobody but its author, unless an admin (Manage Server or a Panel Access role) posts it:
 then the members and roles it names are pinged, and `@everyone` and `@here` only if that admin
-holds Mention Everyone in the channel. Who may build those messages is set under Feature Access.
+holds Mention Everyone in the channel. Three settings change this: **Ping Rules** lets chosen roles
+and members ping chosen roles and members, **Ping Channels** limits where those rules count, and
+**Never Ping** lists who nobody can ping this way, admins included. Who may build those messages is
+set under Feature Access.
 
 ## Development
 

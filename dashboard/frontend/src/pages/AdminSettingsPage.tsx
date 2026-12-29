@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { PermissionIncidents } from "../_engine/components/permissions/PermissionIncidents";
@@ -43,6 +43,7 @@ import { sectionErrors, sectionNotes, sectionProblems } from "../components/sett
 import ContextColumn from "../components/settings/ContextColumn";
 import { DISABLED, ENABLED, NEEDS_SETUP, SET_UP } from "../components/settings/stateWords";
 import { SEARCH_WORDS, settingsRenderers } from "../components/settings/sections";
+import { embedPatch, takeAnswer } from "../components/settings/pingRules";
 import { refusedDraft, refusedShapeOf } from "../components/settings/refusedDraft";
 import { SAVE_COLOR_SETS, useColorSets } from "../components/settings/ColorSetsEditor";
 import { COLOR_SET_PATHS } from "../components/settings/colorSetsDraft";
@@ -168,6 +169,8 @@ function sectionOf(config: GuildSettings, section: SettingsSection): Record<stri
   return (config as unknown as Record<string, Record<string, unknown>>)[section];
 }
 
+type Sections = Record<string, Record<string, unknown>>;
+
 // ---------------------------------------------------------------------------
 // Rail badges
 // ---------------------------------------------------------------------------
@@ -273,6 +276,12 @@ export default function AdminSettingsPage() {
   const [user, setUser] = useState<User | null>(null);
   const [resp, setResp] = useState<SettingsResponse | null>(null);
   const [draft, setDraft] = useState<GuildSettings | null>(null);
+  // What the draft was started from: the settings as opened, moved on by each save's answer
+  // only where nothing is being edited (`takeAnswer`).
+  const [started, setStarted] = useState<GuildSettings | null>(null);
+  // Both as last drawn: a save answers later, and an edit made meanwhile must count.
+  const live = useRef({ draft, started });
+  live.current = { draft, started };
   const [channels, setChannels] = useState<Channel[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [channelsFailed, setChannelsFailed] = useState(false);
@@ -363,6 +372,7 @@ export default function AdminSettingsPage() {
       .then((s) => {
         setResp(s);
         setDraft(s.config);
+        setStarted(s.config);
       })
       .catch((e) => {
         if ((e as Error).message === "Unauthorized") return;
@@ -487,25 +497,26 @@ export default function AdminSettingsPage() {
   const colorSetsUnsaved = active.key === COLOR_SETS_ENTRY && colorSets.dirty;
   const colorSetsHint = `Your color sets have unsaved changes: use ${SAVE_COLOR_SETS} above.`;
 
-  /** Take a successful save of `keys` in `section` (entry `target`) into the page. */
+  /** Take a successful save of `sent` in `section` (entry `target`) into the page. */
   const applySaved = (
     target: Slug,
     section: SettingsSection,
-    keys: string[],
+    sent: Record<string, unknown>,
     result: SaveResult,
   ) => {
     // resp is the canonical server state (full config returned by PUT). draft keeps
-    // unsaved edits everywhere else - only the values just saved are replaced with the
-    // server's canonical version.
+    // unsaved edits everywhere else - the values just saved, and those nobody is editing here,
+    // are replaced with the server's canonical version.
     setResp((prev) => (prev ? { ...prev, config: result.config } : prev));
-    setDraft((prev) =>
-      prev
-        ? {
-            ...prev,
-            [section]: { ...sectionOf(prev, section), ...pick(sectionOf(result.config, section), keys) },
-          }
-        : result.config,
+    const next = takeAnswer(
+      (live.current.draft ?? result.config) as unknown as Sections,
+      (live.current.started ?? result.config) as unknown as Sections,
+      result.config as unknown as Sections,
+      section,
+      sent,
     );
+    setDraft(next.draft as unknown as GuildSettings);
+    setStarted(next.started as unknown as GuildSettings);
     const feature = features.find((f) => f.key === target);
     const name = feature
       ? entrySaves(feature, result.config).find((s) => s.section === section)?.name ?? feature.label
@@ -531,12 +542,12 @@ export default function AdminSettingsPage() {
     save.clearProblem();
     const target = slug;
     // Only the values this entry draws (round G1b): a path-scoped patch.
-    const patch: SettingsPatch = {
-      [s.section]: pick(sectionOf(draft, s.section), s.keys),
-    } as SettingsPatch;
+    const sent = pick(sectionOf(draft, s.section), s.keys);
+    const patch: SettingsPatch = { [s.section]: sent } as SettingsPatch;
+    if (patch.embed) patch.embed = embedPatch(patch.embed, sectionOf(started ?? resp.config, "embed"));
     try {
       const result = await api.saveSettings(guildId, patch);
-      applySaved(target, s.section, s.keys, result);
+      applySaved(target, s.section, sent, result);
     } catch (e) {
       // A refusal over the bot's permissions is the engine's detail: shown with its
       // texts and the Grant permissions button instead of one line of error text.
@@ -632,6 +643,7 @@ export default function AdminSettingsPage() {
     adminHref,
     embedTiers,
     embedChannelChoices: resp.embed_channel_choices,
+    pingRoleChoices: resp.ping_role_choices,
     colorSets,
   });
 
@@ -767,7 +779,7 @@ export default function AdminSettingsPage() {
                   applySaved(
                     refused.slug,
                     refused.section,
-                    Object.keys((refused.patch as Record<string, Record<string, unknown> | undefined>)[refused.section] ?? {}),
+                    (refused.patch as Record<string, Record<string, unknown> | undefined>)[refused.section] ?? {},
                     result,
                   )
                 }

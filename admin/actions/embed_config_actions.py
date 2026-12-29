@@ -8,6 +8,9 @@ All embed settings live inside config.embed on the GuildConfig dataclass:
   embed.feature_access     - feature -> [tier_names]
   embed.free_color_access  - bool, guild-wide opt-out from color restrictions
   embed.channels           - where members may use and post embeds (mode + channel ids)
+  embed.ping_rules         - who may ping whom in a Components message
+  embed.never_ping         - roles and members nobody may ping in one
+  embed.ping_channels      - where members' pings may notify others (as embed.channels)
 
 ``feature_access`` values are TIER NAMES, never role IDs. The old
 ``set_feature_roles`` writer stored role-id strings into the same slot, which no
@@ -22,14 +25,19 @@ Free colors Enable / Disable in the Color Sets section (``color_set_nodes.py``),
 the getter/setter below.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from storage.settings.embed_rules import (
     CHANNEL_MODES,
     DEFAULT_DESCRIPTION_LIMIT,
     EMBED_CHANNELS_MAX,
+    PING_PICKS_MAX,
     TIERS,
-    read_embed_channels,
+    PingRule,
+    never_ping_view,
+    read_channel_list,
+    read_never_ping,
+    read_ping_rules,
 )
 
 
@@ -246,49 +254,147 @@ class EmbedConfigActions:
     # (owner ruling 2026-12-29). No id listed is every channel, so a server that never
     # set it needs no migration. Read through embed_rules.read_embed_channels.
 
+    # Ping Channels (embed.ping_channels) is the same setting for pings: ``key``.
+
     @staticmethod
-    async def get_embed_channel_mode(guild_id: int) -> str:
+    async def get_embed_channel_mode(guild_id: int, key: str = "channels") -> str:
         """How the list works: ``only`` or ``except``."""
         gcm = await _get_gcm()
         config = await gcm.get_config(guild_id)
-        return read_embed_channels(config.embed).mode
+        return read_channel_list(config.embed, key).mode
 
     @staticmethod
-    async def get_embed_channel_ids(guild_id: int) -> List[int]:
-        """The listed channels, the deleted ones included."""
+    async def get_embed_channel_ids(guild_id: int, key: str = "channels") -> List[int]:
+        """The listed channels, the deleted ones included. Read past the cache: a pick is
+        merged over it (``PanelNode.merge_picks``)."""
         gcm = await _get_gcm()
-        config = await gcm.get_config(guild_id)
-        return [int(i) for i in read_embed_channels(config.embed).ids if i.isdigit()]
+        config = await gcm.get_config(guild_id, use_cache=False)
+        return [int(i) for i in read_channel_list(config.embed, key).ids if i.isdigit()]
 
     @staticmethod
-    async def embed_channels_readable(guild_id: int) -> bool:
+    async def embed_channels_readable(guild_id: int, key: str = "channels") -> bool:
         """False when what is stored is damaged, which closes every channel to members."""
         gcm = await _get_gcm()
         config = await gcm.get_config(guild_id)
-        return read_embed_channels(config.embed).readable
+        return read_channel_list(config.embed, key).readable
 
     @staticmethod
-    async def set_embed_channel_mode(guild_id: int, mode: str) -> bool:
-        """Change how the list works; the list stays."""
+    async def set_embed_channel_mode(guild_id: int, mode: str, key: str = "channels") -> bool:
+        """Change how the list works; the list stays, a damaged one as it is stored, so it
+        stays closed instead of turning into an empty (open) one."""
         if mode not in CHANNEL_MODES:
             return False
-        gcm = await _get_gcm()
-        config = await gcm.get_config(guild_id)
-        config.embed["channels"] = {
-            "mode": mode, "ids": list(read_embed_channels(config.embed).ids)}
-        return await gcm.save_config(config)
+
+        def change(stored):
+            found = read_channel_list({key: stored}, key)
+            if found.readable:
+                return {"mode": mode, "ids": list(found.ids)}
+            ids = stored.get("ids") if isinstance(stored, dict) else None
+            return {"mode": mode, "ids": ids or None}   # an empty list would be every channel
+
+        return await EmbedConfigActions._change(guild_id, key, change)
 
     @staticmethod
-    async def set_embed_channel_ids(guild_id: int, channel_ids: List[int]) -> bool:
-        """Replace the list; how it works stays."""
+    async def set_embed_channel_ids(guild_id: int, channel_ids: List[int],
+                                    key: str = "channels",
+                                    was: Optional[List[int]] = None) -> bool:
+        """Replace the list; how it works stays. ``was``: the listed channels the new list was
+        made from; False, and nothing is written, once others are stored."""
         ids = list(dict.fromkeys(str(int(i)) for i in channel_ids))
         if len(ids) > EMBED_CHANNELS_MAX:
             return False
+
+        def change(stored):
+            found = read_channel_list({key: stored}, key)
+            if was is not None and [int(i) for i in was] != [int(i) for i in found.ids]:
+                return None
+            return {"mode": found.mode, "ids": ids}
+
+        return await EmbedConfigActions._change(guild_id, key, change)
+
+    # ── Never Ping ───────────────────────────────────────────────────
+    # Stored at embed.never_ping as {"roles": [ids as text], "members": [ids as text]}
+    # (owner ruling 2026-12-29).
+
+    @staticmethod
+    async def get_never_ping(guild_id: int) -> Dict[str, Any]:
+        """``embed_rules.never_ping_view`` of what is stored: the readable ids, and
+        ``damaged`` while something in it cannot be read. Read past the cache, as
+        ``get_embed_channel_ids`` is."""
         gcm = await _get_gcm()
-        config = await gcm.get_config(guild_id)
-        config.embed["channels"] = {
-            "mode": read_embed_channels(config.embed).mode, "ids": ids}
-        return await gcm.save_config(config)
+        config = await gcm.get_config(guild_id, use_cache=False)
+        if read_never_ping(config.embed).readable:
+            return never_ping_view(config.embed.get("never_ping") or {})
+        return never_ping_view(config.embed.get("never_ping"))
+
+    @staticmethod
+    async def set_never_ping(guild_id: int, roles: List[str], members: List[str],
+                             was: Optional[Tuple[List[str], List[str]]] = None) -> bool:
+        """Replace the list. It holds 25 together, or as many as it already does. ``was``: the
+        roles and members the new list was made from; False, and nothing is written, once
+        others are stored."""
+        new = {"roles": list(dict.fromkeys(map(str, roles))),
+               "members": list(dict.fromkeys(map(str, members)))}
+
+        def change(stored):
+            had = never_ping_view(stored or {})
+            if was is not None and [[int(i) for i in side] for side in was] != [
+                    [int(i) for i in had[side]] for side in ("roles", "members")]:
+                return None
+            if (len(new["roles"]) + len(new["members"])
+                    > max(PING_PICKS_MAX, len(had["roles"]) + len(had["members"]))):
+                return None
+            return new
+
+        return await EmbedConfigActions._change(guild_id, "never_ping", change)
+
+    # ── Ping Rules ───────────────────────────────────────────────────
+    # Stored at embed.ping_rules as a list (embed_rules.read_ping_rules).
+
+    @staticmethod
+    async def get_ping_rules(guild_id: int, *, fresh: bool = False) -> List[PingRule]:
+        """The rules in their order, the damaged ones included."""
+        gcm = await _get_gcm()
+        config = await gcm.get_config(guild_id, use_cache=not fresh)
+        return read_ping_rules(config.embed)
+
+    @staticmethod
+    async def change_ping_rules(guild_id: int, change: Callable[[Any], list]) -> bool:
+        """Write ``change(<what is stored>)`` (``_change``). ``change`` raises
+        ``EmbedSaveRefused`` to refuse."""
+        return await EmbedConfigActions._change(guild_id, "ping_rules", change)
+
+    @staticmethod
+    async def _change(guild_id: int, key: str, change: Callable[[Any], Any]) -> bool:
+        """Write ``change(<what is stored>)`` at ``embed.<key>``. The write lands only while the
+        stored value is still the one ``change`` was given, and is tried again on the new one
+        otherwise, so two admins never undo each other. ``change`` answers None to write
+        nothing. False: that, or the settings could not be read or written."""
+        gcm = await _get_gcm()
+        path = f"embed.{key}"
+        for _ in range(3):
+            config = await gcm.get_config(guild_id, use_cache=False)
+            if getattr(config, "_load_failed", False):
+                return False
+            stored = config.embed.get(key)
+            new = change(stored)
+            if new is None:
+                return False
+            if getattr(config, "_loaded_snapshot", None) is None:
+                # No settings saved for this server yet: start them from the defaults, so the
+                # write below compares here too. Changes nothing somebody saved meanwhile.
+                await gcm.save_config(config)
+            if await gcm.set_if(guild_id, {path: new}, {path: stored}):
+                return True
+        return False
+
+    @staticmethod
+    async def settings_unreadable(guild_id: int) -> bool:
+        """True while the database does not answer: what the getters say then is only the
+        defaults, and a screen must not show it as what is stored."""
+        gcm = await _get_gcm()
+        config = await gcm.get_config(guild_id, use_cache=False)
+        return bool(getattr(config, "_load_failed", False))
 
     # ── Free Color Access ────────────────────────────────────────────
     # Stored at embed.free_color_access. Missing reads as False, so no migration

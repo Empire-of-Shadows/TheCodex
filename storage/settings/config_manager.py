@@ -29,7 +29,11 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from storage.config.guild_config_store import GuildConfigStore
 from storage.log import get_logger
 from storage.permissions import has_value
-from storage.settings.embed_rules import DEFAULT_DESCRIPTION_LIMIT, default_embed_channels
+from storage.settings.embed_rules import (
+    DEFAULT_DESCRIPTION_LIMIT,
+    default_embed_channels,
+    default_never_ping,
+)
 
 logger = get_logger("GuildConfig")
 
@@ -279,6 +283,12 @@ def _default_embed() -> Dict[str, Any]:
         # Where members may use and post embeds (owner ruling 2026-12-29). No id: every
         # channel. Read through embed_rules.read_embed_channels, which fails closed.
         "channels": default_embed_channels(),
+        # Who may ping whom in a Components message (owner rulings 2026-12-29). Nothing
+        # stored: members ping only themselves. Read through embed_rules (may_ping,
+        # read_never_ping), which fails closed.
+        "ping_rules": [],
+        "never_ping": default_never_ping(),
+        "ping_channels": default_embed_channels(),
     }
 
 
@@ -991,10 +1001,10 @@ async def get_guild_config_manager(db_manager=None) -> GuildConfigManager:
     return _guild_config_manager
 
 
-async def get_config(guild_id: int) -> GuildConfig:
+async def get_config(guild_id: int, *, use_cache: bool = True) -> GuildConfig:
     """Convenience function to get structured config for a guild."""
     manager = await get_guild_config_manager()
-    return await manager.get_config(guild_id)
+    return await manager.get_config(guild_id, use_cache=use_cache)
 
 
 async def get_config_manager() -> GuildConfigManager:

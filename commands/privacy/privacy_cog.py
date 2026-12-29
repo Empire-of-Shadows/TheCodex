@@ -137,8 +137,8 @@ class PrivacyCog(commands.Cog):
                 "leave records are kept for 30 days)\n"
                 "- Short-lived records: an open guide, an unfinished embed (a day), your right to edit "
                 "an embed you posted (an hour and a quarter), and a counter of messages to new accounts\n"
-                "- Your whitelist entry if staff added one, admin actions you took (one year), and "
-                "your privacy choices\n"
+                "- Your whitelist entry if staff added one, your ID in a server's ping settings if "
+                "staff named you there, admin actions you took (one year), and your privacy choices\n"
                 "- Technical logs, which can hold your ID and name for a limited time"
             ),
             not_stored_summary=(
@@ -154,10 +154,11 @@ class PrivacyCog(commands.Cog):
                 "**Still stored while paused:** what you create yourself (an unfinished embed, the "
                 "right to edit an embed you posted, an open guide), a short-lived anti-spam counter "
                 "for new accounts, status messages about suggestions you sent under your name before, "
-                "a whitelist entry staff add, admin actions you take, these choices, your dashboard "
+                "a whitelist entry staff add, your ID in a server's ping settings if staff name you "
+                "there, admin actions you take, these choices, your dashboard "
                 "login session, technical logs, and your ID in a server's own records: the server's "
                 "record if you own the server, and the change history when staff take you off the "
-                "whitelist."
+                "whitelist or name you in a ping setting."
             ),
             delete_summary=(
                 f"- {DAILY_QUESTIONS} votes, leaderboard rows, submissions, and notification preferences\n"
@@ -171,9 +172,11 @@ class PrivacyCog(commands.Cog):
             ),
             delete_keeps=(
                 "- Whitelist entries staff wrote, and the change history of admin actions (one year)\n"
+                "- Your ID in a server's ping settings, until staff remove it or the server's data is "
+                "deleted\n"
                 "- Your ID on records you handled as staff, such as a question you approved, in a "
                 "server's own record if you own the server, and in the change history if staff took "
-                "you off the whitelist\n"
+                "you off the whitelist or named you in a ping setting\n"
                 "- Questions you submitted that staff approved, without your ID\n"
                 "- Anonymous suggestions: the stored record does not say who sent it, so it cannot "
                 "be found\n"

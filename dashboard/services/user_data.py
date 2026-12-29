@@ -24,6 +24,10 @@ Guild-scoped, keyed by ``user_id``:
     each closed about 10 minutes after its last use. A guide whose session was erased
     turns into the "Guide closed" card on its next click.
 
+Inside a server's own settings document:
+  - Settings.GuildConfig         (embed.ping_rules, embed.never_ping) - staff may name
+    members in the server's ping settings. EXPORT ONLY, see below
+
 Server-level only, holding nothing about any member (so neither exported nor
 erased here; the server wipe removes them): Daily.WYR_Schedule (the server's
 settled WYR day) and Settings.PendingGuildWipes (a departed server's wipe date).
@@ -52,6 +56,10 @@ Shared content carrying the user only as attribution:
 What is deliberately NOT deleted (owner rulings):
   - ServerData.Whitelist - a staff-authored moderation record. Exported so the
     member can see it, never removed by a member's own erasure request.
+  - The member's id in a server's ping settings (Ping Rules, Never Ping, 2026-12-29) - the
+    server's own settings, written by staff and treated as a whitelist entry is. The export
+    says which settings name the member and never who else they name; staff take the id out,
+    or it goes with the server's data.
   - Settings.AuditLog - the admin audit trail. Exported where the member was the
     actor, never removed.
   - Settings.UserPrivacy - the opt-out preferences themselves must survive an
@@ -78,6 +86,7 @@ from datetime import datetime, timezone
 
 from dashboard import db
 from storage.log import get_logger
+from storage.settings.embed_rules import ping_settings_naming
 
 logger = get_logger("dashboard.services.user_data")
 
@@ -225,6 +234,21 @@ def _wyr_question_match(user_id: int, guild_id: int | None) -> dict:
     return match
 
 
+async def _ping_settings_entries(user_id: int, gid: str | None = None) -> list[dict]:
+    """The servers whose ping settings name the member, and which settings those are."""
+    uid = str(user_id)
+    query: dict = {"$or": [{f"embed.{path}.members": uid}
+                           for path in ("ping_rules.from", "ping_rules.to", "never_ping")]}
+    if gid is not None:
+        query["guild_id"] = gid
+    fields = {"guild_id": 1, "embed.ping_rules": 1, "embed.never_ping": 1}
+    return [
+        {"guild_id": str(d["guild_id"]), "named_in": ping_settings_naming(d.get("embed"), uid)}
+        async for d in db.guild_config().find(query, fields)
+        if d.get("guild_id") is not None
+    ]
+
+
 async def distinct_guild_ids(user_id: int) -> set[str]:
     """Guild ids (as strings) where the user has any Codex data.
 
@@ -289,6 +313,7 @@ async def distinct_guild_ids(user_id: int) -> set[str]:
     async for d in db.serverdata_members().find({"id": str(user_id)}, {"guild_id": 1}):
         if d.get("guild_id") is not None:
             ids.add(str(d["guild_id"]))
+    ids.update(entry["guild_id"] for entry in await _ping_settings_entries(user_id))
     return ids
 
 
@@ -395,11 +420,11 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
     whitelist entries, the admin audit entries where they were the actor, their
     new-account DM limit records, their open ``/embed edit`` rights, their
     unposted embed builder drafts, their join and leave records, their open guide
-    sessions, and their own privacy preferences.
+    sessions, which servers' ping settings name them, and their own privacy preferences.
 
-    Two of those are read-only inclusions that delete_all deliberately leaves
-    alone - the whitelist (a staff moderation record) and the audit log (the admin
-    trail). The privacy preferences are included too and also survive a delete.
+    Three of those are read-only inclusions that delete_all deliberately leaves
+    alone - the whitelist (a staff moderation record), the ping settings (the server's own)
+    and the audit log (the admin trail). The privacy preferences are included too and also survive a delete.
 
     Account-wide collections (Suggestions.UserStats) are only included in a full,
     unscoped export; the account-wide privacy preferences are always included,
@@ -465,6 +490,7 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
     whitelist_entries = [
         _strip(d) async for d in db.serverdata_whitelist().find(whitelist_match)
     ]
+    ping_settings_entries = await _ping_settings_entries(user_id, gid)
     audit_entries = [_strip(d) async for d in db.audit_log().find(audit_match)]
     dm_limit_records = [
         _strip(d) async for d in db.serverdata_dm_limits().find(dm_limits_match)
@@ -528,6 +554,7 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
         "boost_events": boost_events,
         "member_snapshots": member_snapshots,
         "whitelist_entries": whitelist_entries,
+        "ping_settings_entries": ping_settings_entries,
         "audit_log_entries": audit_entries,
         "dm_limit_records": dm_limit_records,
         "embed_edit_rights": embed_edit_rights,
@@ -558,7 +585,8 @@ async def delete_all(user_id: int, guild_id: int | None = None) -> dict[str, int
     Account-wide Suggestions.UserStats is only removed on a full (unscoped) delete.
 
     Deliberately untouched, per owner ruling: ServerData.Whitelist (staff-authored
-    moderation record), Settings.AuditLog (admin trail), Settings.UserPrivacy (the
+    moderation record), the member's id in a server's ping settings (the server's own
+    settings), Settings.AuditLog (admin trail), Settings.UserPrivacy (the
     opt-out must survive an erasure), and anonymous suggestions, which store
     ``user_id: None`` and are therefore already outside every match below.
 

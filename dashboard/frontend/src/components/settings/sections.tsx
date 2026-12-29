@@ -31,7 +31,9 @@ import type {
   LayoutTarget,
   LayoutUnit,
 } from "../../_engine/components/settings/LayoutForm";
-import { MultiChannelField } from "./MultiChannelField";
+import { MultiChannelField } from "../../_engine/components/settings/MultiChannelField";
+import { RolesAndMembersField } from "../../_engine/components/settings/RolesAndMembersField";
+import { PING_PICKS_MAX, PingRulesField } from "./PingRulesField";
 import { DROPS_TRACKER_BUCKETS, PANEL_ACCESS_ROLE_MAX } from "./options";
 import { NO_SERVER_TAGS, hasValue, type FieldErrors } from "./requirements";
 import {
@@ -132,6 +134,9 @@ export interface RenderContext {
   /** The channels Embed Channels can list (`embed_channel_choices` of the settings answer:
    *  text, announcement, voice and forum ones); none when they could not be read. */
   embedChannelChoices?: Channel[];
+  /** The roles Ping Rules and Never Ping can name (`ping_role_choices`): every role, also
+   *  the ones other apps manage, which `roles` leaves out. */
+  pingRoleChoices?: Role[];
   /** Color Sets' draft and their own Save (round G3b, `useColorSets`). */
   colorSets: ColorSetsController;
 }
@@ -276,6 +281,8 @@ export const SEARCH_WORDS: Record<string, readonly string[]> = {
     "Allowed channels",
     "Restrict channels",
     "Components messages",
+    "Mention",
+    "Who can ping",
     "Character limit",
     "Only members in the chosen tiers can use this.",
     "Color sets",
@@ -296,6 +303,14 @@ const EMBED_CHANNELS_MAX = 25;
 
 /** `embed.channels` as the settings answer carries it: where members may use embeds. */
 type EmbedChannelsValue = NonNullable<EmbedSection["channels"]>;
+
+/** What Never Ping says while part of it cannot be read (`embed_rules.NEVER_PING_DAMAGED`). */
+const NEVER_PING_DAMAGED =
+  "This list is damaged, so some pings are blocked for everyone. Saving it again repairs it.";
+
+/** What a channel list says while part of it cannot be read (`embed_rules.CHANNELS_DAMAGED`). */
+const CHANNELS_DAMAGED =
+  "This list is damaged, so every channel is closed to members. Saving it again repairs it.";
 
 /** The digits a description limit box holds: the panel's limit forms (`modal_max_length`,
  *  1 to 4000). */
@@ -345,13 +360,13 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
   const embed = draft.embed;
   const setEmbed = (v: Partial<EmbedSection>) => update("embed", { ...embed, ...v });
   // Embed Channels (2026-12-29): how the list works and its channels, one stored object.
-  const storedChannels = embed.channels;
-  const embedChannels: EmbedChannelsValue = {
-    mode: storedChannels?.mode ?? "only",
-    ids: Array.isArray(storedChannels?.ids) ? storedChannels.ids : [],
+  // Ping Channels is the same setting for pings.
+  const channelList = (key: "channels" | "ping_channels"): EmbedChannelsValue => {
+    const stored = embed[key];
+    return { mode: stored?.mode ?? "only", ids: Array.isArray(stored?.ids) ? stored.ids : [] };
   };
-  const setEmbedChannels = (v: Partial<EmbedChannelsValue>) =>
-    setEmbed({ channels: { ...embedChannels, ...v } });
+  const setChannelList = (key: "channels" | "ping_channels", v: Partial<EmbedChannelsValue>) =>
+    setEmbed({ [key]: { ...channelList(key), ...v } });
   const roleTier = embed.role_tier ?? {};
   const limits = embed.description_limits ?? {};
   const tierLimits = limits.tier_limits ?? {};
@@ -1159,22 +1174,79 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
       field(
         <OptionSelect
           label={t.label}
-          value={embedChannels.mode}
+          value={channelList("channels").mode}
           options={textOptions(t.options)}
-          onChange={(v) => setEmbedChannels({ mode: v })}
+          onChange={(mode) => setChannelList("channels", { mode })}
           description={described(t)}
         />,
       ),
     embed_channel_list: (t) =>
       full(
-        <MultiChannelField
+        <>
+          {embed.channels?.damaged && <p className="muted">{CHANNELS_DAMAGED}</p>}
+          <MultiChannelField
+            label={t.label}
+            value={channelList("channels").ids}
+            channels={ctx.embedChannelChoices ?? []}
+            max={EMBED_CHANNELS_MAX}
+            onChange={(ids) => setChannelList("channels", { ids })}
+            description={described(t)}
+          />
+        </>,
+      ),
+    // Who may ping whom in a Components message (owner rulings 2026-12-29).
+    ping_rules: (t) =>
+      full(
+        <PingRulesField
           label={t.label}
-          value={embedChannels.ids}
-          channels={ctx.embedChannelChoices ?? []}
-          max={EMBED_CHANNELS_MAX}
-          onChange={(ids) => setEmbedChannels({ ids })}
+          description={described(t)}
+          guildId={ctx.guildId}
+          value={embed.ping_rules ?? []}
+          roles={ctx.pingRoleChoices ?? []}
+          onChange={(ping_rules) => setEmbed({ ping_rules })}
+        />,
+      ),
+    never_ping: intro,
+    never_ping_list: (t) =>
+      full(
+        <>
+          {embed.never_ping?.damaged && <p className="muted">{NEVER_PING_DAMAGED}</p>}
+          <RolesAndMembersField
+            label={t.label}
+            description={described(t)}
+            guildId={ctx.guildId}
+            value={{ roles: embed.never_ping?.roles ?? [], members: embed.never_ping?.members ?? [] }}
+            roles={ctx.pingRoleChoices ?? []}
+            max={PING_PICKS_MAX}
+            onChange={(never_ping) => setEmbed({ never_ping })}
+            includeEveryone
+          />
+        </>,
+      ),
+    ping_channels: intro,
+    ping_channel_mode: (t) =>
+      field(
+        <OptionSelect
+          label={t.label}
+          value={channelList("ping_channels").mode}
+          options={textOptions(t.options)}
+          onChange={(mode) => setChannelList("ping_channels", { mode })}
           description={described(t)}
         />,
+      ),
+    ping_channel_list: (t) =>
+      full(
+        <>
+          {embed.ping_channels?.damaged && <p className="muted">{CHANNELS_DAMAGED}</p>}
+          <MultiChannelField
+            label={t.label}
+            value={channelList("ping_channels").ids}
+            channels={ctx.embedChannelChoices ?? []}
+            max={EMBED_CHANNELS_MAX}
+            onChange={(ids) => setChannelList("ping_channels", { ids })}
+            description={described(t)}
+          />
+        </>,
       ),
     // Role Tier Mapping's description is its intro; each tier's note is on its picker
     // (round J1). The group's own value, the role map, is drawn by the tier pickers.

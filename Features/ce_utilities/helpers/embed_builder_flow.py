@@ -40,7 +40,7 @@ from typing import Optional
 
 import discord
 
-from Features.ce_utilities.embed_channels import TARGET_GONE, embed_scope
+from Features.ce_utilities.embed_channels import TARGET_GONE, embed_scope, ping_settings, rule_id
 from Features.ce_utilities.embed_drafts import NEW_SLOT, UNCHANGED, drafts
 from Features.ce_utilities.embed_edit_rights import SAVE_GRACE_SECONDS, edit_rights
 from Features.ce_utilities.embed_switch import embeds_off_notice
@@ -61,6 +61,7 @@ from Features.interaction_errors import SupportAwareModalMixin, send_unexpected_
 from commands.help.help_content import SUPPORT_LINE
 from storage.log import get_logger
 from storage.permissions.mentions import MentionDecision, MentionRights
+from storage.settings.embed_rules import may_ping, read_never_ping
 
 logger = get_logger("EmbedBuilder")
 
@@ -151,8 +152,14 @@ async def mention_rights(interaction: discord.Interaction, channel_id=None, *,
     channel itself) is judged by what the member holds THERE; a message in another one
     known only by its id (``channel_id``: an edit, or a picked channel that is gone)
     leaves @everyone quiet. Whatever cannot be read counts as not held.
+
+    The server's own rules (owner rulings 2026-12-29, ``embed_rules``) come on top: Ping
+    Rules let a member ping who they name, in the channels Ping Channels allows (a thread
+    counts as its channel), only for a new message whose channel is known; Never Ping holds
+    for everybody. Raises when the server's settings cannot be read.
     """
     from Features.ce_utilities.create_embed import is_admin_check
+    embed = await ping_settings(interaction.guild.id)
     admin = everyone = False
     try:
         admin = await is_admin_check(interaction) is True
@@ -163,8 +170,18 @@ async def mention_rights(interaction: discord.Interaction, channel_id=None, *,
     except Exception as e:
         logger.warning(f"Could not read who a member may ping, so only themselves: {type(e).__name__}")
         admin = everyone = False
-    return MentionRights(author_id=interaction.user.id, guild_id=interaction.guild.id,
-                         users_and_roles=admin, everyone=everyone)
+    may_roles, may_members = ([], []) if target is None else may_ping(
+        embed, member_id=interaction.user.id, guild_id=interaction.guild.id,
+        role_ids=[role.id for role in getattr(interaction.user, "roles", ())],
+        channel_id=rule_id(target),
+    )
+    never = read_never_ping(embed)
+    return MentionRights(
+        author_id=interaction.user.id, guild_id=interaction.guild.id,
+        users_and_roles=admin, everyone=everyone,
+        may_ping_users=may_members, may_ping_roles=may_roles,
+        never_users=never.members, never_roles=never.roles,
+    )
 
 
 def _allowed_mentions(decision: MentionDecision) -> discord.AllowedMentions:
@@ -268,7 +285,8 @@ async def _target_on_screen(interaction, draft: dict,
         logger.warning(f"Could not check where a new message would go for {who(interaction)}: {e!r}")
         return (
             eb.TargetChannel(channel_id=channel_id, problem=CHANNEL_UNCHECKED_NOTICE),
-            MentionRights(author_id=interaction.user.id, guild_id=interaction.guild.id),
+            MentionRights(author_id=interaction.user.id, guild_id=interaction.guild.id,
+                          never_users=None, never_roles=None),
         )
 
 

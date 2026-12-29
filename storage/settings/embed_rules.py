@@ -23,6 +23,13 @@ written once:
   ``embed.channels = {"mode": "only" | "except", "ids": [channel ids as text]}``.
   ``read_embed_channels`` reads it, failing closed on a shape nobody writes; no id listed
   is every channel.
+- Who may ping whom in a Components message (owner rulings 2026-12-29), three settings:
+  ``embed.ping_rules`` (a list of ``{"id", "from": {"roles", "members"}, "to": {"roles",
+  "members"}}``), ``embed.never_ping`` (``{"roles", "members"}``) and ``embed.ping_channels``
+  (the shape of Embed Channels). Every id is text and means exactly who it names. Read them
+  only through ``read_ping_rules``, ``read_never_ping``, ``read_ping_channels`` and
+  ``may_ping``: a damaged rule grants nothing, damaged Ping Channels are closed to members,
+  and damaged Never Ping is None, which the bot hands on as "nobody".
 - ``resolve_embed``: the ``embed`` section as the bot reads it (``GuildConfig.from_dict``),
   and ``plan_dashboard_save``: what a dashboard save of the section writes, leaf by leaf,
   refusing in the panel's words what the panel refuses.
@@ -33,10 +40,15 @@ No discord and no database here, so the dashboard process imports it.
 from __future__ import annotations
 
 import copy
+import hashlib
+import re
+import secrets
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Iterable, Optional
 
-from storage.settings.layout import LAYOUT, embed_feature_label, tier_label
+from storage.settings.layout import (
+    LAYOUT, PING_RULE_FROM, PING_RULE_TO, embed_feature_label, tier_label,
+)
 
 #: The embed tiers, in order (Role Tier Mapping's entries in the layout).
 TIERS: tuple[str, ...] = tuple(
@@ -78,6 +90,64 @@ EMBED_CHANNEL_TYPES: tuple[int, ...] = (0, 2, 5, 13, 15, 16)
 EMBED_CHANNEL_NOT_HERE = "One of those channels is not in this server. Nothing was saved."
 EMBED_CHANNEL_WRONG_TYPE = (
     "Embed Channels takes channels with messages or posts, not categories. Nothing was saved."
+)
+PING_CHANNEL_WRONG_TYPE = (
+    "Ping Channels takes channels with messages or posts, not categories. Nothing was saved."
+)
+
+#: Ping Rules: the most rules a server holds, and the most roles and members together on
+#: each side of one (Never Ping holds as many): what one Discord picker takes.
+PING_RULES_MAX = 10
+PING_PICKS_MAX = 25
+#: The refusals, on the panel and the dashboard alike.
+PING_RULE_NEEDS_BOTH = (
+    "A ping rule needs at least one role or member on each side. Nothing was saved."
+)
+PING_RULE_EVERYONE = (
+    "A rule cannot allow pinging @everyone. Only admins with Discord's Mention Everyone "
+    "permission can do that. Nothing was saved."
+)
+PING_RULE_SIDE_FULL = (
+    f"Each side of a ping rule holds at most {PING_PICKS_MAX} roles and members. "
+    "Nothing was saved."
+)
+PING_RULES_FULL = (
+    f"A server can have at most {PING_RULES_MAX} ping rules. Nothing was saved. "
+    "Remove one first."
+)
+PING_RULES_CHANGED = (
+    "Somebody else changed the ping rules in the meantime. Nothing was saved. Open them "
+    "again, then repeat your change."
+)
+EMBED_CHANNELS_FULL = (
+    f"This list holds at most {EMBED_CHANNELS_MAX} channels. Nothing was saved."
+)
+PING_SETTINGS_UNREAD = "These settings could not be read just now. Try again in a moment."
+NEVER_PING_FULL = (
+    f"Never Ping holds at most {PING_PICKS_MAX} roles and members. Nothing was saved."
+)
+#: What the screens say about a value they cannot read.
+CHANNELS_DAMAGED = (
+    "This list is damaged, so every channel is closed to members. Saving it again repairs it."
+)
+PING_RULE_DAMAGED = "This rule is damaged and allows nothing. Remove it."
+NEVER_PING_DAMAGED = (
+    "This list is damaged, so some pings are blocked for everyone. Saving it again repairs it."
+)
+#: Under a panel picker, which cannot show a role that was deleted or a member who left.
+PING_GONE_NEVER = (
+    "Some of these are no longer in this server. They stay listed until you press Clear or "
+    "remove them on the dashboard."
+)
+PING_GONE_RULE = (
+    "Some of these are no longer in this server. They stay in the rule until you remove the "
+    "rule, or remove them on the dashboard."
+)
+PING_ROLE_NOT_HERE = "One of those roles is not in this server. Nothing was saved."
+PING_MEMBER_NOT_HERE = "One of those members is not in this server. Nothing was saved."
+PING_MEMBERS_UNCHECKED = (
+    "Discord could not say whether those members are in this server. Nothing was saved. "
+    "Try again in a moment."
 )
 
 
@@ -381,8 +451,31 @@ def read_embed_channels(embed: Any) -> EmbedChannels:
     """Embed Channels from the ``embed`` section. Never stored, or stored
     with no ids, is every channel; a shape,
     a mode or a list entry nobody writes reads as closed (``readable`` False), never as open."""
+    return read_channel_list(embed, "channels")
+
+
+def read_ping_channels(embed: Any) -> EmbedChannels:
+    """Ping Channels from the ``embed`` section, by the same rules: where members' pings may
+    notify others."""
+    return read_channel_list(embed, "ping_channels")
+
+
+def channel_list_view(stored: Any) -> dict:
+    """A stored channel list as the dashboard shows it: how it works, the readable ids, and
+    ``damaged`` while something in it cannot be read."""
+    found = read_channel_list({"channels": stored}, "channels")
+    if found.readable:
+        return {"mode": found.mode, "ids": list(found.ids)}
+    source = stored if isinstance(stored, dict) else {}
+    mode = source.get("mode")
+    return {"mode": mode if isinstance(mode, str) and mode in CHANNEL_MODES else CHANNEL_MODE_ONLY,
+            "ids": _readable_ids(source.get("ids")), "damaged": True}
+
+
+def read_channel_list(embed: Any, key: str) -> EmbedChannels:
+    """The channel list stored at ``embed.<key>`` (``CHANNEL_LISTS``)."""
     section = embed if isinstance(embed, dict) else {}
-    stored = section.get("channels")
+    stored = section.get(key)
     if stored is None:
         return EmbedChannels()
     ids = stored.get("ids", []) if isinstance(stored, dict) else None
@@ -391,6 +484,225 @@ def read_embed_channels(embed: Any) -> EmbedChannels:
             or not all(_is_id(i) for i in ids)):
         return EmbedChannels(readable=False)
     return EmbedChannels(mode=mode, ids=tuple(dict.fromkeys(str(i) for i in ids)))
+
+
+# -- Pings ---------------------------------------------------------------------------------
+
+
+def _ids(value: Any) -> Optional[tuple[str, ...]]:
+    """A stored list of ids as text, each once; None when it is no list or holds anything
+    that is not an id."""
+    if not isinstance(value, (list, tuple)) or not all(_is_id(i) for i in value):
+        return None
+    return tuple(dict.fromkeys(str(i) for i in value))
+
+
+def _readable_ids(value: Any) -> list[str]:
+    """The ids in a damaged list, so an admin still sees them."""
+    return list(dict.fromkeys(str(i) for i in value if _is_id(i))) if isinstance(
+        value, (list, tuple)) else []
+
+
+@dataclass(frozen=True)
+class PingRule:
+    """One stored rule. ``key`` names it on the screens: its id, or for a damaged one a
+    fingerprint. ``readable`` False: it grants nothing and can only be removed."""
+
+    key: str
+    from_roles: tuple[str, ...] = ()
+    from_members: tuple[str, ...] = ()
+    to_roles: tuple[str, ...] = ()
+    to_members: tuple[str, ...] = ()
+    readable: bool = True
+
+
+#: A rule's own id. A damaged rule's key starts with "?", which no id can hold.
+_RULE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_DAMAGED = "?"
+
+
+def _rule_list(stored: Any) -> list:
+    """What is stored as a list of rules; a value that is no list is one damaged rule, so
+    it is shown and removed like any other."""
+    if stored is None:
+        return []
+    return list(stored) if isinstance(stored, (list, tuple)) else [stored]
+
+
+def _damaged_rule(raw: Any, index: int) -> PingRule:
+    mark = hashlib.sha256(repr(raw).encode("utf-8", "replace")).hexdigest()[:12]
+    return PingRule(key=f"{_DAMAGED}{index}-{mark}", readable=False)
+
+
+def _ping_rules_of(stored: Any) -> list[PingRule]:
+    rules: list[PingRule] = []
+    seen: set[str] = set()
+    for index, raw in enumerate(_rule_list(stored)):
+        rule = None
+        rule_id = raw.get("id") if isinstance(raw, dict) else None
+        if isinstance(rule_id, str) and _RULE_ID.fullmatch(rule_id) and rule_id not in seen:
+            sides = [raw.get(side) for side in ("from", "to")]
+            if all(isinstance(side, dict) for side in sides):
+                lists = [_ids(side.get(kind, [])) for side in sides for kind in ("roles", "members")]
+                if None not in lists and (lists[0] or lists[1]) and (lists[2] or lists[3]):
+                    rule = PingRule(rule_id, *lists)
+        if rule is not None:
+            seen.add(rule_id)
+        rules.append(rule or _damaged_rule(raw, index))
+    return rules
+
+
+def read_ping_rules(embed: Any) -> list[PingRule]:
+    """Ping Rules from the ``embed`` section, the damaged ones included (``readable``)."""
+    return _ping_rules_of(embed.get("ping_rules") if isinstance(embed, dict) else None)
+
+
+@dataclass(frozen=True)
+class NeverPing:
+    """Never Ping as the bot applies it. None (not an empty list) for a kind that could not
+    be read: then nobody of that kind may be pinged."""
+
+    roles: Optional[tuple[str, ...]] = ()
+    members: Optional[tuple[str, ...]] = ()
+
+    @property
+    def readable(self) -> bool:
+        return self.roles is not None and self.members is not None
+
+
+def _never_ping_of(stored: Any) -> NeverPing:
+    if not isinstance(stored, dict):
+        return NeverPing(None, None)
+    return NeverPing(_ids(stored.get("roles", [])), _ids(stored.get("members", [])))
+
+
+def read_never_ping(embed: Any) -> NeverPing:
+    """Never Ping from the ``embed`` section. Never stored is nobody listed."""
+    section = embed if isinstance(embed, dict) else {}
+    return _never_ping_of(section["never_ping"]) if "never_ping" in section else NeverPing()
+
+
+def default_never_ping() -> dict:
+    return {"roles": [], "members": []}
+
+
+def never_ping_view(stored: Any) -> dict:
+    """Never Ping as the screens list it: the readable ids, and ``damaged`` while something
+    in it cannot be read."""
+    source = stored if isinstance(stored, dict) else {}
+    view: dict = {kind: _readable_ids(source.get(kind, [])) for kind in ("roles", "members")}
+    if not _never_ping_of(stored).readable:
+        view["damaged"] = True
+    return view
+
+
+def ping_rules_view(stored: Any) -> list[dict]:
+    """Ping Rules as the dashboard gets them and sends them back: every rule with its
+    ``key`` as ``id``, a damaged one marked and empty."""
+    return [
+        {"id": rule.key,
+         "from": {"roles": list(rule.from_roles), "members": list(rule.from_members)},
+         "to": {"roles": list(rule.to_roles), "members": list(rule.to_members)},
+         **({} if rule.readable else {"damaged": True})}
+        for rule in _ping_rules_of(stored)
+    ]
+
+
+def may_ping(embed: Any, *, member_id: Any, role_ids: Iterable[Any], guild_id: Any,
+             channel_id: Any) -> tuple[list[str], list[str]]:
+    """``(role ids, member ids)`` the rules let this member ping in a channel (a thread: its
+    parent's id). A rule covers them by name, through a role they hold, or through
+    @everyone, whose role id is the server's. Nothing where Ping Channels are closed, or
+    when it is not known which channel it is while they are limited."""
+    channels = read_ping_channels(embed)
+    if channels.limited and (channel_id is None or not channels.allows(channel_id)):
+        return [], []
+    held = {str(r) for r in role_ids} | {str(guild_id)}
+    roles: list[str] = []
+    members: list[str] = []
+    for rule in read_ping_rules(embed):
+        if rule.readable and (str(member_id) in rule.from_members or held & set(rule.from_roles)):
+            roles += rule.to_roles
+            members += rule.to_members
+    return list(dict.fromkeys(roles)), list(dict.fromkeys(members))
+
+
+def ping_settings_naming(embed: Any, member_id: Any) -> list[str]:
+    """Which ping settings name this member, for their own export: never who else is in them.
+    A damaged rule or list counts too, since the id is stored all the same."""
+    section = embed if isinstance(embed, dict) else {}
+
+    def _named(side: Any) -> bool:
+        members = side.get("members") if isinstance(side, dict) else None
+        return str(member_id) in _readable_ids(members)
+
+    raw = [r for r in _rule_list(section.get("ping_rules")) if isinstance(r, dict)]
+    name = LAYOUT.label("embed_settings/ping_rules")
+    found = [f"{name}: {words}" for side, words in (("from", PING_RULE_FROM), ("to", PING_RULE_TO))
+             if any(_named(rule.get(side)) for rule in raw)]
+    if _named(section.get("never_ping")):
+        found.append(LAYOUT.label("embed_settings/never_ping"))
+    return found
+
+
+def build_ping_rule(sender: dict, target: dict, *, guild_id: Any, key: Optional[str] = None,
+                    had: Optional[PingRule] = None) -> dict:
+    """The rule to store for these two sides (``{"roles": ids, "members": ids}``), or
+    ``EmbedSaveRefused``. ``had``: the rule being changed, whose side may stay as long as it
+    already was."""
+    sides = {}
+    for name, side, before in (
+        ("from", sender, len(had.from_roles + had.from_members) if had else 0),
+        ("to", target, len(had.to_roles + had.to_members) if had else 0),
+    ):
+        roles, members = _ids(side.get("roles", [])), _ids(side.get("members", []))
+        if roles is None or members is None:
+            raise EmbedSaveRefused(PING_RULE_SHAPE)
+        if not roles and not members:
+            raise EmbedSaveRefused(PING_RULE_NEEDS_BOTH)
+        if len(roles) + len(members) > max(PING_PICKS_MAX, before):
+            raise EmbedSaveRefused(PING_RULE_SIDE_FULL)
+        sides[name] = {"roles": list(roles), "members": list(members)}
+    if str(guild_id) in sides["to"]["roles"]:
+        raise EmbedSaveRefused(PING_RULE_EVERYONE)
+    return {"id": key or secrets.token_hex(6), **sides}
+
+
+def rules_with(stored: Any, rule: dict, *, was: Optional[PingRule] = None) -> list:
+    """The stored list with ``rule`` added, or in the place of ``was`` as it was opened.
+    Refused when that rule was changed or removed meanwhile, so it never comes back."""
+    raw, read = _rule_list(stored), _ping_rules_of(stored)
+    if was is None:
+        if len(raw) >= PING_RULES_MAX:
+            raise EmbedSaveRefused(PING_RULES_FULL)
+        return [*raw, rule]
+    if was not in read:
+        raise EmbedSaveRefused(PING_RULES_CHANGED)
+    raw[read.index(was)] = rule
+    return raw
+
+
+def rules_without(stored: Any, was: PingRule) -> list:
+    """The stored list without ``was``; refused when that rule was changed or removed since
+    it was opened."""
+    raw, read = _rule_list(stored), _ping_rules_of(stored)
+    if was not in read:
+        raise EmbedSaveRefused(PING_RULES_CHANGED)
+    del raw[read.index(was)]
+    return raw
+
+
+def changed_meanwhile(paths: Iterable[str]) -> str:
+    """The refusal when one of these stored settings (``embed.<key>``) is no longer what the
+    save was made from."""
+    keys = [path.split(".")[-1] for path in paths]
+    if keys == ["ping_rules"]:
+        return PING_RULES_CHANGED
+    entries = {"ping_rules": "embed_settings/ping_rules", "never_ping": "embed_settings/never_ping",
+               **{key: entry for key, (entry, _mode) in CHANNEL_LISTS.items()}}
+    names = " or ".join(LAYOUT.label(entries[key]) for key in keys if key in entries) or "these settings"
+    return (f"Somebody else changed {names} in the meantime. Nothing was saved. Reload the page, "
+            "then repeat your change.")
 
 
 # -- The section as the bot reads it -------------------------------------------------------
@@ -408,6 +720,9 @@ def resolve_embed(stored: Any) -> dict:
     out.setdefault("feature_access", {})
     out.setdefault("free_color_access", False)
     out.setdefault("channels", default_embed_channels())
+    out.setdefault("ping_rules", [])
+    out.setdefault("never_ping", default_never_ping())
+    out.setdefault("ping_channels", default_embed_channels())
     if "enabled" not in stored:
         out["enabled"] = bool(out["role_tier"])
     return out
@@ -436,7 +751,9 @@ class EmbedSavePlan:
     ``audit``: one ``(key, old, new)`` per changed top-level key, as every other section's
     save records it. ``added_roles``: role ids this save adds to the mapping (each must be
     one of the server's); ``added_channels`` the channel ids it adds to Embed Channels
-    (the same). ``auto_enabled``: the save switched Embed creation on, as the
+    (the same); ``added_ping_channels`` / ``_roles`` / ``_members`` what it adds to Ping
+    Channels, and to Ping Rules and Never Ping (the same). ``expect``: ``{path: value}`` that
+    must still be stored when it is written. ``auto_enabled``: the save switched Embed creation on, as the
     panel's first tier save does. ``notices``: ``(tone, text)`` lines for the page.
     """
 
@@ -445,6 +762,10 @@ class EmbedSavePlan:
     audit: list[tuple[str, Any, Any]] = field(default_factory=list)
     added_roles: list[str] = field(default_factory=list)
     added_channels: list[str] = field(default_factory=list)
+    added_ping_channels: list[str] = field(default_factory=list)
+    added_ping_roles: list[str] = field(default_factory=list)
+    added_ping_members: list[str] = field(default_factory=list)
+    expect: dict[str, Any] = field(default_factory=dict)
     auto_enabled: bool = False
     notices: list[tuple[str, str]] = field(default_factory=list)
 
@@ -505,22 +826,29 @@ def _feature_tiers(value: Any, name: str) -> list[str]:
     return list(value)
 
 
-def _channels(sent: Any, before: Any) -> dict:
-    """A sent Embed Channels value, checked: a known mode and a list of channel ids, each
-    once. What is not sent stays as it was."""
-    name = LAYOUT.label("embed_settings/embed_channels")
+#: The two channel lists, by their key in the section: ``(layout entry, its mode's entry)``.
+CHANNEL_LISTS: dict[str, tuple[str, str]] = {
+    "channels": ("embed_settings/embed_channels", "embed_settings/embed_channels/embed_channel_mode"),
+    "ping_channels": ("embed_settings/ping_channels", "embed_settings/ping_channels/ping_channel_mode"),
+}
+
+
+def _channels(sent: Any, before: Any, list_key: str) -> dict:
+    """A sent channel list (Embed Channels or Ping Channels), checked: a known mode and a
+    list of channel ids, each once. What is not sent stays as it was."""
+    entry, mode_entry = CHANNEL_LISTS[list_key]
+    name = LAYOUT.label(entry)
     if not isinstance(sent, dict):
         raise EmbedSaveRefused(f"{_name(name)} must hold how the list works and its channels.")
     for key in sent:
         if key not in ("mode", "ids"):
-            raise _unknown(f"embed.channels.{key}")
+            raise _unknown(f"embed.{list_key}.{key}")
     before = before if isinstance(before, dict) else default_embed_channels()
     mode = sent.get("mode", before.get("mode", CHANNEL_MODE_ONLY))
     ids = sent.get("ids", before.get("ids", []))
     if not isinstance(mode, str) or mode not in CHANNEL_MODES:
         choices = " or ".join(
-            f'"{label}"' for label in LAYOUT.option_labels(
-                "embed_settings/embed_channels/embed_channel_mode").values())
+            f'"{label}"' for label in LAYOUT.option_labels(mode_entry).values())
         raise EmbedSaveRefused(f"{_name(name)} can only be set to {choices}.")
     shape = EmbedSaveRefused(f"{_name(name)} must hold a list of channel ids.")
     if not isinstance(ids, list):
@@ -537,6 +865,121 @@ def _channels(sent: Any, before: Any) -> dict:
             f"{_name(name)} can hold at most {EMBED_CHANNELS_MAX} channels, the same as in the "
             f"Discord admin panel. Remove some, then save again.")
     return {"mode": mode, "ids": clean}
+
+
+def _plan_leaves(plan: EmbedSavePlan, raw: dict, key: str, new: dict) -> None:
+    """Write ``new`` at ``embed.<key>``: the leaves that differ, or whole over a stored value
+    that is not an object."""
+    if isinstance(raw.get(key, {}), dict):
+        for leaf, value in new.items():
+            if (raw.get(key) or {}).get(leaf) != value:
+                plan.sets[f"embed.{key}.{leaf}"] = value
+    else:
+        plan.sets[f"embed.{key}"] = new
+
+
+def _plan_channels(plan: EmbedSavePlan, sent: dict, raw: dict, old: dict,
+                   key: str) -> tuple[dict, list[str]]:
+    """Plan one channel list: ``(its value after the save, the channels added)``."""
+    before = old[key]
+    if key not in sent:
+        return before, []
+    view = channel_list_view(before)
+    # A page opened before 2026-12-29 sends Embed Channels without what it was opened with.
+    value = _opened_with(sent[key], view, key, required=key != "channels")
+    if value in (before, view):
+        return before, []
+    new = _channels(value, view, key)
+    if new == before:
+        return before, []
+    if view.get("damaged") and not new["ids"]:
+        # No channel listed would open every channel.
+        raise EmbedSaveRefused(
+            f"{LAYOUT.label(CHANNEL_LISTS[key][0])} is damaged. List at least one channel, or "
+            "press Clear on its list in /admin panel. Nothing was saved.")
+    plan.expect[f"embed.{key}"] = raw.get(key)
+    _plan_leaves(plan, raw, key, new)
+    had = read_channel_list({key: before}, key).ids
+    return new, [c for c in new["ids"] if c not in had]
+
+
+def _opened_with(sent: Any, view: dict, key: str, *, required: bool = True) -> Any:
+    """The value the page sent for a setting saved whole, without its ``was`` (the value the
+    page was opened with). Refused when that is no longer what is stored, unless nothing is
+    changed: a page left open must never undo another admin's save."""
+    if not isinstance(sent, dict):
+        return sent
+    value = {k: v for k, v in sent.items() if k != "was"}
+    if value != view and ("was" in sent or required) and sent.get("was") != view:
+        raise EmbedSaveRefused(changed_meanwhile([f"embed.{key}"]))
+    return value
+
+
+#: A sent value of no shape the page makes.
+PING_RULE_SHAPE = f"{_name(LAYOUT.label('embed_settings/ping_rules'))} must hold a list of rules."
+
+
+def _ping_rules(plan: EmbedSavePlan, sent: Any, stored: Any, guild_id: Any) -> list:
+    """The stored list after a dashboard save of Ping Rules. ``sent``: ``{"rules": [...],
+    "was": [...]}``, both as ``ping_rules_view`` gives them; a rule with no ``id`` is new.
+    ``was`` is the list the page was opened with: when that is no longer what is stored the
+    save is refused, so a page left open never brings back a rule or drops a new one."""
+    if (not isinstance(sent, dict) or set(sent) != {"rules", "was"}
+            or not isinstance(sent["rules"], list)):
+        raise EmbedSaveRefused(PING_RULE_SHAPE)
+    view = ping_rules_view(stored)
+    if sent["was"] != view:
+        raise EmbedSaveRefused(PING_RULES_CHANGED)
+    raw = {rule.key: entry for rule, entry in zip(_ping_rules_of(stored), _rule_list(stored))}
+    read = {rule.key: rule for rule in _ping_rules_of(stored)}
+    shown = {entry["id"]: entry for entry in view}
+    out: list = []
+    used: set[str] = set()
+    for rule in sent["rules"]:
+        if not isinstance(rule, dict) or not isinstance(rule.get("id"), str):
+            raise EmbedSaveRefused(PING_RULE_SHAPE)
+        key = rule["id"]
+        if key:
+            if key not in raw or key in used:
+                raise EmbedSaveRefused(PING_RULES_CHANGED)
+            used.add(key)
+            if rule == shown[key]:
+                out.append(raw[key])
+                continue
+        had = read.get(key)
+        if (set(rule) != {"id", "from", "to"} or (had is not None and not had.readable)
+                or not all(isinstance(rule[side], dict) and set(rule[side]) == {"roles", "members"}
+                           for side in ("from", "to"))):
+            raise EmbedSaveRefused(PING_RULE_SHAPE)
+        new = build_ping_rule(rule["from"], rule["to"], guild_id=guild_id, key=key or None, had=had)
+        for side, roles, members in (
+            ("from", had.from_roles if had else (), had.from_members if had else ()),
+            ("to", had.to_roles if had else (), had.to_members if had else ()),
+        ):
+            plan.added_ping_roles += [i for i in new[side]["roles"] if i not in roles]
+            plan.added_ping_members += [i for i in new[side]["members"] if i not in members]
+        out.append(new)
+    if len(out) > max(PING_RULES_MAX, len(raw)):
+        raise EmbedSaveRefused(PING_RULES_FULL)
+    return out
+
+
+def _never_ping(plan: EmbedSavePlan, sent: Any, stored: Any) -> dict:
+    """Never Ping after a dashboard save that changes it."""
+    shape = EmbedSaveRefused(
+        f"{_name(LAYOUT.label('embed_settings/never_ping'))} must hold a list of roles and a "
+        "list of members.")
+    if not isinstance(sent, dict) or set(sent) != {"roles", "members"}:
+        raise shape
+    roles, members = _ids(sent["roles"]), _ids(sent["members"])
+    if roles is None or members is None:
+        raise shape
+    had = never_ping_view(stored)
+    if len(roles) + len(members) > max(PING_PICKS_MAX, len(had["roles"]) + len(had["members"])):
+        raise EmbedSaveRefused(NEVER_PING_FULL)
+    plan.added_ping_roles += [i for i in roles if i not in had["roles"]]
+    plan.added_ping_members += [i for i in members if i not in had["members"]]
+    return {"roles": list(roles), "members": list(members)}
 
 
 def tiers_emptied_by(sent: Any, stored: Any) -> list[str]:
@@ -556,11 +999,12 @@ def tiers_emptied_by(sent: Any, stored: Any) -> list[str]:
     return [t for t in TIERS if t in tiers_with_roles(old_map) and t not in held_after]
 
 
-def plan_dashboard_save(sent: dict, stored: Any, *,
-                        tier_color_sets: Any = None) -> EmbedSavePlan:
+def plan_dashboard_save(sent: dict, stored: Any, *, tier_color_sets: Any = None,
+                        guild_id: Any = None) -> EmbedSavePlan:
     """What a dashboard save of the ``embed`` section writes (``sent``: the keys the page
     sends, ``enabled`` / ``role_tier`` / ``description_limits`` / ``feature_access`` /
-    ``channels``;
+    ``channels`` / ``ping_rules`` / ``never_ping`` / ``ping_channels``; ``guild_id``: the
+    server's, needed for ``ping_rules``, since @everyone's role id is the server's;
     ``stored``: the section as stored, ``{}`` when the document has none; a stored value
     that is not an object is replaced whole). Raises ``EmbedSaveRefused`` in the panel's
     words for what the panel refuses.
@@ -721,20 +1165,34 @@ def plan_dashboard_save(sent: dict, stored: Any, *,
             plan.audit.append(("embed.feature_access", old_access, new_access))
 
     # -- Embed Channels (owner ruling 2026-12-29) --------------------------------------------
-    old_channels = old["channels"]
-    new_channels = old_channels
-    if "channels" in sent and sent["channels"] != old_channels:
-        new_channels = _channels(sent["channels"], old_channels)
-        if new_channels != old_channels:
-            if isinstance(raw.get("channels", {}), dict):
-                for leaf, value in new_channels.items():
-                    if (raw.get("channels") or {}).get(leaf) != value:
-                        plan.sets[f"embed.channels.{leaf}"] = value
-            else:
-                plan.sets["embed.channels"] = new_channels
-            had = read_embed_channels({"channels": old_channels}).ids
-            plan.added_channels = [c for c in new_channels["ids"] if c not in had]
-            plan.audit.append(("embed.channels", old_channels, new_channels))
+    new_channels, plan.added_channels = _plan_channels(plan, sent, raw, old, "channels")
+    if new_channels != old["channels"]:
+        plan.audit.append(("embed.channels", old["channels"], new_channels))
+
+    # -- Who may ping whom (owner rulings 2026-12-29) ----------------------------------------
+    # The history holds ids only, never a member's name.
+    new_rules = old["ping_rules"]
+    if "ping_rules" in sent and guild_id is None:
+        raise ValueError("a save of ping_rules needs the server's id")
+    if "ping_rules" in sent and sent["ping_rules"] != ping_rules_view(old["ping_rules"]):
+        new_rules = _ping_rules(plan, sent["ping_rules"], old["ping_rules"], guild_id)
+        if new_rules != old["ping_rules"]:
+            plan.sets["embed.ping_rules"] = new_rules
+            plan.expect["embed.ping_rules"] = raw.get("ping_rules")
+            plan.audit.append(("embed.ping_rules", old["ping_rules"], new_rules))
+    new_never = old["never_ping"]
+    never_view = never_ping_view(old["never_ping"])
+    never_sent = _opened_with(sent.get("never_ping"), never_view, "never_ping")
+    if "never_ping" in sent and never_sent != never_view:
+        new_never = _never_ping(plan, never_sent, old["never_ping"])
+        if new_never != old["never_ping"]:
+            plan.expect["embed.never_ping"] = raw.get("never_ping")
+            _plan_leaves(plan, raw, "never_ping", new_never)
+            plan.audit.append(("embed.never_ping", old["never_ping"], new_never))
+    new_ping_channels, plan.added_ping_channels = _plan_channels(
+        plan, sent, raw, old, "ping_channels")
+    if new_ping_channels != old["ping_channels"]:
+        plan.audit.append(("embed.ping_channels", old["ping_channels"], new_ping_channels))
 
     # -- A tier's last role (owner ruling 2026-12-24) ----------------------------------------
     # A save that takes a tier from holding roles to holding none is refused while
@@ -773,20 +1231,25 @@ def plan_dashboard_save(sent: dict, stored: Any, *,
     if not isinstance(stored, dict) and (plan.sets or plan.unsets):
         whole = dict(old)
         whole.update(enabled=on, role_tier=new_map, description_limits=new_limits,
-                     feature_access=new_access, channels=new_channels)
+                     feature_access=new_access, channels=new_channels, ping_rules=new_rules,
+                     never_ping=new_never, ping_channels=new_ping_channels)
         plan.sets = {"embed": whole}
         plan.unsets = []
+        plan.expect = {"embed": stored} if plan.expect else {}
     return plan
 
 
 __all__ = [
     "AUTO_ENABLED_MESSAGE",
+    "CHANNELS_DAMAGED",
+    "CHANNEL_LISTS",
     "CHANNEL_MODES",
     "CHANNEL_MODE_EXCEPT",
     "CHANNEL_MODE_ONLY",
     "DEFAULT_DESCRIPTION_LIMIT",
     "DESCRIPTION_LIMIT_MAX",
     "DESCRIPTION_LIMIT_MIN",
+    "EMBED_CHANNELS_FULL",
     "EMBED_CHANNELS_MAX",
     "EMBED_CHANNEL_NOT_HERE",
     "EMBED_CHANNEL_TYPES",
@@ -795,6 +1258,25 @@ __all__ = [
     "EmbedChannels",
     "EmbedSavePlan",
     "EmbedSaveRefused",
+    "NEVER_PING_DAMAGED",
+    "NEVER_PING_FULL",
+    "NeverPing",
+    "PING_CHANNEL_WRONG_TYPE",
+    "PING_GONE_NEVER",
+    "PING_GONE_RULE",
+    "PING_MEMBERS_UNCHECKED",
+    "PING_MEMBER_NOT_HERE",
+    "PING_PICKS_MAX",
+    "PING_SETTINGS_UNREAD",
+    "PING_ROLE_NOT_HERE",
+    "PING_RULES_CHANGED",
+    "PING_RULES_FULL",
+    "PING_RULES_MAX",
+    "PING_RULE_DAMAGED",
+    "PING_RULE_EVERYONE",
+    "PING_RULE_NEEDS_BOTH",
+    "PING_RULE_SIDE_FULL",
+    "PingRule",
     "RETIRED_EMBED_FEATURES",
     "TIERS",
     "TIER_NOT_CONFIGURED_TITLE",
@@ -804,15 +1286,29 @@ __all__ = [
     "TIER_SUBJECT_FEATURE",
     "TIER_SUBJECT_LIMIT",
     "added_tiers_without_roles",
+    "build_ping_rule",
+    "changed_meanwhile",
+    "channel_list_view",
     "default_embed_channels",
+    "default_never_ping",
     "feature_left_open",
     "feature_open_refusal",
     "feature_tiers_refusal",
     "feature_label",
+    "may_ping",
+    "never_ping_view",
+    "ping_rules_view",
+    "ping_settings_naming",
     "plain",
     "plan_dashboard_save",
+    "read_channel_list",
     "read_embed_channels",
+    "read_never_ping",
+    "read_ping_channels",
+    "read_ping_rules",
     "resolve_embed",
+    "rules_with",
+    "rules_without",
     "tier_gate_notice",
     "tier_label",
     "tier_limit_opens",

@@ -24,7 +24,10 @@ import { DashHero } from "../_engine/components/DashHero";
 // row of a member who left; what an erasure leaves behind; the main site's avatars. The
 // same day the member snapshot and the channel records got smaller, and the pausing section
 // says what happens when a member's choices cannot be checked.
-const EFFECTIVE_DATE = "December 27, 2026";
+//
+// Bumped 2026-12-29: a server's staff can name members in its ping settings (Ping Rules and
+// Never Ping), stored by ID in the server's settings.
+const EFFECTIVE_DATE = "December 29, 2026";
 
 export default function PrivacyPolicyPage() {
   const [user, setUser] = useState<User | null>(null);
@@ -100,6 +103,12 @@ export default function PrivacyPolicyPage() {
               is newer than it asks for. These are written by server staff, not by you.
             </li>
             <li>
+              <strong>Ping settings:</strong> a server's staff can name you in its Ping Rules and
+              Never Ping settings, which decide who can be pinged through messages members build
+              with the bot. Your user ID is then stored as part of the server's settings. These are
+              written by server staff, not by you.
+            </li>
+            <li>
               <strong>A change history</strong> of admin actions, recording who changed a setting and
               when, for servers you help manage.
             </li>
@@ -115,8 +124,8 @@ export default function PrivacyPolicyPage() {
             <li>
               <strong>Your ID in a server's own records:</strong> the server record holds its
               owner's ID. Some records name the staff member who handled them, such as who approved
-              a question or added a whitelist entry. If staff take you off the whitelist, the change history
-              entry for that holds your ID. Pausing data collection and deleting your data do not
+              a question or added a whitelist entry. If staff take you off the whitelist, or name
+              you in a ping setting, the change history entry for that holds your ID. Pausing data collection and deleting your data do not
               cover these.
             </li>
             <li>
@@ -286,6 +295,7 @@ export default function PrivacyPolicyPage() {
             <li>the short-lived anti-spam counter for new accounts;</li>
             <li>status messages about suggestions you sent under your name before;</li>
             <li>a whitelist entry, if staff add one;</li>
+            <li>your ID in a server's ping settings, if staff name you there;</li>
             <li>the log of admin actions you take;</li>
             <li>your ID in a server's own records, as described in section 2;</li>
             <li>your login session, while you are signed in to the dashboard;</li>
@@ -318,6 +328,10 @@ export default function PrivacyPolicyPage() {
               your whitelist entry, if a server's staff added one. It is a moderation record they
               wrote and is also what grants your access. Staff can end the access, but the record
               stays until the server's data is deleted;
+            </li>
+            <li>
+              your ID in a server's ping settings, if its staff named you there. It is part of the
+              server's settings and stays until staff remove it or the server's data is deleted;
             </li>
             <li>
               change history entries for admin actions you took, which expire on their own after

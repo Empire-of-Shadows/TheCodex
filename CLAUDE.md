@@ -1273,6 +1273,31 @@ model and layout (no Discord calls), `helpers/embed_builder_flow.py` the presses
   closed, a listed channel that was deleted still counts. Unreadable settings raise.
   `mention_rights(target=)` judges @everyone in the channel posted to. Edits have no channel and
   no warning. Pinned by `test_embed_channels.py` and `test_embed_channels_settings.py`.
+- **Who may ping whom is a setting** (owner rulings 2026-12-29; Components messages only). Under
+  `embed`: `ping_rules` = `[{"id", "from": {"roles", "members"}, "to": {...}}]`, `never_ping` =
+  `{"roles", "members"}`, `ping_channels` = the shape of `embed.channels`; nothing stored is the
+  behaviour before them, so no migration. `storage/settings/embed_rules.py` holds the readers,
+  limits (10 rules, 25 picks a side, 25 channels), refusals and planners for the panel, the
+  dashboard and the runtime; never judge a rule elsewhere. `mention_rights(target=)` asks
+  `may_ping` for the channel posted to (a thread: its parent) on every press and on Post; an edit
+  has no target, so no rule. Rules and Ping Channels limit members only, Never Ping holds for
+  admins and the author too. A rule names exactly who it says: a role in it or in Never Ping is
+  not its members; @everyone is the server's role id, fine as a sender and in Never Ping (it
+  blocks `@everyone` / `@here`), refused as a target. Fails closed: a damaged rule grants nothing
+  and can only be removed, damaged Ping Channels are closed, an unreadable Never Ping reaches the
+  engine as None ("no list"), never as empty. **A rule somebody else removed never comes back:**
+  the panel writes the whole list by compare-and-set (`EmbedConfigActions.change_ping_rules`), the
+  dashboard sends `{rules, was}` and is refused when `was` is not what is stored (400, or 409 in
+  the write). Never Ping and the two channel lists are held the same way: on the dashboard by
+  `was` inside the value, on the panel by the engine's `merge_picks` (a pick changes only what the
+  admin changed). Post and the panel's getters
+  read these past the 30 s cache. The page leaves an unchanged ping setting out of its save (`pingRules.ts`
+  `embedPatch`) and gets its roles from `ping_role_choices` (managed ones included; the other
+  pickers still hide them). A newly added member is checked with Discord on a dashboard save and
+  "could not ask" refuses in its own words. Change history stores members by id only
+  (`mentionable_history`), never a name. For privacy a named member is treated as a whitelist
+  entry is: exported (`ping_settings_entries`: which settings name them, nobody else), kept by
+  their own delete, gone with the server's config. Pinned by `test_ping_settings.py`.
 - **The draft is the state, the message is only a view of it.** A press is answered by the raw
   listener `dispatch_builder_interaction` from `Settings.EmbedDrafts` (custom ids
   `eb:<action>:<slot>`; slot `new`, or the id of the message being edited), never from a view
@@ -1379,7 +1404,7 @@ It shares the draft store, the listener and the rules above. What differs:
   whole and cuts the help lines (`_fit_header`).
 - **Who a message may ping is decided per press** (owner ruling 2026-12-28, replacing the
   `AllowedMentions.all()` of 2026-12-18, which let anyone who may build one ping @everyone).
-  A member pings only themselves; an embed admin (`is_admin_check`) also members and roles;
+  A member pings only themselves and whom Ping Rules allow (above); an embed admin (`is_admin_check`) also members and roles;
   @everyone / @here only an embed admin who holds Mention Everyone in the message's channel
   (`interaction.permissions`, which is Discord's answer for the channel of the PRESS, so an
   edit pressed in another channel never has it). `mention_rights` in the flow establishes

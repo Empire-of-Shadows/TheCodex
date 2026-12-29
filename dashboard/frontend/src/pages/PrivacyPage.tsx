@@ -258,11 +258,15 @@ export default function PrivacyPage() {
               <li>A short-lived anti-spam counter, if your account is new</li>
               <li>Status messages about suggestions you sent under your name before</li>
               <li>A whitelist entry, if staff add one</li>
+              <li>Your ID in a server's ping settings, if staff name you there</li>
               <li>The log of admin actions you take</li>
               <li>
                 Your ID in a server's own record, if you own the server
               </li>
-              <li>Your ID in the change history, when staff take you off the whitelist</li>
+              <li>
+                Your ID in the change history, when staff take you off the whitelist or name you
+                in a ping setting
+              </li>
               <li>
                 Technical logs, which can hold your ID and name for a limited time, for
                 example when you join or leave
@@ -416,6 +420,7 @@ export default function PrivacyPage() {
                 hours after your last change
               </li>
               <li>Your whitelist entry, if staff added one</li>
+              <li>Which ping settings name you, if staff added you to one</li>
               <li>Change history entries, if you have taken admin actions</li>
               <li>Your data collection choices</li>
             </ul>
@@ -423,7 +428,8 @@ export default function PrivacyPage() {
               Not in the file: suggestions you sent anonymously, because the stored record
               does not say who sent it, and your ID where it is part of a server's own
               records, such as the server's record if you own the server, a question you
-              approved as staff, or a change history entry about staff taking you off the whitelist.
+              approved as staff, or a change history entry about staff taking you off the whitelist
+              or naming you in a ping setting.
               Technical logs and
               your login session are not in it either.
             </p>
@@ -464,13 +470,19 @@ export default function PrivacyPage() {
                 record stays until the server's data is deleted. It is included in your export.
               </li>
               <li>
+                Your ID in a server's ping settings, if staff named you there. It is part of the
+                server's settings and stays until staff remove it or the server's data is deleted.
+                Your export says which settings name you.
+              </li>
+              <li>
                 Change history entries for admin actions you took, so a server keeps a complete
                 history of who changed what. Each is deleted after one year.
               </li>
               <li>
                 Your ID where it is part of a server's own records: something you handled as
                 staff, such as a question you approved, the server's record if you own the server,
-                or a change history entry about staff taking you off the whitelist.
+                or a change history entry about staff taking you off the whitelist or naming you in
+                a ping setting.
               </li>
               <li>
                 Questions you submitted that staff approved. They stay in the server's question
