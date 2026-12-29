@@ -20,6 +20,8 @@
 - **You need to be able to write in a channel yourself to post an embed there.** Until now
   running the command in a channel was enough. For a voice channel's chat you also need to be
   able to join it.
+- **The Channel button only offers channels where you may use commands,** so it cannot get round a
+  server that keeps commands out of a channel. Admins are not limited by this.
 - **Only admins can post embeds in announcement channels:** the server's Announcement Channel and
   every channel of Discord's announcement type.
 - **@everyone and @here in a Components message follow your permissions in the channel it is posted

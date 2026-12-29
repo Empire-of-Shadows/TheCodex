@@ -55,6 +55,7 @@ TARGET_GONE = (
 TARGET_ANNOUNCEMENT = "Only admins can post embeds in an announcement channel. " + PICK_ANOTHER
 TARGET_NOT_ALLOWED = "This server does not allow embeds in {channel}. " + PICK_ANOTHER
 TARGET_NO_SEND = "You cannot send messages in {channel}. " + PICK_ANOTHER
+TARGET_NO_COMMANDS = "You cannot use commands in {channel}. " + PICK_ANOTHER
 TARGET_BOT_CANNOT = (
     "I cannot post in {channel}: I need {needs} there. Ask an admin, or pick another one "
     "with the **Channel** button."
@@ -157,6 +158,10 @@ class EmbedScope:
             return TARGET_NO_SEND.format(channel=name)
         if self._here(channel):
             return None
+        # A server that keeps commands out of a channel keeps them out from elsewhere too.
+        # Members only: an admin may post to an announcement or rules channel this way.
+        if not self.admin and not own.use_application_commands:
+            return TARGET_NO_COMMANDS.format(channel=name)
         bot = self.bot_permissions(channel)
         needs = [
             label for held, label in (
@@ -288,6 +293,6 @@ async def channel_refusal(interaction: discord.Interaction) -> Optional[str]:
 
 __all__ = [
     "EmbedScope", "NAMED_CHANNELS_MAX", "POSTING_TYPES", "TARGET_ANNOUNCEMENT",
-    "TARGET_BOT_CANNOT", "TARGET_GONE", "TARGET_NOT_ALLOWED", "TARGET_NO_SEND",
+    "TARGET_BOT_CANNOT", "TARGET_GONE", "TARGET_NOT_ALLOWED", "TARGET_NO_COMMANDS", "TARGET_NO_SEND",
     "THREAD_TYPES", "channel_refusal", "embed_scope", "is_thread", "rule_id",
 ]

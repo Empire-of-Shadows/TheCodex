@@ -1263,7 +1263,9 @@ model and layout (no Discord calls), `helpers/embed_builder_flow.py` the presses
   `Features/ce_utilities/embed_channels.py` is the one home of the rules: Embed Channels and the
   announcement rule (the Announcement Channel and every news channel) limit members, never embed
   admins; everyone needs their OWN View Channel and Send Messages there, and the bot its own in any
-  channel but that of the press (that post is the interaction's reply); a voice or stage channel also needs Connect.
+  channel but that of the press (that post is the interaction's reply); a voice or stage channel also
+  needs Connect, and a member (not an admin) needs Use Application Commands in another channel,
+  or the Channel button would get round a server that denies commands there.
   A thread counts as its parent. `create` asks `channel_refusal` before anything opens; Post asks
   `_post_target` last, before the draft is taken, and a refusal keeps the draft and opens the
   picker. The pick is the draft's `channel_id` (None until something is picked: the channel of the
