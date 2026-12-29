@@ -187,8 +187,10 @@ The invite link takes its permission set from the bot's Discord Developer Portal
 **Intents:** Guilds, Server Members, Guild Messages and Message Content. Server Members is needed
 for screening joins and the tag role; Message Content for naming announcement threads and
 counting drops posts. The bot does not ask for the Mention Everyone permission. It pings the
-daily question's ping role when you set one, and a message a member builds with `/embed create`
-can mention people and roles; who may build those is set under Feature Access.
+daily question's ping role when you set one. A Components message built with `/embed create`
+notifies nobody but its author, unless an admin (Manage Server or a Panel Access role) posts it:
+then the members and roles it names are pinged, and `@everyone` and `@here` only if that admin
+holds Mention Everyone in the channel. Who may build those messages is set under Feature Access.
 
 ## Development
 

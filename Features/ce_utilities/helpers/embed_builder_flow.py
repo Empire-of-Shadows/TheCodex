@@ -57,6 +57,7 @@ from Features.ce_utilities.helpers.embed_modal import (
 from Features.interaction_errors import SupportAwareModalMixin, send_unexpected_failure
 from commands.help.help_content import SUPPORT_LINE
 from storage.log import get_logger
+from storage.permissions.mentions import MentionDecision, MentionRights
 
 logger = get_logger("EmbedBuilder")
 
@@ -132,6 +133,39 @@ async def resolve_access(guild_id: int, member) -> BuilderAccess:
     )
 
 
+async def mention_rights(interaction: discord.Interaction, channel_id=None) -> MentionRights:
+    """Who this member may ping in a Components message, as of this press.
+
+    Only themselves; users and roles too for an embed admin (``is_admin_check``); and
+    @everyone / @here for an embed admin who personally holds Mention Everyone in the
+    channel the message is in. ``interaction.permissions`` is Discord's own answer for the
+    channel (or thread) of the press, so for a message in another one
+    (``channel_id``, an edit) it says nothing and @everyone stays quiet. Whatever
+    cannot be read counts as not held.
+    """
+    from Features.ce_utilities.create_embed import is_admin_check
+    admin = everyone = False
+    try:
+        admin = await is_admin_check(interaction) is True
+        if admin and (channel_id is None or channel_id == interaction.channel_id):
+            everyone = interaction.permissions.mention_everyone is True
+    except Exception as e:
+        logger.warning(f"Could not read who a member may ping, so only themselves: {type(e).__name__}")
+        admin = everyone = False
+    return MentionRights(author_id=interaction.user.id, guild_id=interaction.guild.id,
+                         users_and_roles=admin, everyone=everyone)
+
+
+def _allowed_mentions(decision: MentionDecision) -> discord.AllowedMentions:
+    """The decision as explicit id lists, so nothing falls back to the bot's defaults."""
+    return discord.AllowedMentions(
+        everyone=decision.everyone,
+        users=[discord.Object(i) for i in decision.user_ids],
+        roles=[discord.Object(i) for i in decision.role_ids],
+        replied_user=False,
+    )
+
+
 # -- answering ---------------------------------------------------------------
 
 
@@ -167,14 +201,18 @@ def _has_work(data: dict) -> bool:
     return bool(data.get("blocks")) if cb.is_components(data) else eb.has_content(data)
 
 
-def _render(draft: dict, access: BuilderAccess, *, notice: Optional[str] = None) -> dict:
+async def _render(interaction, draft: dict, access: BuilderAccess, *,
+                  notice: Optional[str] = None) -> dict:
     if cb.is_components(draft["data"]):
-        return cb.render_components(draft, access, notice=notice)
+        return cb.render_components(draft, access, notice=notice,
+                                    rights=await mention_rights(interaction))
     return eb.render(draft, access, notice=notice)
 
 
 async def _show(interaction: discord.Interaction, **payload) -> None:
-    """Put ``payload`` on the builder message this interaction came from."""
+    """Put ``payload`` on the builder message this interaction came from. It shows
+    member-written text, so it never pings anyone, whoever that text names."""
+    payload = {**payload, "allowed_mentions": discord.AllowedMentions.none()}
     upgrading = isinstance(payload.get("view"), discord.ui.LayoutView) and not _is_v2(interaction)
     if upgrading:
         # The chooser (a classic message) becoming the Components builder:
@@ -192,9 +230,11 @@ async def _show(interaction: discord.Interaction, **payload) -> None:
         # builder still has to open, so this once it comes as a new reply.
         logger.warning(f"Could not turn the chooser into the Components builder: {e}")
         if interaction.response.is_done():
-            await interaction.followup.send(view=payload["view"], ephemeral=True)
+            await interaction.followup.send(
+                view=payload["view"], ephemeral=True, allowed_mentions=payload["allowed_mentions"])
         else:
-            await interaction.response.send_message(view=payload["view"], ephemeral=True)
+            await interaction.response.send_message(
+                view=payload["view"], ephemeral=True, allowed_mentions=payload["allowed_mentions"])
 
 
 async def _show_closed(interaction: discord.Interaction, text: str) -> None:
@@ -265,7 +305,7 @@ async def _redraw(interaction: discord.Interaction, draft: dict, access: Builder
         else:
             stored = True
     try:
-        await _show(interaction, **_render(current, access, notice=notice))
+        await _show(interaction, **await _render(interaction, current, access, notice=notice))
     except discord.HTTPException as e:
         if not stored or not _is_refusal(e):
             raise
@@ -281,8 +321,8 @@ async def _redraw(interaction: discord.Interaction, draft: dict, access: Builder
                 return
         # If this draw fails too, it is not the change: let it reach the
         # dispatcher's unexpected-failure answer.
-        await _show(interaction, **_render(
-            restored, access, notice=_discord_said(e) + " Nothing was changed."))
+        await _show(interaction, **await _render(
+            interaction, restored, access, notice=_discord_said(e) + " Nothing was changed."))
 
 
 async def _load_or_slow(interaction, guild_id, user_id, slot) -> tuple[bool, Optional[dict]]:
@@ -400,10 +440,11 @@ async def open_edit(interaction: discord.Interaction, message: discord.Message) 
 
 
 async def _send_builder(interaction, draft, access, notice) -> None:
-    payload = _render(draft, access, notice=notice)
+    payload = await _render(interaction, draft, access, notice=notice)
     if not payload.get("embeds"):
         payload.pop("embeds", None)
-    await interaction.response.send_message(ephemeral=True, **payload)
+    await interaction.response.send_message(
+        ephemeral=True, allowed_mentions=discord.AllowedMentions.none(), **payload)
 
 
 # -- forms -------------------------------------------------------------------
@@ -1249,7 +1290,7 @@ async def _press_reset(interaction, draft, access):
         draft["guild_id"], draft["user_id"], draft["slot"],
         data=fresh, channel_id=draft.get("channel_id"),
     )
-    await _show(interaction, **_render(restarted, access))
+    await _show(interaction, **await _render(interaction, restarted, access))
 
 
 async def _press_close(interaction, draft, access):
@@ -1343,7 +1384,7 @@ async def _hand_back(interaction, draft: dict, access: BuilderAccess, base: dict
                      exc_info=restore_error)
         await _show_closed(interaction, notice + " Your unfinished work could not be kept." + tail)
         return
-    await _show(interaction, **_render(restored, access, notice=notice + tail))
+    await _show(interaction, **await _render(interaction, restored, access, notice=notice + tail))
 
 
 async def _grant_edit_right(interaction, message, *, components: bool) -> str:
@@ -1377,7 +1418,8 @@ async def _take_draft(interaction, draft, access, *, editing: bool) -> bool:
             "This one was already saved." if editing else "This one was already posted.",
         )
     elif cb.is_components(current["data"]) or not cb.is_components(draft["data"]):
-        await _show(interaction, **_render(current, access, notice=CHANGED_ELSEWHERE_NOTICE))
+        await _show(interaction, **await _render(
+            interaction, current, access, notice=CHANGED_ELSEWHERE_NOTICE))
     else:
         # Never an embed payload on a Components message.
         await _show_closed(interaction, OTHER_KIND_CLOSED)
@@ -1741,13 +1783,15 @@ async def _press_post_components(interaction, draft, access):
         return
     try:
         posted = cb.build_posted_view(shown)
+        # Decided now, from this press, never from the draft (owner ruling 2026-12-28):
+        # a mention the member may not ping is posted and notifies nobody.
+        rights = await mention_rights(interaction, message.channel.id if editing else None)
+        allowed = _allowed_mentions(cb.posted_mentions(shown, rights))
         if editing:
-            await message.edit(view=posted)
+            await message.edit(view=posted, allowed_mentions=allowed)
         else:
-            # Member-written text pings whoever it names (owner ruling
-            # 2026-12-18): the bot's quiet default is lifted for this send.
             message = await interaction.followup.send(
-                view=posted, wait=True, allowed_mentions=discord.AllowedMentions.all()
+                view=posted, wait=True, allowed_mentions=allowed
             )
     except Exception as e:
         await _hand_back(interaction, draft, access, base, e, editing=editing)
@@ -1784,7 +1828,7 @@ async def _press_kind(interaction, action: str) -> None:
         # member who picked the other kind is told how to get to it.
         under_way = _kind(draft)
         notice = OTHER_WORK_NOTICES[under_way] if under_way != kind else _resumed_notice(draft)
-        await _show(interaction, **_render(draft, access, notice=notice))
+        await _show(interaction, **await _render(interaction, draft, access, notice=notice))
         return
     if not access.has(KIND_FEATURES[kind]):
         if not allowed_kinds(access):
@@ -1794,7 +1838,7 @@ async def _press_kind(interaction, action: str) -> None:
                     embeds=[], view=chooser_view(access))
         return
     draft = await drafts.start(guild_id, user_id, NEW_SLOT, data=_empty(kind))
-    await _show(interaction, **_render(draft, access))
+    await _show(interaction, **await _render(interaction, draft, access))
 
 
 _COMPONENT_PRESSES = {
@@ -1977,7 +2021,8 @@ async def dispatch_builder_interaction(interaction: discord.Interaction) -> None
             if from_components:
                 await _show_closed(interaction, OTHER_KIND_CLOSED)
             else:
-                await _show(interaction, **_render(draft, access, notice=OTHER_KIND_NOTICE))
+                await _show(interaction, **await _render(
+                    interaction, draft, access, notice=OTHER_KIND_NOTICE))
             return
         if off is not None:
             await _redraw(interaction, draft, access, notice=off)
@@ -2005,6 +2050,6 @@ async def _dispatch_form(interaction: discord.Interaction) -> None:
 __all__ = [
     "AuthorModal", "BlockTextModal", "ColorModal", "ContainerColorModal", "FieldModal",
     "FooterModal", "GalleryModal", "ImagesModal", "TextModal", "allowed_kinds", "chooser_view",
-    "dispatch_builder_interaction", "editable_kind", "open_create", "open_edit",
+    "dispatch_builder_interaction", "editable_kind", "mention_rights", "open_create", "open_edit",
     "parse_form_id", "resolve_access",
 ]

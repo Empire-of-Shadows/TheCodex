@@ -1345,9 +1345,21 @@ It shares the draft store, the listener and the rules above. What differs:
   container and every other piece go at once. With one piece of room left the header says a
   container needs two (`CONTAINER_ROOM_HINT`), and a header cut for room keeps the notice
   whole and cuts the help lines (`_fit_header`).
-- **Mentions ping, on purpose** (owner ruling 2026-12-18): Post sends with
-  `AllowedMentions.all()`, lifting the bot's quiet default for this one send. Admins manage
-  who may build these through Feature Access. Do not "fix" it without the owner.
+- **Who a message may ping is decided per press** (owner ruling 2026-12-28, replacing the
+  `AllowedMentions.all()` of 2026-12-18, which let anyone who may build one ping @everyone).
+  A member pings only themselves; an embed admin (`is_admin_check`) also members and roles;
+  @everyone / @here only an embed admin who holds Mention Everyone in the message's channel
+  (`interaction.permissions`, which is Discord's answer for the channel of the PRESS, so an
+  edit pressed in another channel never has it). `mention_rights` in the flow establishes
+  that, on Post / Save again and never from the draft, and fails closed to "only themselves";
+  the engine's `decide_mentions` (`storage/permissions/mentions.py`) picks the ids over the
+  text as posted, containers included, at most 100 each. Always pass that explicit result, on
+  `message.edit` too. A mention that may not ping never stops a post: the header names it
+  (`quiet_mentions_text`, at most `QUIET_MENTIONS_LIMIT`, kept whole by `_fit_header`
+  like the "Your roles do not include" line and the
+  notice); in an edit builder every mention is named, since Discord notifies nobody about an
+  edit. The builder message itself always goes out with `AllowedMentions.none()` (`_show`,
+  `_send_builder`): it holds the member's text. Pinned by `test_components_mentions.py`.
 - `/embed edit` takes a posted Components message only when `data_from_components_message`
   can rebuild all of it; one with buttons, files, a spoiler, a described picture, or more
   than the builder holds is refused, because a Save would drop those parts.

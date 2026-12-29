@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased] - 2026-12-28 (who a Components message can ping)
+
+### Changed
+- **A Components message you build with `/embed create` no longer pings everyone it names.** It
+  can notify you if you mention yourself. Only admins (Manage Server, or a role under Panel
+  Access) can notify other members and roles with it, and `@everyone` and `@here` also need the
+  Mention Everyone permission in that channel. Any other mention still shows in your message, it
+  just notifies nobody, and the builder tells you which ones before you press Post.
+
 ## [Unreleased] - 2026-12-27 (privacy: Codex keeps its promises and keeps less)
 
 ### Changed

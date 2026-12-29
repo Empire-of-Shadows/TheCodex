@@ -38,6 +38,12 @@ from Features.ce_utilities.helpers.embed_builder import (
     custom_id,
     is_edit,
 )
+from storage.permissions.mentions import (
+    MentionDecision,
+    MentionRights,
+    decide_mentions,
+    mentions_in,
+)
 from storage.settings.color_rules import UNNAMED_SET
 
 KIND = "components"
@@ -51,9 +57,12 @@ MAX_MESSAGE_TEXT = 4000
 #: row for the picked piece (row + 5) and the ending row (row + 3). The Color
 #: panel swaps the menu and the picked row for groups of the same size.
 BUILDER_COMPONENTS = 20
-#: Characters kept back for the header, a notice and the "empty" markers.
+#: Characters kept back for the header, a notice, the line about mentions that will
+#: not notify anyone and the "empty" markers.
 BUILDER_TEXT = 800
 NOTICE_LIMIT = 300
+QUIET_MENTIONS_LIMIT = 200
+QUIET_MENTIONS_LEAD = "These mentions will show but not notify anyone: "
 
 #: Pieces a member's message may hold (a container counts itself and each
 #: piece in it), and the characters all its text may total.
@@ -399,6 +408,27 @@ def _texts(data: dict) -> list:
     return [b.get("text") or "" for b, *_ in walk(data) if b.get("type") == "text"]
 
 
+# -- mentions ------------------------------------------------------------------
+
+
+def posted_mentions(data: dict, rights: MentionRights) -> MentionDecision:
+    """Who the message ``data`` may notify. ``data`` is the message as it goes out
+    (``effective_components``); every text piece counts, inside containers too."""
+    return decide_mentions(_texts(data), rights)
+
+
+def quiet_mentions_text(quiet) -> Optional[str]:
+    """The builder's line naming the mentions that will not notify anyone, at most
+    ``QUIET_MENTIONS_LIMIT`` characters, or None when there are none."""
+    names = [f"`{m}`" if m.startswith("@") else m for m in quiet]
+    for shown in range(len(names), 0, -1):
+        left = len(names) - shown
+        line = QUIET_MENTIONS_LEAD + ", ".join(names[:shown]) + (f" and {left} more." if left else ".")
+        if len(line) <= QUIET_MENTIONS_LIMIT:
+            return line
+    return None
+
+
 # -- drawing -------------------------------------------------------------------
 
 
@@ -612,7 +642,8 @@ def _color_rows(draft: dict, access: BuilderAccess, block: dict) -> list[ui.Acti
 
 
 def header_text(draft: dict, shown: dict, access: BuilderAccess, *,
-                held_back: list[str], notice: Optional[str]) -> str:
+                held_back: list[str], notice: Optional[str],
+                quiet_line: Optional[str] = None) -> str:
     edit = is_edit(draft)
     lines = [
         "**Editing your message**" if edit else "**Message builder**",
@@ -635,6 +666,8 @@ def header_text(draft: dict, shown: dict, access: BuilderAccess, *,
         lines.append(
             "Your roles do not include: " + ", ".join(held_back) + ". Those are left out."
         )
+    if quiet_line:
+        lines.append(quiet_line)
     text = "\n".join(lines)
     if notice:
         text += "\n\n" + (notice if len(notice) <= NOTICE_LIMIT else notice[: NOTICE_LIMIT - 3] + "...")
@@ -642,23 +675,34 @@ def header_text(draft: dict, shown: dict, access: BuilderAccess, *,
 
 
 def _fit_header(draft: dict, shown: dict, access: BuilderAccess, held_back: list[str],
-                notice: Optional[str], room: int) -> str:
-    """The header cut to ``room`` characters: the help lines give way and the
-    notice (what just went wrong) stays whole. Without room even for that, the
-    whole text is cut."""
-    help_text = header_text(draft, shown, access, held_back=held_back, notice=None)
-    full = header_text(draft, shown, access, held_back=held_back, notice=notice)
-    tail = full[len(help_text):]  # "\n\n" + the notice, or nothing
+                notice: Optional[str], room: int, quiet_line: Optional[str] = None) -> str:
+    """The header cut to ``room`` characters: the help lines give way, and what is
+    left out of the message, the line about mentions and the notice (what just went
+    wrong) stay whole. Without room for all of them the line about mentions goes
+    first; without room even for the rest, the whole text is cut."""
+    help_text = header_text(draft, shown, access, held_back=[], notice=None)
+    full = header_text(draft, shown, access, held_back=held_back, notice=notice,
+                       quiet_line=quiet_line)
+    # What is left out, the mentions line and "\n\n" + the notice, whichever there are.
+    tail = full[len(help_text):]
     left = room - len(tail)
     if left >= 4:
         return help_text[: left - 3] + "..." + tail
+    if quiet_line:
+        return _fit_header(draft, shown, access, held_back, notice, room)
     return full[: max(1, room - 3)] + "..."
 
 
 def render_components(draft: dict, access: BuilderAccess, *,
-                      notice: Optional[str] = None) -> dict:
-    """The builder message for a Components draft: ``{"view": LayoutView}``."""
+                      notice: Optional[str] = None,
+                      rights: MentionRights = MentionRights()) -> dict:
+    """The builder message for a Components draft: ``{"view": LayoutView}``.
+
+    ``rights`` is who the member may ping right now; without it nobody."""
     shown, held_back = effective_components(draft["data"], draft.get("base") or {}, access)
+    # Discord notifies nobody about an edit, whoever makes it.
+    quiet = mentions_in(_texts(shown)) if is_edit(draft) else posted_mentions(shown, rights).quiet
+    quiet_line = quiet_mentions_text(quiet)
     view = ui.LayoutView(timeout=600)
     # The header takes what the member's text leaves of Discord's 4000.
     markers = sum(
@@ -666,9 +710,10 @@ def render_components(draft: dict, access: BuilderAccess, *,
         if b.get("type") == "container" and not b.get("blocks")
     )
     room = max(1, MAX_MESSAGE_TEXT - text_total(shown) - markers)
-    header = header_text(draft, shown, access, held_back=held_back, notice=notice)
+    header = header_text(draft, shown, access, held_back=held_back, notice=notice,
+                         quiet_line=quiet_line)
     if len(header) > room:
-        header = _fit_header(draft, shown, access, held_back, notice, room)
+        header = _fit_header(draft, shown, access, held_back, notice, room, quiet_line)
     view.add_item(ui.TextDisplay(header))
     view.add_item(ui.Separator(spacing=discord.SeparatorSpacing.large))
     for block in shown.get("blocks") or []:
@@ -699,6 +744,7 @@ __all__ = [
     "BUILDER_COMPONENTS", "COMPONENT_GATES", "CONTAINER_ROOM_HINT", "END_VALUE", "KIND", "MAX_GALLERY_IMAGES", "MAX_IMAGE_LINK", "MAX_MEMBER_TEXT",
     "MAX_PIECES", "block_cost", "build_posted_view", "can_move", "move_block", "components_problem", "data_from_components_message",
     "effective_components", "empty_components_data", "find", "insert_block", "is_components",
-    "new_block", "piece_count", "render_components", "selected_block",
+    "new_block", "piece_count", "posted_mentions", "quiet_mentions_text", "render_components",
+    "selected_block",
     "selected_color_set", "text_limit", "text_total", "text_view", "walk",
 ]
