@@ -1,5 +1,30 @@
 # Changelog
 
+## [Unreleased] - 2026-12-29 (where embeds may be used)
+
+### Added
+- **Admins can choose where members may use `/embed create`.** The new Embed Channels setting, in
+  `/admin panel` and on the dashboard under Embed Settings, takes up to 25 channels: either only
+  those are allowed, or every channel except those. It covers where the command is run and where
+  the message is posted. A thread follows the channel it is in. Admins are never limited. With no
+  channel listed, every channel is allowed, as before.
+- **You can pick the channel your embed goes to.** The builder has a Channel button, for embeds and
+  for Components messages. It starts on the channel you ran the command in and lists only channels
+  you can post in. Your pick is kept with your unfinished embed.
+- **The builder says when a ping will not reach anyone because of the bot.** If you may ping
+  everyone or a role but the bot lacks Mention Everyone in that channel, you see it before you post.
+- **A reminder for admins:** Embed Settings, and the list of settings it is in, now say to set Embed
+  Channels before giving members an embed tier.
+
+### Changed
+- **You need to be able to write in a channel yourself to post an embed there.** Until now
+  running the command in a channel was enough. For a voice channel's chat you also need to be
+  able to join it.
+- **Only admins can post embeds in announcement channels:** the server's Announcement Channel and
+  every channel of Discord's announcement type.
+- **@everyone and @here in a Components message follow your permissions in the channel it is posted
+  to.** A ping you may not make shows as text and never stops the post.
+
 ## [Unreleased] - 2026-12-29 (the Guide switch, Change History, quieter logs)
 
 ### Added

@@ -12,7 +12,9 @@ Components action is one listed in ``_COMPONENT_PRESSES`` (names start ``b``).
 here ever sends a second private message for a step, a refusal or a mistake -
 those are written into the builder itself as a notice above the preview - so
 the member never has to chase a reply that a busy channel pushed away. The one
-thing sent as a new message is the finished embed.
+thing sent as a new message is the finished embed: in the channel the builder is
+open in, or in the one the member picked with the Channel button (``embed_channels``
+decides which they may pick, and is asked again on Post).
 
 Every button and dropdown is answered by ``dispatch_builder_interaction`` (a
 raw ``on_interaction`` listener, registered by the cog) from the stored draft,
@@ -38,7 +40,8 @@ from typing import Optional
 
 import discord
 
-from Features.ce_utilities.embed_drafts import NEW_SLOT, drafts
+from Features.ce_utilities.embed_channels import TARGET_GONE, embed_scope
+from Features.ce_utilities.embed_drafts import NEW_SLOT, UNCHANGED, drafts
 from Features.ce_utilities.embed_edit_rights import SAVE_GRACE_SECONDS, edit_rights
 from Features.ce_utilities.embed_switch import embeds_off_notice
 from Features.ce_utilities.helpers import components_builder as cb
@@ -104,6 +107,10 @@ OTHER_KIND_CLOSED = (
     "This copy of the builder is out of date. Run `/embed create` again to carry on."
 )
 PIECE_GONE_NOTICE = "Pick a piece in the menu first."
+#: Discord did not answer about the channel: nothing is posted, the draft stays.
+CHANNEL_UNCHECKED_NOTICE = (
+    "I could not check the channel just now. Your work is kept; try again in a minute."
+)
 
 CHOOSER_TEXT = (
     "**What would you like to build?**\n"
@@ -133,21 +140,25 @@ async def resolve_access(guild_id: int, member) -> BuilderAccess:
     )
 
 
-async def mention_rights(interaction: discord.Interaction, channel_id=None) -> MentionRights:
+async def mention_rights(interaction: discord.Interaction, channel_id=None, *,
+                         target=None) -> MentionRights:
     """Who this member may ping in a Components message, as of this press.
 
     Only themselves; users and roles too for an embed admin (``is_admin_check``); and
     @everyone / @here for an embed admin who personally holds Mention Everyone in the
     channel the message is in. ``interaction.permissions`` is Discord's own answer for the
-    channel (or thread) of the press, so for a message in another one
-    (``channel_id``, an edit) it says nothing and @everyone stays quiet. Whatever
-    cannot be read counts as not held.
+    channel (or thread) of the press. A new message for another channel (``target``, the
+    channel itself) is judged by what the member holds THERE; a message in another one
+    known only by its id (``channel_id``: an edit, or a picked channel that is gone)
+    leaves @everyone quiet. Whatever cannot be read counts as not held.
     """
     from Features.ce_utilities.create_embed import is_admin_check
     admin = everyone = False
     try:
         admin = await is_admin_check(interaction) is True
-        if admin and (channel_id is None or channel_id == interaction.channel_id):
+        if admin and target is not None and target.id != interaction.channel_id:
+            everyone = target.permissions_for(interaction.user).mention_everyone is True
+        elif admin and (channel_id is None or channel_id == interaction.channel_id):
             everyone = interaction.permissions.mention_everyone is True
     except Exception as e:
         logger.warning(f"Could not read who a member may ping, so only themselves: {type(e).__name__}")
@@ -201,12 +212,107 @@ def _has_work(data: dict) -> bool:
     return bool(data.get("blocks")) if cb.is_components(data) else eb.has_content(data)
 
 
+def _bot_cannot_ping(interaction, scope, channel, mentions) -> tuple:
+    """Those of ``mentions`` (@everyone, @here, roles) that the bot cannot make in
+    ``channel``: all of them without Mention Everyone there, except a role anyone may
+    mention. Owner ruling 2026-12-29."""
+    if not mentions or scope.bot_permissions(channel).mention_everyone is True:
+        return ()
+    blocked = []
+    for mention in mentions:
+        if not mention.startswith("@"):
+            role = interaction.guild.get_role(int(mention.strip("<@&>")))
+            if role is None or role.mentionable:
+                continue
+        blocked.append(mention)
+    return tuple(blocked)
+
+
+async def _target_on_screen(interaction, draft: dict,
+                            access: BuilderAccess) -> tuple[eb.TargetChannel, MentionRights]:
+    """Where a new message would go, as the builder shows it, and who it may ping there.
+
+    Never raises: the builder has to be drawn whatever happens, so a channel that cannot
+    be checked is shown as one that cannot be posted in. Post asks again and decides."""
+    components = cb.is_components(draft["data"])
+    picked = draft.get("channel_id")
+    channel_id = str(picked if picked is not None else interaction.channel_id)
+    try:
+        scope = await embed_scope(interaction)
+        channel = await scope.find(picked)
+        problem = await scope.post_problem(channel, embed_links=not components)
+        choices = ()
+        if (draft.get("ui") or {}).get("panel") == "channel":
+            choices = tuple(
+                (str(c.id), c.name, getattr(getattr(c, "category", None), "name", None) or "")
+                for c in scope.choices(embed_links=not components,
+                                        also=channel if problem is None else None)
+            )
+        if problem is not None:
+            return (
+                eb.TargetChannel(channel_id=channel_id, problem=problem, choices=choices),
+                await mention_rights(interaction, picked),
+            )
+        rights = await mention_rights(interaction, target=channel)
+        blocked = ()
+        if components:
+            shown, _held_back = cb.effective_components(
+                draft["data"], draft.get("base") or {}, access)
+            blocked = _bot_cannot_ping(interaction, scope, channel, cb.allowed_wide_mentions(
+                shown, cb.posted_mentions(shown, rights)))
+        return eb.TargetChannel(
+            channel_id=channel_id, name=channel.name, mention=f"<#{channel.id}>",
+            here=channel.id == interaction.channel_id, choices=choices, mentions=blocked,
+        ), rights
+    except Exception as e:
+        logger.warning(f"Could not check where a new message would go for {who(interaction)}: {e!r}")
+        return (
+            eb.TargetChannel(channel_id=channel_id, problem=CHANNEL_UNCHECKED_NOTICE),
+            MentionRights(author_id=interaction.user.id, guild_id=interaction.guild.id),
+        )
+
+
+async def _post_target(interaction, draft: dict) -> tuple[Optional[object], Optional[str]]:
+    """``(channel, None)`` for the channel a new message goes to, every rule asked again
+    now, or ``(None, why not)``. Raises when the server's settings cannot be read."""
+    scope = await embed_scope(interaction)
+    try:
+        channel = await scope.find(draft.get("channel_id"))
+        problem = await scope.post_problem(
+            channel, embed_links=not cb.is_components(draft["data"]))
+    except (discord.HTTPException, asyncio.TimeoutError) as e:
+        logger.warning(f"Could not check a channel to post in for {who(interaction)}: {e!r}")
+        return None, CHANNEL_UNCHECKED_NOTICE
+    return (channel, None) if problem is None else (None, problem)
+
+
+async def _refuse_target(interaction, draft: dict, access: BuilderAccess, problem: str) -> None:
+    """Post was refused over its channel: the draft stays and the picker is opened."""
+    ui = _with_ui(draft, panel="channel", chpage=None)
+    await _redraw(interaction, draft, access,
+                  ui=ui if ui != (draft.get("ui") or {}) else None, notice=problem)
+
+
+async def _send_new(interaction, channel, **payload):
+    """Post the finished message: as the reply it has always been in the channel the
+    builder is open in, else as the bot in ``channel``. Both say who may be pinged."""
+    if channel.id == interaction.channel_id:
+        return await interaction.followup.send(wait=True, **payload)
+    payload.setdefault("allowed_mentions", discord.AllowedMentions.none())
+    return await channel.send(**payload)
+
+
 async def _render(interaction, draft: dict, access: BuilderAccess, *,
                   notice: Optional[str] = None) -> dict:
+    target = None
+    if eb.is_edit(draft):
+        # Nobody is pinged by an edit, and it has no channel to pick.
+        rights = await mention_rights(interaction) if cb.is_components(draft["data"]) else None
+    else:
+        target, rights = await _target_on_screen(interaction, draft, access)
     if cb.is_components(draft["data"]):
-        return cb.render_components(draft, access, notice=notice,
-                                    rights=await mention_rights(interaction))
-    return eb.render(draft, access, notice=notice)
+        return cb.render_components(draft, access, notice=notice, rights=rights, target=target)
+    return eb.render(draft, access, notice=notice, target=target)
 
 
 async def _show(interaction: discord.Interaction, **payload) -> None:
@@ -283,8 +389,10 @@ def _is_refusal(e: BaseException) -> bool:
 
 async def _redraw(interaction: discord.Interaction, draft: dict, access: BuilderAccess, *,
                   data: Optional[dict] = None, ui: Optional[dict] = None,
+                  channel_id=UNCHANGED,
                   notice: Optional[str] = None, retry: Optional[dict] = None) -> None:
     """Store a change (if any) and draw the builder as it stands afterwards.
+    ``channel_id`` is a channel just picked for a new message.
 
     If Discord refuses to draw the stored change (HTTP 400, for example an
     image link it will not take), the change is taken back and the builder is
@@ -293,8 +401,8 @@ async def _redraw(interaction: discord.Interaction, draft: dict, access: Builder
     """
     current = draft
     stored = False
-    if data is not None or ui is not None:
-        current = await drafts.update(draft, data=data, ui=ui)
+    if data is not None or ui is not None or channel_id is not UNCHANGED:
+        current = await drafts.update(draft, data=data, ui=ui, channel_id=channel_id)
         if current is None:
             # Another press or another copy of the builder got there first.
             current = await drafts.load(draft["guild_id"], draft["user_id"], draft["slot"])
@@ -313,7 +421,8 @@ async def _redraw(interaction: discord.Interaction, draft: dict, access: Builder
         back_ui = dict(draft.get("ui") or {})
         if retry is not None:
             back_ui["retry"] = retry
-        restored = await drafts.update(current, data=draft["data"], ui=back_ui)
+        restored = await drafts.update(current, data=draft["data"], ui=back_ui,
+                                       channel_id=draft.get("channel_id"))
         if restored is None:
             restored = await drafts.load(draft["guild_id"], draft["user_id"], draft["slot"])
             if restored is None:
@@ -1131,6 +1240,52 @@ async def _press_panel(interaction, draft, access, panel: str):
                   ui=_with_ui(draft, panel=None if open_now == panel else panel))
 
 
+async def _press_channel(interaction, draft, access):
+    """Open or close the channel picker of a new message."""
+    if eb.is_edit(draft):
+        await _redraw(interaction, draft, access)
+        return
+    open_now = (draft.get("ui") or {}).get("panel") == "channel"
+    await _redraw(interaction, draft, access,
+                  ui=_with_ui(draft, panel=None if open_now else "channel", chpage=None))
+
+
+async def _press_channel_select(interaction, draft, access):
+    """Keep the channel that was picked, if this person may post there right now."""
+    if eb.is_edit(draft):
+        await _redraw(interaction, draft, access)
+        return
+    values = _values(interaction)
+    if not values or not str(values[0]).isdigit():
+        await _redraw(interaction, draft, access, notice=TARGET_GONE)
+        return
+    _channel, problem = await _post_target(interaction, {**draft, "channel_id": str(values[0])})
+    if problem is not None:
+        await _redraw(interaction, draft, access, notice=problem)
+        return
+    await _redraw(interaction, draft, access, channel_id=str(values[0]),
+                  ui=_with_ui(draft, panel=None, chpage=None))
+
+
+async def _turn_channel_page(interaction, draft, access, step: int) -> None:
+    if eb.is_edit(draft):
+        await _redraw(interaction, draft, access)
+        return
+    target, _rights = await _target_on_screen(
+        interaction, {**draft, "ui": _with_ui(draft, panel="channel")}, access)
+    page, _pages = eb.channel_page(draft, target)
+    await _redraw(interaction, draft, access,
+                  ui=_with_ui(draft, panel="channel", chpage=max(0, page + step)))
+
+
+async def _press_channel_previous(interaction, draft, access):
+    await _turn_channel_page(interaction, draft, access, -1)
+
+
+async def _press_channel_next(interaction, draft, access):
+    await _turn_channel_page(interaction, draft, access, 1)
+
+
 async def _press_fields(interaction, draft, access):
     await _press_panel(interaction, draft, access, "fields")
 
@@ -1334,8 +1489,10 @@ async def _finish_problem(interaction, draft, access, shown: dict) -> Optional[s
     )
 
 
-def _send_failure(e: BaseException, *, editing: bool, components: bool) -> tuple[str, bool]:
+def _send_failure(e: BaseException, *, editing: bool, components: bool,
+                  where: str = "this channel") -> tuple[str, bool]:
     """``(notice, ends with the support line)`` for a Post or Save that failed.
+    ``where`` is the channel a Post was going to.
 
     A refusal by Discord (400) is the member's to fix and names the part; any
     other failure may or may not have landed, so the member is told to look
@@ -1345,21 +1502,22 @@ def _send_failure(e: BaseException, *, editing: bool, components: bool) -> tuple
         if editing:
             return "I don't have permission to edit that message.", False
         if components:
-            return "I don't have permission to send messages in this channel.", False
-        return "I don't have permission to send embeds in this channel.", False
+            return f"I don't have permission to send messages in {where}.", False
+        return f"I don't have permission to send embeds in {where}.", False
     done = "changed" if editing else "posted"
     if _is_refusal(e):
         return f"{_discord_said(e)} Nothing was {done}. Fix that part and press again.", False
     button = "**Save changes**" if editing else "**Post**"
     return (
         "Something went wrong while sending. It may or may not have gone through: "
-        f"check the channel before pressing {button} again.",
+        f"check {'the channel' if where == 'this channel' else where} before pressing "
+        f"{button} again.",
         True,
     )
 
 
 async def _hand_back(interaction, draft: dict, access: BuilderAccess, base: dict,
-                     e: BaseException, *, editing: bool) -> None:
+                     e: BaseException, *, editing: bool, channel=None) -> None:
     """After a failed Post or Save: put the claimed draft back and say why.
     If the draft cannot be put back either, the builder closes saying so."""
     components = cb.is_components(draft["data"])
@@ -1370,7 +1528,8 @@ async def _hand_back(interaction, draft: dict, access: BuilderAccess, base: dict
         logger.warning(f"Discord refused a {what} built by {who(interaction)}: {e}")
     else:
         logger.error(f"Sending a {what} built by {who(interaction)} failed: {e!r}", exc_info=e)
-    notice, support = _send_failure(e, editing=editing, components=components)
+    notice, support = _send_failure(e, editing=editing, components=components,
+                                    where=_where(interaction, channel) or "this channel")
     tail = f"\n\n{SUPPORT_LINE}" if support else ""
     try:
         # The claim took the draft out of storage.
@@ -1388,19 +1547,30 @@ async def _hand_back(interaction, draft: dict, access: BuilderAccess, base: dict
     await _show(interaction, **await _render(interaction, restored, access, notice=notice + tail))
 
 
-async def _grant_edit_right(interaction, message, *, components: bool) -> str:
-    """Store the hour to edit; the closing text of a Post says whether it was."""
+def _where(interaction, channel) -> Optional[str]:
+    """``<#id>`` of the channel a new message went to, or None for the one the builder
+    is open in."""
+    if channel is None or channel.id == interaction.channel_id:
+        return None
+    return f"<#{channel.id}>"
+
+
+async def _grant_edit_right(interaction, message, *, components: bool, channel=None) -> str:
+    """Store the hour to edit; the closing text of a Post says whether it was, and
+    where it went when that is not the channel the builder is open in."""
     noun = "Message" if components else "Embed"
+    where = _where(interaction, channel)
+    posted = f"{noun} posted in {where}." if where else f"{noun} posted."
     try:
         await edit_rights.grant(message.id, interaction.user.id, interaction.guild.id)
     except Exception as e:
         # It is posted; the worst case is asking an admin to change it.
         logger.error(f"Could not store edit rights for message {message.id} for {who(interaction)}: {e}", exc_info=True)
         return (
-            f"{noun} posted. It could not be set up for editing, so ask an admin if it "
+            f"{posted} It could not be set up for editing, so ask an admin if it "
             "needs a change."
         )
-    return f"{noun} posted. You can change it for the next hour with `/embed edit`."
+    return f"{posted} You can change it for the next hour with `/embed edit`."
 
 
 async def _take_draft(interaction, draft, access, *, editing: bool) -> bool:
@@ -1465,6 +1635,14 @@ async def _press_post(interaction, draft, access):
         await _redraw(interaction, draft, access, notice=off)
         return
 
+    channel = None
+    if not editing:
+        # The last thing asked: the rules for the channel, as they are now.
+        channel, problem = await _post_target(interaction, draft)
+        if channel is None:
+            await _refuse_target(interaction, draft, access, problem)
+            return
+
     if not await _take_draft(interaction, draft, access, editing=editing):
         return
     try:
@@ -1472,9 +1650,9 @@ async def _press_post(interaction, draft, access):
             # Only the first embed is the builder's; any others stay as posted.
             await message.edit(embeds=[embed, *message.embeds[1:]])
         else:
-            message = await interaction.followup.send(embed=embed, wait=True)
+            message = await _send_new(interaction, channel, embed=embed)
     except Exception as e:
-        await _hand_back(interaction, draft, access, base, e, editing=editing)
+        await _hand_back(interaction, draft, access, base, e, editing=editing, channel=channel)
         return
 
     from Features.usage_tracking import record_success
@@ -1486,7 +1664,8 @@ async def _press_post(interaction, draft, access):
 
     record_success(interaction, "embeds", "create")
     logger.info(f"Embed posted by {interaction.user} ({interaction.user.id}) - message {message.id}")
-    await _show_closed(interaction, await _grant_edit_right(interaction, message, components=False))
+    await _show_closed(interaction, await _grant_edit_right(
+        interaction, message, components=False, channel=channel))
 
 
 # -- the Components builder's presses ------------------------------------------
@@ -1780,22 +1959,31 @@ async def _press_post_components(interaction, draft, access):
         await _redraw(interaction, draft, access, notice=off)
         return
 
+    channel = None
+    if not editing:
+        # The last thing asked: the rules for the channel, as they are now.
+        channel, problem = await _post_target(interaction, draft)
+        if channel is None:
+            await _refuse_target(interaction, draft, access, problem)
+            return
+
     if not await _take_draft(interaction, draft, access, editing=editing):
         return
     try:
         posted = cb.build_posted_view(shown)
         # Decided now, from this press, never from the draft (owner ruling 2026-12-28):
         # a mention the member may not ping is posted and notifies nobody.
-        rights = await mention_rights(interaction, message.channel.id if editing else None)
+        rights = (
+            await mention_rights(interaction, message.channel.id) if editing
+            else await mention_rights(interaction, target=channel)
+        )
         allowed = _allowed_mentions(cb.posted_mentions(shown, rights))
         if editing:
             await message.edit(view=posted, allowed_mentions=allowed)
         else:
-            message = await interaction.followup.send(
-                view=posted, wait=True, allowed_mentions=allowed
-            )
+            message = await _send_new(interaction, channel, view=posted, allowed_mentions=allowed)
     except Exception as e:
-        await _hand_back(interaction, draft, access, base, e, editing=editing)
+        await _hand_back(interaction, draft, access, base, e, editing=editing, channel=channel)
         return
 
     from Features.usage_tracking import record_success
@@ -1809,7 +1997,8 @@ async def _press_post_components(interaction, draft, access):
     logger.info(
         f"Components message posted by {interaction.user} ({interaction.user.id}) - message {message.id}"
     )
-    await _show_closed(interaction, await _grant_edit_right(interaction, message, components=True))
+    await _show_closed(interaction, await _grant_edit_right(
+        interaction, message, components=True, channel=channel))
 
 
 async def _press_kind(interaction, action: str) -> None:
@@ -1838,7 +2027,9 @@ async def _press_kind(interaction, action: str) -> None:
         await _show(interaction, content=CHOOSER_TEXT + "\n\nYour roles do not include that one.",
                     embeds=[], view=chooser_view(access))
         return
-    draft = await drafts.start(guild_id, user_id, NEW_SLOT, data=_empty(kind))
+    # A channel already picked stays picked when only the kind is chosen anew.
+    draft = await drafts.start(guild_id, user_id, NEW_SLOT, data=_empty(kind),
+                               channel_id=(draft or {}).get("channel_id"))
     await _show(interaction, **await _render(interaction, draft, access))
 
 
@@ -1861,6 +2052,10 @@ _COMPONENT_PRESSES = {
     "bch": _press_block_color_hex,
     "bcd": _press_block_color_none,
     "bcx": _press_block_color_done,
+    "bchan": _press_channel,
+    "bchsel": _press_channel_select,
+    "bchprev": _press_channel_previous,
+    "bchnext": _press_channel_next,
     "bpost": _press_post_components,
     "breset": _press_reset,
     "bclose": _press_close,
@@ -1884,6 +2079,10 @@ _PRESSES = {
     "cpick": _press_color_pick,
     "chex": _press_color_hex,
     "cdef": _press_color_default,
+    "chan": _press_channel,
+    "chsel": _press_channel_select,
+    "chprev": _press_channel_previous,
+    "chnext": _press_channel_next,
     "post": _press_post,
     "reset": _press_reset,
     "close": _press_close,

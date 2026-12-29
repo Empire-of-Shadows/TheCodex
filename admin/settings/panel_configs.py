@@ -37,7 +37,9 @@ from .panel_branding import PANEL_TITLE, PANEL_DESCRIPTION
 from storage.settings.config_manager import get_config_manager
 # Every entry's label (and the panel's order) comes from the settings layout, the one
 # declaration the panel and the dashboard share (2026-12-23).
-from storage.settings.layout import DAILY_QUESTIONS, LAYOUT, describe as _describe, label as _label
+from storage.settings.layout import (
+    DAILY_QUESTIONS, EMBED_CHANNELS_FIRST, LAYOUT, describe as _describe, label as _label,
+)
 # Every text form's limit, shared with the dashboard's save (round G2b, 2026-12-23).
 from storage.settings.text_limits import TEXT_LIMITS
 # Embed Settings' rules (the limits and their validator, the role cap per tier, the retired
@@ -45,7 +47,13 @@ from storage.settings.text_limits import TEXT_LIMITS
 # G3a, 2026-12-23).
 from storage.settings.embed_rules import (
     AUTO_ENABLED_MESSAGE,
+    CHANNEL_MODES,
+    CHANNEL_MODE_ONLY,
     DEFAULT_DESCRIPTION_LIMIT,
+    EMBED_CHANNELS_MAX,
+    EMBED_CHANNEL_NOT_HERE,
+    EMBED_CHANNEL_TYPES,
+    EMBED_CHANNEL_WRONG_TYPE,
     RETIRED_EMBED_FEATURES,
     TIER_NOT_CONFIGURED_TITLE,
     TIER_ROLE_MAX,
@@ -623,6 +631,79 @@ DESCRIPTION_LIMITS_CONFIG = PanelNode(
 )
 
 
+# ── Embed Channels ────────────────────────────────────────────────────────────
+#
+# Where members may run /embed create and post with it (owner ruling 2026-12-29). The
+# rules, the cap and the refusals are embed_rules', shared with the dashboard's save.
+
+
+async def _embed_channels_validator(guild, values):
+    """A channel the save ADDS must be one of this server's, of a kind the list takes; one
+    already listed never blocks a save (it may have been deleted since)."""
+    stored = await EmbedConfigActions.get_embed_channel_ids(guild.id)
+    for value in values:
+        if int(value) in stored:
+            continue
+        channel = guild.get_channel(int(value))
+        if channel is None:
+            return EMBED_CHANNEL_NOT_HERE
+        if channel.type.value not in EMBED_CHANNEL_TYPES:
+            return EMBED_CHANNEL_WRONG_TYPE
+    return None
+
+
+async def _get_embed_channel_mode(guild_id: int) -> list:
+    return [await EmbedConfigActions.get_embed_channel_mode(guild_id)]
+
+
+async def _set_embed_channel_mode(guild_id: int, values: list) -> bool:
+    if len(values) != 1 or str(values[0]) not in CHANNEL_MODES:
+        return False
+    return await EmbedConfigActions.set_embed_channel_mode(guild_id, str(values[0]))
+
+
+async def _clear_embed_channels(guild_id: int) -> bool:
+    return await EmbedConfigActions.set_embed_channel_ids(guild_id, [])
+
+
+EMBED_CHANNELS_CONFIG = PanelNode(
+    key="embed_channels",
+    label=_label("embed_settings/embed_channels"),
+    kind="menu",
+    inline_pickers=True,
+    description=_describe("embed_settings/embed_channels"),
+    children={
+        "embed_channel_mode": PanelNode(
+            key="embed_channel_mode",
+            label=_label("embed_settings/embed_channels/embed_channel_mode"),
+            kind="option_select",
+            description=_describe("embed_settings/embed_channels/embed_channel_mode"),
+            options=_options("embed_settings/embed_channels/embed_channel_mode"),
+            get_values=_get_embed_channel_mode,
+            set_values=_set_embed_channel_mode,
+            is_customized=_value_diverges(_get_embed_channel_mode, CHANNEL_MODE_ONLY),
+            min_values=1,
+            max_values=1,
+        ),
+        "embed_channel_list": PanelNode(
+            key="embed_channel_list",
+            label=_label("embed_settings/embed_channels/embed_channel_list"),
+            kind="channel_select",
+            description=_describe("embed_settings/embed_channels/embed_channel_list"),
+            channel_types=[discord.ChannelType(value) for value in EMBED_CHANNEL_TYPES],
+            get_values=EmbedConfigActions.get_embed_channel_ids,
+            set_values=EmbedConfigActions.set_embed_channel_ids,
+            clear_values=_clear_embed_channels,
+            value_validator=_embed_channels_validator,
+            # The list names channels that exist; a new one is made in Discord.
+            allow_create=False,
+            min_values=1,
+            max_values=EMBED_CHANNELS_MAX,
+        ),
+    },
+)
+
+
 # ── Embed Settings sections ───────────────────────────────────────────────────
 #
 # Since 2026-12-18 the three menus above are not pages of their own: each is an
@@ -658,6 +739,35 @@ def _feature_option(guild, child, values: list) -> str:
     if not values:
         return "Everyone"
     return ", ".join(TIER_LABELS.get(t, t) for t in values)
+
+
+def _embed_channel_option(guild, child, values: list) -> str:
+    """An entry of the Embed Channels dropdown: the mode, or the listed channels by name."""
+    if child.kind == "option_select":
+        return LAYOUT.option_labels(
+            "embed_settings/embed_channels/embed_channel_mode").get(values[0], NOT_SET)
+    if not values:
+        return "None listed, every channel is allowed"
+    names = []
+    for channel_id in values:
+        channel = guild.get_channel(int(channel_id)) if guild is not None else None
+        names.append(f"#{channel.name}" if channel is not None else f"Unknown ({channel_id})")
+    return fit_option_text(names)
+
+
+async def _listed_embed_channels(guild_id: int) -> list:
+    return await EmbedConfigActions.get_embed_channel_ids(guild_id)
+
+
+async def _embed_channels_summary(guild_id: int) -> str:
+    if not await EmbedConfigActions.embed_channels_readable(guild_id):
+        return "Damaged, closed to members until saved again"
+    listed = len(await _listed_embed_channels(guild_id))
+    if not listed:
+        return NOT_SET
+    mode = LAYOUT.option_labels("embed_settings/embed_channels/embed_channel_mode")[
+        await EmbedConfigActions.get_embed_channel_mode(guild_id)]
+    return f"{mode} ({listed})"
 
 
 async def _mapped_tiers(guild_id: int) -> list:
@@ -704,6 +814,21 @@ async def _feature_access_summary(guild_id: int) -> str:
         return NOT_SET
     return f"{len(limited)} of {len(FEATURE_ACCESS_CONFIG.children)} features limited to tiers"
 
+
+EMBED_CHANNELS_SECTION = build_menu_section_node(
+    spec=SectionSpec(
+        key="embed_channels",
+        label=EMBED_CHANNELS_CONFIG.label,
+        menu=EMBED_CHANNELS_CONFIG,
+        intro=("List the channels, and pick whether members can use embeds only there or "
+               "everywhere else. With none listed, every channel is allowed."),
+        placeholder="Pick what to change...",
+        option_description=_embed_channel_option,
+    ),
+    description=EMBED_CHANNELS_CONFIG.description,
+    get_values=_listed_embed_channels,
+    summary_builder=_embed_channels_summary,
+)
 
 ROLE_TIERS_SECTION = build_menu_section_node(
     spec=SectionSpec(
@@ -1728,6 +1853,8 @@ _EMBED_SETTINGS_GROUP = PanelNode(
     key="embed_settings",
     label=_label("embed_settings"),
     kind="menu",
+    # The front screen's line for this entry: the same reminder its page opens with.
+    blurb=EMBED_CHANNELS_FIRST,
     description=_describe("embed_settings"),
     # Enable/Disable: read at runtime through ``Features/ce_utilities/embed_switch.py``
     # (owner ruling 2026-12-26: off covers everything). While it is off every ``/embed``
@@ -1751,6 +1878,7 @@ _EMBED_SETTINGS_GROUP = PanelNode(
     inline_pickers=True,
     section_layout=True,
     children={
+        "embed_channels": EMBED_CHANNELS_SECTION,
         "role_tiers": ROLE_TIERS_SECTION,
         "description_limits": DESCRIPTION_LIMITS_SECTION,
         "color_tiers": build_color_tiers_node(),

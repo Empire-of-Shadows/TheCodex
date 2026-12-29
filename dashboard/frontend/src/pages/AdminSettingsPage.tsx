@@ -176,6 +176,11 @@ function sectionOf(config: GuildSettings, section: SettingsSection): Record<stri
  *  2026-12-25, pinned equal by test_settings_layout.py). */
 const PAGE_TITLE = "Server Configuration";
 
+/** The standing reminder under Embed Settings in the list of settings, the same line as on
+ *  the panel's front screen (`EMBED_CHANNELS_FIRST` in storage/settings/layout.py; owner
+ *  ruling 2026-12-29, pinned equal by test_embed_channels_settings.py). */
+const EMBED_CHANNELS_FIRST = "Set Embed Channels before you give members an embed tier.";
+
 const ON_BADGE: RailBadge = { text: ENABLED, tone: "ok" };
 const OFF_BADGE: RailBadge = { text: DISABLED, tone: "" };
 const NEEDS_BADGE: RailBadge = { text: NEEDS_SETUP, tone: "warn" };
@@ -626,6 +631,7 @@ export default function AdminSettingsPage() {
     tagWasOn: resp.config.tag_tracker.enabled,
     adminHref,
     embedTiers,
+    embedChannelChoices: resp.embed_channel_choices,
     colorSets,
   });
 
@@ -715,6 +721,12 @@ export default function AdminSettingsPage() {
                     <span>Change history</span>
                   </Link>
                 ) : null,
+                // Embed Settings is the last entry of its group.
+                feature: q ? null : (
+                  <p className="muted" role="note" style={{ margin: "4px 12px", fontSize: 13 }}>
+                    {EMBED_CHANNELS_FIRST}
+                  </p>
+                ),
               }}
             />
           </div>

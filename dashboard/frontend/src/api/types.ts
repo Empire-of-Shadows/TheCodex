@@ -15,7 +15,7 @@ export type {
   Role,
 } from "../_engine/api/types";
 // Also needed in local scope below - a `export type {...}` re-export does not bind.
-import type { FeatureStatus, PanelRole } from "../_engine/api/types";
+import type { Channel, FeatureStatus, PanelRole } from "../_engine/api/types";
 import type { HistoryCount, HistoryFeature, HistoryName } from "../_engine/api/history";
 
 export interface User extends SessionUser {
@@ -781,6 +781,8 @@ export interface EmbedSection {
   /** Feature key -> the tiers that may use it; a feature not listed is open to
    *  everyone who can use /embed create. */
   feature_access: Record<string, string[]>;
+  /** Embed Channels: where members may use embeds; no ids is every channel. */
+  channels?: { mode: string; ids: string[] };
 }
 
 /** A line the save answers for the page (the panel's followups): Embed creation switched
@@ -934,6 +936,8 @@ export interface SettingsResponse {
   /** Color Sets (round G3b, 2026-12-23), beside the config, never inside `config.embed`;
    *  null when they could not be read (the rest of the page still loads). */
   color_sets?: ColorSetsState | null;
+  /** Every channel Embed Channels can list; empty when they could not be read. */
+  embed_channel_choices?: Channel[];
 }
 
 // ── Fleet staff dashboard ─────────────────────────────────────────────────

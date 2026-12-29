@@ -15,7 +15,10 @@ One document per member, per server, per slot in ``Settings.EmbedDrafts``:
 ``slot`` is ``"new"`` for an embed being created, or the id of the posted
 message being edited. ``data`` is the embed as the member has it now, ``base``
 what it was when the builder opened (empty for a new embed, the posted embed
-for an edit), ``ui`` which panel of the builder is open.
+for an edit), ``ui`` which panel of the builder is open. ``channel_id`` is the
+channel of the message being edited; for a new embed the channel the member
+picked to post in, None until they pick one (it then goes to the channel the
+builder is open in).
 
 ``rev`` is how two presses that land together are kept apart: every write
 names the revision it read, so the second one changes nothing and is shown the
@@ -48,6 +51,9 @@ DRAFT_TTL_SECONDS = 24 * 3600
 
 #: The slot of an embed that has not been posted yet.
 NEW_SLOT = "new"
+
+#: ``update``'s "leave the channel as it is" (None is a value: no channel picked).
+UNCHANGED = object()
 
 _COLLECTION_KEY = "embed_drafts"
 
@@ -117,8 +123,10 @@ class EmbedDrafts:
         return doc
 
     async def update(self, draft: dict, *, data: Optional[dict] = None,
-                     ui: Optional[dict] = None, now: Optional[float] = None) -> Optional[dict]:
-        """Write ``data`` and/or ``ui`` over the draft as it was read.
+                     ui: Optional[dict] = None, channel_id=UNCHANGED,
+                     now: Optional[float] = None) -> Optional[dict]:
+        """Write ``data``, ``ui`` and/or ``channel_id`` (None: no channel picked) over
+        the draft as it was read.
 
         Returns the draft as stored now, or None when it changed or went away
         since ``draft`` was read; nothing is written then.
@@ -129,6 +137,8 @@ class EmbedDrafts:
             changes["data"] = copy.deepcopy(data)
         if ui is not None:
             changes["ui"] = copy.deepcopy(ui)
+        if channel_id is not UNCHANGED:
+            changes["channel_id"] = str(channel_id) if channel_id is not None else None
         key = _key(draft["guild_id"], draft["user_id"], draft["slot"])
         landed = await self._col.update_one(
             {**key, "rev": draft["rev"]},

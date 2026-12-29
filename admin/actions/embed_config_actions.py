@@ -7,6 +7,7 @@ All embed settings live inside config.embed on the GuildConfig dataclass:
   embed.description_limits - default_limit, tier_limits
   embed.feature_access     - feature -> [tier_names]
   embed.free_color_access  - bool, guild-wide opt-out from color restrictions
+  embed.channels           - where members may use and post embeds (mode + channel ids)
 
 ``feature_access`` values are TIER NAMES, never role IDs. The old
 ``set_feature_roles`` writer stored role-id strings into the same slot, which no
@@ -23,7 +24,13 @@ the getter/setter below.
 
 from typing import Any, Dict, List, Optional
 
-from storage.settings.embed_rules import DEFAULT_DESCRIPTION_LIMIT, TIERS
+from storage.settings.embed_rules import (
+    CHANNEL_MODES,
+    DEFAULT_DESCRIPTION_LIMIT,
+    EMBED_CHANNELS_MAX,
+    TIERS,
+    read_embed_channels,
+)
 
 
 async def _get_gcm():
@@ -232,6 +239,55 @@ class EmbedConfigActions:
         features = dict(config.embed.get("feature_access", {}))
         features.pop(feature, None)
         config.embed["feature_access"] = features
+        return await gcm.save_config(config)
+
+    # ── Embed Channels ───────────────────────────────────────────────
+    # Stored at embed.channels as {"mode": "only" | "except", "ids": [ids as text]}
+    # (owner ruling 2026-12-29). No id listed is every channel, so a server that never
+    # set it needs no migration. Read through embed_rules.read_embed_channels.
+
+    @staticmethod
+    async def get_embed_channel_mode(guild_id: int) -> str:
+        """How the list works: ``only`` or ``except``."""
+        gcm = await _get_gcm()
+        config = await gcm.get_config(guild_id)
+        return read_embed_channels(config.embed).mode
+
+    @staticmethod
+    async def get_embed_channel_ids(guild_id: int) -> List[int]:
+        """The listed channels, the deleted ones included."""
+        gcm = await _get_gcm()
+        config = await gcm.get_config(guild_id)
+        return [int(i) for i in read_embed_channels(config.embed).ids if i.isdigit()]
+
+    @staticmethod
+    async def embed_channels_readable(guild_id: int) -> bool:
+        """False when what is stored is damaged, which closes every channel to members."""
+        gcm = await _get_gcm()
+        config = await gcm.get_config(guild_id)
+        return read_embed_channels(config.embed).readable
+
+    @staticmethod
+    async def set_embed_channel_mode(guild_id: int, mode: str) -> bool:
+        """Change how the list works; the list stays."""
+        if mode not in CHANNEL_MODES:
+            return False
+        gcm = await _get_gcm()
+        config = await gcm.get_config(guild_id)
+        config.embed["channels"] = {
+            "mode": mode, "ids": list(read_embed_channels(config.embed).ids)}
+        return await gcm.save_config(config)
+
+    @staticmethod
+    async def set_embed_channel_ids(guild_id: int, channel_ids: List[int]) -> bool:
+        """Replace the list; how it works stays."""
+        ids = list(dict.fromkeys(str(int(i)) for i in channel_ids))
+        if len(ids) > EMBED_CHANNELS_MAX:
+            return False
+        gcm = await _get_gcm()
+        config = await gcm.get_config(guild_id)
+        config.embed["channels"] = {
+            "mode": read_embed_channels(config.embed).mode, "ids": ids}
         return await gcm.save_config(config)
 
     # ── Free Color Access ────────────────────────────────────────────

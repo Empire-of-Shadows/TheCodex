@@ -9,6 +9,7 @@ from discord.ext import commands, tasks
 from Features.interaction_errors import who
 from Features.ce_utilities.embed_drafts import drafts
 from Features.ce_utilities.embed_edit_rights import SAVE_GRACE_SECONDS, edit_rights
+from Features.ce_utilities.embed_channels import channel_refusal
 from Features.ce_utilities.embed_switch import EmbedsOff, answer_embeds_off, embeds_off_state
 from Features.ce_utilities.helpers.embed_builder_flow import (
     dispatch_builder_interaction,
@@ -358,6 +359,14 @@ class EmbedGroup(commands.GroupCog, name="embed", description="Create and edit e
             logger.info(f"Command /embed create invoked by {interaction.user} in guild {interaction.guild_id}")
             user_roles = {role.id for role in interaction.user.roles}
             guild_id = interaction.guild.id
+
+            # Embed Channels (owner ruling 2026-12-29): in a channel members may not use
+            # nothing opens. Outside the try below: settings that cannot be read end in
+            # the command error handler's answer, as the switch's own check does.
+            refusal = await channel_refusal(interaction)
+            if refusal is not None:
+                await interaction.response.send_message(refusal, ephemeral=True)
+                return
 
             try:
                 # The builder makes two kinds of message, each behind its own

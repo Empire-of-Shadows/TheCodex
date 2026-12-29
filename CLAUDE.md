@@ -1258,6 +1258,19 @@ model and layout (no Discord calls), `helpers/embed_builder_flow.py` the presses
   Settings that could not be read (`_load_failed`) RAISE there, so an outage is answered as an
   unexpected failure, never as "switched off" or "not set up", and opens nothing.
   Pinned by `test_embed_switch_covers_everything.py`.
+- **Where embeds may be used and posted** (owner rulings 2026-12-29). `embed.channels` =
+  `{"mode": "only" | "except", "ids": [str]}`; no ids = every channel, so there is no migration.
+  `Features/ce_utilities/embed_channels.py` is the one home of the rules: Embed Channels and the
+  announcement rule (the Announcement Channel and every news channel) limit members, never embed
+  admins; everyone needs their OWN View Channel and Send Messages there, and the bot its own in any
+  channel but that of the press (that post is the interaction's reply); a voice or stage channel also needs Connect.
+  A thread counts as its parent. `create` asks `channel_refusal` before anything opens; Post asks
+  `_post_target` last, before the draft is taken, and a refusal keeps the draft and opens the
+  picker. The pick is the draft's `channel_id` (None until something is picked: the channel of the
+  press). Read the setting only through `read_embed_channels`: missing is open, malformed is
+  closed, a listed channel that was deleted still counts. Unreadable settings raise.
+  `mention_rights(target=)` judges @everyone in the channel posted to. Edits have no channel and
+  no warning. Pinned by `test_embed_channels.py` and `test_embed_channels_settings.py`.
 - **The draft is the state, the message is only a view of it.** A press is answered by the raw
   listener `dispatch_builder_interaction` from `Settings.EmbedDrafts` (custom ids
   `eb:<action>:<slot>`; slot `new`, or the id of the message being edited), never from a view
@@ -1308,9 +1321,10 @@ model and layout (no Discord calls), `helpers/embed_builder_flow.py` the presses
   the budget: rows 0 and 1 are fixed, Fields and Color are panels in rows 2 to 4.
 - **Part buttons are buttons, not a dropdown**, because a dropdown keeps a pick highlighted and
   cannot be picked twice in a row after its form was cancelled.
-- Post is sent as a followup of the Post press (as the old confirm step did), so it needs no
-  Send Messages permission check of its own. Save replaces only the first embed of the
-  message, and a Save that changes nothing edits nothing and counts nothing.
+- Post is sent as a followup of the Post press in the channel the builder is open in, and as the
+  bot (`channel.send`, `allowed_mentions` always named) in another one: `_send_new`. Save
+  replaces only the first embed of the message, and a Save that changes nothing edits nothing
+  and counts nothing.
 - **The one-hour edit right has a 15 minute Save grace** (`SAVE_GRACE_SECONDS` in
   `embed_edit_rights.py`). `/embed edit` refuses a NEW edit exactly at the hour
   (`expires_at`); the stored right is only removed after the grace (TTL date and sweep), so a

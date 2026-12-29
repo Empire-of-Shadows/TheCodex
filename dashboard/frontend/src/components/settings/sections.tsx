@@ -31,6 +31,7 @@ import type {
   LayoutTarget,
   LayoutUnit,
 } from "../../_engine/components/settings/LayoutForm";
+import { MultiChannelField } from "./MultiChannelField";
 import { DROPS_TRACKER_BUCKETS, PANEL_ACCESS_ROLE_MAX } from "./options";
 import { NO_SERVER_TAGS, hasValue, type FieldErrors } from "./requirements";
 import {
@@ -128,6 +129,9 @@ export interface RenderContext {
   /** Embed Settings' tiers in order, `[key, label]`, read from the layout's Role Tier
    *  Mapping entries (so the tiers and their names are declared once). */
   embedTiers: [string, string][];
+  /** The channels Embed Channels can list (`embed_channel_choices` of the settings answer:
+   *  text, announcement, voice and forum ones); none when they could not be read. */
+  embedChannelChoices?: Channel[];
   /** Color Sets' draft and their own Save (round G3b, `useColorSets`). */
   colorSets: ColorSetsController;
 }
@@ -269,6 +273,8 @@ export const SEARCH_WORDS: Record<string, readonly string[]> = {
   embed_settings: [
     "/embed create",
     "Embed builder",
+    "Allowed channels",
+    "Restrict channels",
     "Components messages",
     "Character limit",
     "Only members in the chosen tiers can use this.",
@@ -284,6 +290,12 @@ export const SEARCH_WORDS: Record<string, readonly string[]> = {
 
 /** The most roles one tier holds: the panel's tier picker (`embed_rules.TIER_ROLE_MAX`). */
 const TIER_ROLE_MAX = 25;
+
+/** The most channels Embed Channels lists (`embed_rules.EMBED_CHANNELS_MAX`). */
+const EMBED_CHANNELS_MAX = 25;
+
+/** `embed.channels` as the settings answer carries it: where members may use embeds. */
+type EmbedChannelsValue = NonNullable<EmbedSection["channels"]>;
 
 /** The digits a description limit box holds: the panel's limit forms (`modal_max_length`,
  *  1 to 4000). */
@@ -332,6 +344,14 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
   // picker does (`set_roles_for_tier`). The save writes only the leaves that changed.
   const embed = draft.embed;
   const setEmbed = (v: Partial<EmbedSection>) => update("embed", { ...embed, ...v });
+  // Embed Channels (2026-12-29): how the list works and its channels, one stored object.
+  const storedChannels = embed.channels;
+  const embedChannels: EmbedChannelsValue = {
+    mode: storedChannels?.mode ?? "only",
+    ids: Array.isArray(storedChannels?.ids) ? storedChannels.ids : [],
+  };
+  const setEmbedChannels = (v: Partial<EmbedChannelsValue>) =>
+    setEmbed({ channels: { ...embedChannels, ...v } });
   const roleTier = embed.role_tier ?? {};
   const limits = embed.description_limits ?? {};
   const tierLimits = limits.tier_limits ?? {};
@@ -1133,6 +1153,29 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
         />,
       ),
     ],
+    // Embed Channels (owner ruling 2026-12-29): where members may use /embed create.
+    embed_channels: intro,
+    embed_channel_mode: (t) =>
+      field(
+        <OptionSelect
+          label={t.label}
+          value={embedChannels.mode}
+          options={textOptions(t.options)}
+          onChange={(v) => setEmbedChannels({ mode: v })}
+          description={described(t)}
+        />,
+      ),
+    embed_channel_list: (t) =>
+      full(
+        <MultiChannelField
+          label={t.label}
+          value={embedChannels.ids}
+          channels={ctx.embedChannelChoices ?? []}
+          max={EMBED_CHANNELS_MAX}
+          onChange={(ids) => setEmbedChannels({ ids })}
+          description={described(t)}
+        />,
+      ),
     // Role Tier Mapping's description is its intro; each tier's note is on its picker
     // (round J1). The group's own value, the role map, is drawn by the tier pickers.
     role_tiers: intro,

@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from storage.config.guild_config_store import GuildConfigStore
 from storage.log import get_logger
 from storage.permissions import has_value
-from storage.settings.embed_rules import DEFAULT_DESCRIPTION_LIMIT
+from storage.settings.embed_rules import DEFAULT_DESCRIPTION_LIMIT, default_embed_channels
 
 logger = get_logger("GuildConfig")
 
@@ -276,6 +276,9 @@ def _default_embed() -> Dict[str, Any]:
         # colour, bypassing the palette assignments. Readers default a missing
         # key to False, so this is documentation as much as behaviour.
         "free_color_access": False,
+        # Where members may use and post embeds (owner ruling 2026-12-29). No id: every
+        # channel. Read through embed_rules.read_embed_channels, which fails closed.
+        "channels": default_embed_channels(),
     }
 
 

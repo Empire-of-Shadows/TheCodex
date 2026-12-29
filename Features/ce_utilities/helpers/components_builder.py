@@ -27,6 +27,7 @@ what can be built, so the preview is always the whole message.
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 from typing import Iterator, Optional
 
 import discord
@@ -35,8 +36,15 @@ from discord import ui
 from Features.ce_utilities.helpers.embed_builder import (
     BuilderAccess,
     MAX_SELECT_OPTIONS,
+    TargetChannel,
+    channel_label,
+    channel_options,
+    channel_page,
     custom_id,
     is_edit,
+    picking_channel,
+    post_to,
+    target_lines,
 )
 from storage.permissions.mentions import (
     MentionDecision,
@@ -56,6 +64,11 @@ MAX_MESSAGE_TEXT = 4000
 #: around the preview, the add row (row + 4), the piece menu (row + menu), the
 #: row for the picked piece (row + 5) and the ending row (row + 3). The Color
 #: panel swaps the menu and the picked row for groups of the same size.
+#:
+#: The Channel button of a new message (2026-12-29) is one more. It does not make room for
+#: a piece less, which would strand messages already built: only a message of MAX_PIECES
+#: pieces with every other row at its fullest is one over, and there ``render_components``
+#: leaves out Add container, which cannot be pressed with no room left anyway.
 BUILDER_COMPONENTS = 20
 #: Characters kept back for the header, a notice, the line about mentions that will
 #: not notify anyone and the "empty" markers.
@@ -63,6 +76,8 @@ BUILDER_TEXT = 800
 NOTICE_LIMIT = 300
 QUIET_MENTIONS_LIMIT = 200
 QUIET_MENTIONS_LEAD = "These mentions will show but not notify anyone: "
+#: The same for pings the member may make and the bot cannot (owner ruling 2026-12-29).
+BOT_MENTIONS_LEAD = "I need Mention Everyone in that channel to notify these, so for now they only show: "
 
 #: Pieces a member's message may hold (a container counts itself and each
 #: piece in it), and the characters all its text may total.
@@ -417,13 +432,23 @@ def posted_mentions(data: dict, rights: MentionRights) -> MentionDecision:
     return decide_mentions(_texts(data), rights)
 
 
-def quiet_mentions_text(quiet) -> Optional[str]:
+def allowed_wide_mentions(data: dict, decision: MentionDecision) -> tuple[str, ...]:
+    """The mentions of ``data`` the decision lets through that Discord also asks the BOT
+    a permission for: @everyone, @here and roles, as they are written."""
+    roles = {f"<@&{role_id}>" for role_id in decision.role_ids}
+    return tuple(
+        m for m in mentions_in(_texts(data))
+        if m in roles or (decision.everyone and m.startswith("@"))
+    )
+
+
+def quiet_mentions_text(quiet, lead: str = QUIET_MENTIONS_LEAD) -> Optional[str]:
     """The builder's line naming the mentions that will not notify anyone, at most
     ``QUIET_MENTIONS_LIMIT`` characters, or None when there are none."""
     names = [f"`{m}`" if m.startswith("@") else m for m in quiet]
     for shown in range(len(names), 0, -1):
         left = len(names) - shown
-        line = QUIET_MENTIONS_LEAD + ", ".join(names[:shown]) + (f" and {left} more." if left else ".")
+        line = lead + ", ".join(names[:shown]) + (f" and {left} more." if left else ".")
         if len(line) <= QUIET_MENTIONS_LIMIT:
             return line
     return None
@@ -530,7 +555,7 @@ def _piece_menu(draft: dict) -> Optional[ui.ActionRow]:
     ))
 
 
-def _add_row(draft: dict, access: BuilderAccess) -> ui.ActionRow:
+def _add_row(draft: dict, access: BuilderAccess, *, containers: bool = True) -> ui.ActionRow:
     slot = draft["slot"]
     data = draft["data"]
     room = MAX_PIECES - piece_count(data)
@@ -547,19 +572,48 @@ def _add_row(draft: dict, access: BuilderAccess) -> ui.ActionRow:
         row.add_item(_button("bimg", slot, "Add images", disabled=no_room))
     if access.has("component_dividers"):
         row.add_item(_button("bdiv", slot, "Add divider", disabled=no_room))
-    if access.has("component_containers"):
+    if containers and access.has("component_containers"):
         row.add_item(_button("bbox", slot, "Add container", disabled=room < 2))
     return row
 
 
-def _end_row(draft: dict) -> ui.ActionRow:
+def _end_row(draft: dict, target: Optional[TargetChannel] = None) -> ui.ActionRow:
     slot = draft["slot"]
-    return ui.ActionRow(
+    row = ui.ActionRow(
         _button("bpost", slot, "Save changes" if is_edit(draft) else "Post",
                 style=discord.ButtonStyle.success),
         _button("breset", slot, "Start over"),
         _button("bclose", slot, "Discard", style=discord.ButtonStyle.danger),
     )
+    if target is not None:
+        row.add_item(_button(
+            "bchan", slot, channel_label(target),
+            style=discord.ButtonStyle.primary if picking_channel(draft, target) or not target.name
+            else discord.ButtonStyle.secondary,
+        ))
+    return row
+
+
+def _channel_rows(draft: dict, target: TargetChannel) -> list[ui.ActionRow]:
+    """The channel picker: at most 5 components, in the place of the piece menu and the
+    picked piece's buttons (8)."""
+    slot = draft["slot"]
+    options = channel_options(draft, target)
+    if not options:
+        return []
+    page, pages = channel_page(draft, target)
+    rows = [ui.ActionRow(ui.Select(
+        custom_id=custom_id("bchsel", slot),
+        placeholder="Pick the channel to post in"
+        + (f" (page {page + 1} of {pages})" if pages > 1 else ""),
+        min_values=1, max_values=1, options=options,
+    ))]
+    if pages > 1:
+        rows.append(ui.ActionRow(
+            _button("bchprev", slot, "Previous channels", disabled=page == 0),
+            _button("bchnext", slot, "More channels", disabled=page == pages - 1),
+        ))
+    return rows
 
 
 def _picked_row(draft: dict, access: BuilderAccess) -> Optional[ui.ActionRow]:
@@ -643,14 +697,15 @@ def _color_rows(draft: dict, access: BuilderAccess, block: dict) -> list[ui.Acti
 
 def header_text(draft: dict, shown: dict, access: BuilderAccess, *,
                 held_back: list[str], notice: Optional[str],
-                quiet_line: Optional[str] = None) -> str:
+                quiet_line: Optional[str] = None, bot_line: Optional[str] = None,
+                target: Optional[TargetChannel] = None) -> str:
     edit = is_edit(draft)
     lines = [
         "**Editing your message**" if edit else "**Message builder**",
         "Your message is between the two lines below. Add pieces with the buttons, pick one "
         "in the menu to change it. A new piece lands beside the picked one (inside it, for a "
         "container); pick **End of message** to add at the end. Then press "
-        + ("**Save changes**." if edit else "**Post** to send it to this channel."),
+        + ("**Save changes**." if edit else f"**Post** to send it to {post_to(target)}."),
         f"-# Lost this? Run `/embed {'edit' if edit else 'create'}` again and it reopens. "
         f"Text {text_total(shown)} of {text_limit(access)} characters, "
         f"{piece_count(shown)} of {MAX_PIECES} pieces.",
@@ -668,6 +723,9 @@ def header_text(draft: dict, shown: dict, access: BuilderAccess, *,
         )
     if quiet_line:
         lines.append(quiet_line)
+    if bot_line:
+        lines.append(bot_line)
+    lines += target_lines(draft, target, notice)
     text = "\n".join(lines)
     if notice:
         text += "\n\n" + (notice if len(notice) <= NOTICE_LIMIT else notice[: NOTICE_LIMIT - 3] + "...")
@@ -675,34 +733,48 @@ def header_text(draft: dict, shown: dict, access: BuilderAccess, *,
 
 
 def _fit_header(draft: dict, shown: dict, access: BuilderAccess, held_back: list[str],
-                notice: Optional[str], room: int, quiet_line: Optional[str] = None) -> str:
+                notice: Optional[str], room: int, quiet_line: Optional[str] = None,
+                bot_line: Optional[str] = None, target: Optional[TargetChannel] = None) -> str:
     """The header cut to ``room`` characters: the help lines give way, and what is
-    left out of the message, the line about mentions and the notice (what just went
-    wrong) stay whole. Without room for all of them the line about mentions goes
-    first; without room even for the rest, the whole text is cut."""
-    help_text = header_text(draft, shown, access, held_back=[], notice=None)
+    left out of the message, the lines about mentions, the channel's problem and the
+    notice (what just went wrong) stay whole. Without room for all of them the lines
+    about mentions go first (the bot's last); without room even for the rest, the whole
+    text is cut."""
+    # The help lines alone: nothing of the target but the name Post sends it to.
+    quiet_target = None if target is None else replace(target, problem=None)
+    help_draft = draft if target is None else {
+        **draft, "ui": {**(draft.get("ui") or {}), "panel": None}}
+    help_text = header_text(help_draft, shown, access, held_back=[], notice=None,
+                            target=quiet_target)
     full = header_text(draft, shown, access, held_back=held_back, notice=notice,
-                       quiet_line=quiet_line)
-    # What is left out, the mentions line and "\n\n" + the notice, whichever there are.
+                       quiet_line=quiet_line, bot_line=bot_line, target=target)
+    # What is left out, the mentions lines, the channel's and "\n\n" + the notice,
+    # whichever there are.
     tail = full[len(help_text):]
     left = room - len(tail)
     if left >= 4:
         return help_text[: left - 3] + "..." + tail
     if quiet_line:
-        return _fit_header(draft, shown, access, held_back, notice, room)
+        return _fit_header(draft, shown, access, held_back, notice, room,
+                           bot_line=bot_line, target=target)
+    if bot_line:
+        return _fit_header(draft, shown, access, held_back, notice, room, target=target)
     return full[: max(1, room - 3)] + "..."
 
 
 def render_components(draft: dict, access: BuilderAccess, *,
                       notice: Optional[str] = None,
-                      rights: MentionRights = MentionRights()) -> dict:
+                      rights: MentionRights = MentionRights(),
+                      target: Optional[TargetChannel] = None) -> dict:
     """The builder message for a Components draft: ``{"view": LayoutView}``.
 
-    ``rights`` is who the member may ping right now; without it nobody."""
+    ``rights`` is who the member may ping right now; without it nobody. ``target`` is
+    where a new message will be posted (None on an edit)."""
     shown, held_back = effective_components(draft["data"], draft.get("base") or {}, access)
     # Discord notifies nobody about an edit, whoever makes it.
     quiet = mentions_in(_texts(shown)) if is_edit(draft) else posted_mentions(shown, rights).quiet
     quiet_line = quiet_mentions_text(quiet)
+    bot_line = quiet_mentions_text(target.mentions, BOT_MENTIONS_LEAD) if target else None
     view = ui.LayoutView(timeout=600)
     # The header takes what the member's text leaves of Discord's 4000.
     markers = sum(
@@ -711,9 +783,10 @@ def render_components(draft: dict, access: BuilderAccess, *,
     )
     room = max(1, MAX_MESSAGE_TEXT - text_total(shown) - markers)
     header = header_text(draft, shown, access, held_back=held_back, notice=notice,
-                         quiet_line=quiet_line)
+                         quiet_line=quiet_line, bot_line=bot_line, target=target)
     if len(header) > room:
-        header = _fit_header(draft, shown, access, held_back, notice, room, quiet_line)
+        header = _fit_header(draft, shown, access, held_back, notice, room, quiet_line,
+                             bot_line, target)
     view.add_item(ui.TextDisplay(header))
     view.add_item(ui.Separator(spacing=discord.SeparatorSpacing.large))
     for block in shown.get("blocks") or []:
@@ -725,22 +798,25 @@ def render_components(draft: dict, access: BuilderAccess, *,
         (draft.get("ui") or {}).get("panel") == "color"
         and found is not None and found[0].get("type") == "container" and access.can_color
     )
-    view.add_item(_add_row(draft, access))
+    rows: list[ui.ActionRow] = []
     if coloring:
-        for row in _color_rows(draft, access, found[0]):
-            view.add_item(row)
+        rows += _color_rows(draft, access, found[0])
+    elif picking_channel(draft, target):
+        rows += _channel_rows(draft, target)
     else:
-        menu = _piece_menu(draft)
-        if menu is not None:
-            view.add_item(menu)
-        picked = _picked_row(draft, access)
-        if picked is not None:
-            view.add_item(picked)
-    view.add_item(_end_row(draft))
+        rows += [row for row in (_piece_menu(draft), _picked_row(draft, access)) if row is not None]
+    rows.append(_end_row(draft, target))
+    adding = _add_row(draft, access)
+    used = 3 + piece_count(shown) + sum(1 + len(row.children) for row in [adding, *rows])
+    if used > MAX_MESSAGE_COMPONENTS:
+        adding = _add_row(draft, access, containers=False)
+    for row in [adding, *rows]:
+        view.add_item(row)
     return {"view": view}
 
 
 __all__ = [
+    "BOT_MENTIONS_LEAD", "allowed_wide_mentions",
     "BUILDER_COMPONENTS", "COMPONENT_GATES", "CONTAINER_ROOM_HINT", "END_VALUE", "KIND", "MAX_GALLERY_IMAGES", "MAX_IMAGE_LINK", "MAX_MEMBER_TEXT",
     "MAX_PIECES", "block_cost", "build_posted_view", "can_move", "move_block", "components_problem", "data_from_components_message",
     "effective_components", "empty_components_data", "find", "insert_block", "is_components",

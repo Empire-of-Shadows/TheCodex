@@ -79,6 +79,13 @@ _EMBED_FEATURES = (
 )
 
 
+#: Embed Channels (2026-12-29): the menu entry's one-line reminder on the panel's front
+#: screen and beside the dashboard's settings list. At most 100 characters (Discord's
+#: limit for a select option); the longer one is Embed Settings' own description.
+_EMBED_CHANNELS = "Embed Channels"
+EMBED_CHANNELS_FIRST = f"Set {_EMBED_CHANNELS} before you give members an embed tier."
+
+
 def _tier_label(tier: str) -> str:
     return f"Tier {tier.rsplit('_', 1)[1]}"
 
@@ -529,8 +536,35 @@ LAYOUT = Layout(entries=(
     # dropdown gives them (`admin/views/color_views.py`); the sets themselves live in their
     # own collections, not in the config, so no layout path claims them.
     Feature("embed_settings", "Embed Settings", switch="embed.enabled",
-            description=("Configure embed colors, tiers, limits, and features. The switch covers "
-                         "every embed command."), items=(
+            description=("Configure embed channels, colors, tiers, limits, and features. The switch "
+                         "covers every embed command.\n\n"
+                         f"**Before you give members a tier, set {_EMBED_CHANNELS}.** With no "
+                         "channel listed, they can post embeds in every channel they can write "
+                         "in, except announcement channels."), items=(
+        # Where members may run /embed create and post with it (owner ruling 2026-12-29);
+        # one stored object, first because it is set first.
+        Item("embed_channels", _EMBED_CHANNELS, kind="group",
+             description=("Choose where members can use `/embed create` and post with it. Threads "
+                          "follow their channel. Admins are never limited, and only they "
+                          "can post in announcement channels. With no channel listed, every "
+                          "other channel is allowed."),
+             # A dashboard save records both values as one change (plan_dashboard_save).
+             history=(("embed", "embed.channels"),),
+             children=(
+                 Item("embed_channel_mode", "How The List Works",
+                      parts=(Part("embed.channels.mode"),),
+                      options=(
+                          Option("only", "Only These Channels",
+                                 "Members can use embeds in the listed channels and nowhere else"),
+                          Option("except", "Everywhere Except These",
+                                 "Members can use embeds everywhere but in the listed channels"),
+                      ),
+                      description="Counts only while at least one channel is listed."),
+                 Item("embed_channel_list", "Channels",
+                      parts=(Part("embed.channels.ids"),),
+                      description=("Up to 25. Empty allows every channel. A deleted channel counts "
+                                   "until you change the list.")),
+             )),
         Item("role_tiers", "Role Tier Mapping", kind="group",
              parts=(Part("embed.role_tier"),),
              description="Choose which roles unlock each tier.",

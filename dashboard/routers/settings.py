@@ -53,6 +53,9 @@ from storage.permissions import Verdict  # noqa: E402
 from storage.settings.config_manager import DEFAULT_CONFIG  # noqa: E402
 from storage.settings import color_store  # noqa: E402
 from storage.settings.embed_rules import (  # noqa: E402
+    EMBED_CHANNEL_NOT_HERE,
+    EMBED_CHANNEL_TYPES,
+    EMBED_CHANNEL_WRONG_TYPE,
     EmbedSaveRefused,
     plan_dashboard_save,
     resolve_embed,
@@ -512,7 +515,8 @@ class SettingsPatch(BaseModel):
 # cleared, as the panel's Clear removes it), refusing in the panel's words what the panel
 # refuses, and switches Embed creation on when the save gives a tier its first role, as
 # the panel's first tier save does. A role the save adds to the map must be one of this
-# server's (failing closed, as every other role field). A save that takes a tier's last
+# server's (failing closed, as every other role field), and so must a channel the save adds
+# to Embed Channels. A save that takes a tier's last
 # role while its limit, a feature or a color set still uses it after the save is refused
 # "Tier Still In Use" (owner ruling 2026-12-24); the color sets are read for that save only
 # (``_tier_color_sets``), and one that cannot read them is refused. The bot reads the result through
@@ -545,6 +549,11 @@ async def _embed_save(gid: str, value: dict, stored: Any):
     except EmbedSaveRefused as refused:
         raise HTTPException(status_code=400, detail=str(refused))
     await refuse_foreign_roles(gid, [(plan.added_roles, ROLE_NOT_HERE)], status_code=400)
+    await refuse_foreign_channels(gid, [
+        ChannelPick(channel_id, not_here=EMBED_CHANNEL_NOT_HERE, types=EMBED_CHANNEL_TYPES,
+                    wrong_type=EMBED_CHANNEL_WRONG_TYPE)
+        for channel_id in plan.added_channels
+    ], status_code=400, each_once=True)
     if plan.auto_enabled:
         # So the permission check below judges the switch as it will be stored.
         value["enabled"] = True
@@ -586,6 +595,18 @@ def settings_layout() -> dict:
     return layout_payload(LAYOUT, MANIFEST)
 
 
+async def _embed_channel_choices(gid: str) -> list[dict]:
+    """What Embed Channels can list: more kinds of channel than the page's other pickers
+    offer (voice chats and forums too). [] when the channels could not be read, so that
+    never keeps the rest of the page from loading."""
+    try:
+        return await discord_cache.guild_channels(gid, types=EMBED_CHANNEL_TYPES)
+    except Exception:
+        logger.warning("The channels for Embed Channels could not be read in guild %s", gid,
+                       exc_info=True)
+        return []
+
+
 @router.get("/guilds/{guild_id}/settings")
 async def get_settings(guild_id: str, session: dict = Depends(get_current_user)):
     role = await require_panel_access(session, guild_id)
@@ -600,6 +621,7 @@ async def get_settings(guild_id: str, session: dict = Depends(get_current_user))
         # Color Sets (round G3b): the default color, Free colors and the sets, beside the
         # config, saved through their own route; None when they could not be read.
         "color_sets": await color_sets_answer(gid),
+        "embed_channel_choices": await _embed_channel_choices(gid),
     }
 
 

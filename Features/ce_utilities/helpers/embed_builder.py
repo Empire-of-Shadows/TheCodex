@@ -361,6 +361,82 @@ def is_edit(draft: dict) -> bool:
     return draft.get("slot") != "new"
 
 
+#: What the button says while there is nowhere to post, and with it the notice's cue.
+PICK_CHANNEL_LABEL = "Pick a channel"
+NO_CHANNELS_TEXT = "There is no channel here you can post in right now."
+
+
+@dataclass(frozen=True)
+class TargetChannel:
+    """Where a new message will be posted, as the builder shows it (``None`` instead of
+    this: an edit, which has no channel to pick).
+
+    ``name`` / ``mention``: the channel, empty ``name`` when it cannot be posted in, with
+    ``problem`` saying why. ``here``: it is the channel the builder is open in.
+    ``choices``: ``(id, name, category)`` of every channel this person may post in, read
+    only while the picker is open. ``mentions``: the pings the bot cannot make there."""
+
+    channel_id: Optional[str] = None
+    name: str = ""
+    mention: str = ""
+    here: bool = True
+    problem: Optional[str] = None
+    choices: tuple = ()
+    mentions: tuple = ()
+
+
+def picking_channel(draft: dict, target: Optional[TargetChannel]) -> bool:
+    """Whether the channel picker is open (never on an edit)."""
+    return target is not None and (draft.get("ui") or {}).get("panel") == "channel"
+
+
+def channel_label(target: TargetChannel) -> str:
+    """The Channel button's label, at most Discord's 80 characters."""
+    return _clip(f"Channel: #{target.name}", 80) if target.name else PICK_CHANNEL_LABEL
+
+
+def channel_page(draft: dict, target: TargetChannel) -> tuple[int, int]:
+    """``(page, pages)`` of the channel picker, 0-based. Until a page is turned it is the
+    one holding the picked channel; a page that is gone is the last one."""
+    pages = max(1, -(-len(target.choices) // MAX_SELECT_OPTIONS))
+    page = (draft.get("ui") or {}).get("chpage")
+    if not isinstance(page, int):
+        ids = [choice[0] for choice in target.choices]
+        page = ids.index(target.channel_id) // MAX_SELECT_OPTIONS if target.channel_id in ids else 0
+    return min(max(page, 0), pages - 1), pages
+
+
+def channel_options(draft: dict, target: TargetChannel) -> list[discord.SelectOption]:
+    """The channels on the page being shown (at most 25)."""
+    page, _pages = channel_page(draft, target)
+    start = page * MAX_SELECT_OPTIONS
+    return [
+        discord.SelectOption(
+            label=_clip(f"#{name}", 100), value=str(channel_id),
+            description=_clip(category, 100) or None,
+            default=str(channel_id) == target.channel_id,
+        )
+        for channel_id, name, category in target.choices[start:start + MAX_SELECT_OPTIONS]
+    ]
+
+
+def _add_channel_panel(view: discord.ui.View, draft: dict, target: TargetChannel) -> None:
+    slot = draft["slot"]
+    options = channel_options(draft, target)
+    if not options:
+        return
+    page, pages = channel_page(draft, target)
+    view.add_item(discord.ui.Select(
+        custom_id=custom_id("chsel", slot),
+        placeholder="Pick the channel to post in"
+        + (f" (page {page + 1} of {pages})" if pages > 1 else ""),
+        min_values=1, max_values=1, row=2, options=options,
+    ))
+    if pages > 1:
+        view.add_item(_button("chprev", slot, "Previous channels", 3, disabled=page == 0))
+        view.add_item(_button("chnext", slot, "More channels", 3, disabled=page == pages - 1))
+
+
 def _button(action: str, slot: str, label: str, row: int, *,
             style: discord.ButtonStyle = discord.ButtonStyle.secondary,
             disabled: bool = False) -> discord.ui.Button:
@@ -374,8 +450,10 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
-def build_view(draft: dict, access: BuilderAccess) -> discord.ui.View:
-    """The builder's controls for this draft and this member."""
+def build_view(draft: dict, access: BuilderAccess,
+               target: Optional[TargetChannel] = None) -> discord.ui.View:
+    """The builder's controls for this draft and this member. ``target`` (a new embed's
+    channel) adds the Channel button and its picker."""
     slot = draft["slot"]
     data = draft["data"]
     ui = draft.get("ui") or {}
@@ -422,6 +500,15 @@ def build_view(draft: dict, access: BuilderAccess) -> discord.ui.View:
         _add_fields_panel(view, draft)
     elif panel == "color" and access.can_color:
         _add_color_panel(view, draft, access)
+    elif picking_channel(draft, target):
+        _add_channel_panel(view, draft, target)
+    if target is not None:
+        # The last row: the one every panel leaves room on (rows 0 and 1 can be full).
+        view.add_item(_button(
+            "chan", slot, channel_label(target), 4,
+            style=discord.ButtonStyle.primary if picking_channel(draft, target) or not target.name
+            else discord.ButtonStyle.secondary,
+        ))
     return view
 
 
@@ -525,7 +612,26 @@ EXPIRED_TEXT = (
 )
 
 
-def header_text(draft: dict, *, held_back: list[str], empty: bool, notice: Optional[str]) -> str:
+def post_to(target: Optional[TargetChannel]) -> str:
+    """Where Post sends it, for the help line."""
+    if target is None or target.here or not target.name:
+        return "this channel"
+    return target.mention
+
+
+def target_lines(draft: dict, target: Optional[TargetChannel], notice: Optional[str]) -> list[str]:
+    """What the builder says about the channel: why it cannot be posted in (unless the
+    notice already says exactly that), and an open picker with nothing to pick."""
+    lines = []
+    if target is not None and target.problem and target.problem != notice:
+        lines.append(f"**This cannot be posted yet.** {target.problem}")
+    if picking_channel(draft, target) and not target.choices:
+        lines.append(NO_CHANNELS_TEXT)
+    return lines
+
+
+def header_text(draft: dict, *, held_back: list[str], empty: bool, notice: Optional[str],
+                target: Optional[TargetChannel] = None) -> str:
     """The text above the preview."""
     if is_edit(draft):
         lines = [
@@ -538,10 +644,11 @@ def header_text(draft: dict, *, held_back: list[str], empty: bool, notice: Optio
         lines = [
             "**Embed builder**",
             "This is how your embed will look. Change it with the buttons, then press "
-            "**Post** to send it to this channel.",
+            f"**Post** to send it to {post_to(target)}.",
             "-# Lost this message? Run `/embed create` again and it reopens with "
             "everything you entered.",
         ]
+    lines += target_lines(draft, target, notice)
     if empty:
         lines.append("Nothing to show yet. Start with **Text**.")
     if held_back:
@@ -556,20 +663,25 @@ def header_text(draft: dict, *, held_back: list[str], empty: bool, notice: Optio
 
 
 def render(draft: dict, access: BuilderAccess, *, notice: Optional[str] = None,
-           now: Optional[datetime] = None) -> dict:
-    """``content`` / ``embeds`` / ``view`` of the builder message for this draft."""
+           now: Optional[datetime] = None, target: Optional[TargetChannel] = None) -> dict:
+    """``content`` / ``embeds`` / ``view`` of the builder message for this draft.
+    ``target``: where a new embed will be posted (None on an edit)."""
     shown, held_back = effective_data(draft["data"], draft.get("base") or empty_data(), access)
     embed = build_embed(shown, access.default_color, now=now)
     return {
-        "content": header_text(draft, held_back=held_back, empty=embed is None, notice=notice),
+        "content": header_text(draft, held_back=held_back, empty=embed is None, notice=notice,
+                               target=target),
         "embeds": [embed] if embed is not None else [],
-        "view": build_view(draft, access),
+        "view": build_view(draft, access, target),
     }
 
 
 __all__ = [
-    "BuilderAccess", "EXPIRED_TEXT", "GATED_PARTS", "MAX_SELECT_OPTIONS", "NO_COLOR", "PREFIX",
-    "build_embed", "build_view", "custom_id", "data_from_message", "description_problem",
+    "BuilderAccess", "EXPIRED_TEXT", "GATED_PARTS", "MAX_SELECT_OPTIONS", "NO_CHANNELS_TEXT",
+    "NO_COLOR", "PICK_CHANNEL_LABEL", "PREFIX", "TargetChannel",
+    "build_embed", "build_view", "channel_label", "channel_options", "channel_page",
+    "custom_id", "data_from_message", "description_problem", "picking_channel", "post_to",
+    "target_lines",
     "effective_data",
     "empty_data", "has_content", "header_text", "is_edit", "length_problem",
     "parse_custom_id", "post_problem",

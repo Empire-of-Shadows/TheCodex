@@ -19,6 +19,10 @@ written once:
   ``tier_gate_notice`` is its form on pick) and the "Tier Still In Use" refusal of a save
   that takes a used tier's last role (``tier_still_in_use``); ``plain`` strips their
   Discord marks for the web page.
+- Embed Channels (owner ruling 2026-12-29): where members may use and post embeds,
+  ``embed.channels = {"mode": "only" | "except", "ids": [channel ids as text]}``.
+  ``read_embed_channels`` reads it, failing closed on a shape nobody writes; no id listed
+  is every channel.
 - ``resolve_embed``: the ``embed`` section as the bot reads it (``GuildConfig.from_dict``),
   and ``plan_dashboard_save``: what a dashboard save of the section writes, leaf by leaf,
   refusing in the panel's words what the panel refuses.
@@ -58,6 +62,23 @@ TIER_ROLE_MAX = 25
 
 #: The feature's name, for refusals that name a setting.
 _FEATURE_NAME = "Embed Settings"
+
+#: Embed Channels' two modes, as the layout declares them.
+CHANNEL_MODE_ONLY = "only"
+CHANNEL_MODE_EXCEPT = "except"
+CHANNEL_MODES: tuple[str, ...] = tuple(
+    str(option.value)
+    for option in LAYOUT.find("embed_settings/embed_channels/embed_channel_mode").options)
+#: The most channels the list holds: what one Discord channel picker takes.
+EMBED_CHANNELS_MAX = 25
+#: The Discord channel types the list takes, by number: text, voice, announcement, stage,
+#: forum and media (the ones with messages or posts; a thread follows its channel).
+EMBED_CHANNEL_TYPES: tuple[int, ...] = (0, 2, 5, 13, 15, 16)
+#: The refusals of a listed channel, on the panel and the dashboard alike.
+EMBED_CHANNEL_NOT_HERE = "One of those channels is not in this server. Nothing was saved."
+EMBED_CHANNEL_WRONG_TYPE = (
+    "Embed Channels takes channels with messages or posts, not categories. Nothing was saved."
+)
 
 
 def feature_label(key: str) -> str:
@@ -316,6 +337,62 @@ def plain(text: str) -> str:
     return " ".join(lines)
 
 
+# -- Embed Channels ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class EmbedChannels:
+    """Where members may use embeds. ``readable`` False: something is stored that nobody
+    writes, so no channel is allowed until an admin saves the setting again."""
+
+    mode: str = CHANNEL_MODE_ONLY
+    ids: tuple[str, ...] = ()
+    readable: bool = True
+
+    @property
+    def limited(self) -> bool:
+        """Whether any channel is closed to members (nothing listed: none is)."""
+        return bool(self.ids) or not self.readable
+
+    def allows(self, channel_id: Any) -> bool:
+        """Whether members may use embeds in this channel (a thread: ask with its
+        parent's id). Judged by the ids as stored, never by which still exist, so "only
+        these" with every one deleted stays closed."""
+        if not self.readable:
+            return False
+        if not self.ids:
+            return True
+        return (str(channel_id) in self.ids) == (self.mode == CHANNEL_MODE_ONLY)
+
+
+def default_embed_channels() -> dict:
+    """The stored shape with nothing listed: every channel."""
+    return {"mode": CHANNEL_MODE_ONLY, "ids": []}
+
+
+def _is_id(value: Any) -> bool:
+    """Whether a stored list entry is a channel id: digits, as text or as a number."""
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        return False
+    return str(value).isascii() and str(value).isdigit()
+
+
+def read_embed_channels(embed: Any) -> EmbedChannels:
+    """Embed Channels from the ``embed`` section. Never stored, or stored
+    with no ids, is every channel; a shape,
+    a mode or a list entry nobody writes reads as closed (``readable`` False), never as open."""
+    section = embed if isinstance(embed, dict) else {}
+    stored = section.get("channels")
+    if stored is None:
+        return EmbedChannels()
+    ids = stored.get("ids", []) if isinstance(stored, dict) else None
+    mode = stored.get("mode", CHANNEL_MODE_ONLY) if isinstance(stored, dict) else None
+    if (not isinstance(ids, (list, tuple)) or mode not in CHANNEL_MODES
+            or not all(_is_id(i) for i in ids)):
+        return EmbedChannels(readable=False)
+    return EmbedChannels(mode=mode, ids=tuple(dict.fromkeys(str(i) for i in ids)))
+
+
 # -- The section as the bot reads it -------------------------------------------------------
 
 
@@ -330,6 +407,7 @@ def resolve_embed(stored: Any) -> dict:
     out.setdefault("description_limits", {"default_limit": DEFAULT_DESCRIPTION_LIMIT})
     out.setdefault("feature_access", {})
     out.setdefault("free_color_access", False)
+    out.setdefault("channels", default_embed_channels())
     if "enabled" not in stored:
         out["enabled"] = bool(out["role_tier"])
     return out
@@ -357,7 +435,8 @@ class EmbedSavePlan:
     list, a tier's limit, a feature's tiers), never a whole map over another admin's edit.
     ``audit``: one ``(key, old, new)`` per changed top-level key, as every other section's
     save records it. ``added_roles``: role ids this save adds to the mapping (each must be
-    one of the server's). ``auto_enabled``: the save switched Embed creation on, as the
+    one of the server's); ``added_channels`` the channel ids it adds to Embed Channels
+    (the same). ``auto_enabled``: the save switched Embed creation on, as the
     panel's first tier save does. ``notices``: ``(tone, text)`` lines for the page.
     """
 
@@ -365,6 +444,7 @@ class EmbedSavePlan:
     unsets: list[str] = field(default_factory=list)
     audit: list[tuple[str, Any, Any]] = field(default_factory=list)
     added_roles: list[str] = field(default_factory=list)
+    added_channels: list[str] = field(default_factory=list)
     auto_enabled: bool = False
     notices: list[tuple[str, str]] = field(default_factory=list)
 
@@ -425,6 +505,40 @@ def _feature_tiers(value: Any, name: str) -> list[str]:
     return list(value)
 
 
+def _channels(sent: Any, before: Any) -> dict:
+    """A sent Embed Channels value, checked: a known mode and a list of channel ids, each
+    once. What is not sent stays as it was."""
+    name = LAYOUT.label("embed_settings/embed_channels")
+    if not isinstance(sent, dict):
+        raise EmbedSaveRefused(f"{_name(name)} must hold how the list works and its channels.")
+    for key in sent:
+        if key not in ("mode", "ids"):
+            raise _unknown(f"embed.channels.{key}")
+    before = before if isinstance(before, dict) else default_embed_channels()
+    mode = sent.get("mode", before.get("mode", CHANNEL_MODE_ONLY))
+    ids = sent.get("ids", before.get("ids", []))
+    if not isinstance(mode, str) or mode not in CHANNEL_MODES:
+        choices = " or ".join(
+            f'"{label}"' for label in LAYOUT.option_labels(
+                "embed_settings/embed_channels/embed_channel_mode").values())
+        raise EmbedSaveRefused(f"{_name(name)} can only be set to {choices}.")
+    shape = EmbedSaveRefused(f"{_name(name)} must hold a list of channel ids.")
+    if not isinstance(ids, list):
+        raise shape
+    clean: list[str] = []
+    for channel_id in ids:
+        if not _is_id(channel_id):
+            raise shape
+        text = str(channel_id)
+        if text not in clean:
+            clean.append(text)
+    if len(clean) > EMBED_CHANNELS_MAX:
+        raise EmbedSaveRefused(
+            f"{_name(name)} can hold at most {EMBED_CHANNELS_MAX} channels, the same as in the "
+            f"Discord admin panel. Remove some, then save again.")
+    return {"mode": mode, "ids": clean}
+
+
 def tiers_emptied_by(sent: Any, stored: Any) -> list[str]:
     """The tiers a dashboard save of ``embed`` takes from holding a role to holding none,
     in tier order (empty for a save that does not send a valid ``role_tier``; the planner
@@ -445,7 +559,8 @@ def tiers_emptied_by(sent: Any, stored: Any) -> list[str]:
 def plan_dashboard_save(sent: dict, stored: Any, *,
                         tier_color_sets: Any = None) -> EmbedSavePlan:
     """What a dashboard save of the ``embed`` section writes (``sent``: the keys the page
-    sends, ``enabled`` / ``role_tier`` / ``description_limits`` / ``feature_access``;
+    sends, ``enabled`` / ``role_tier`` / ``description_limits`` / ``feature_access`` /
+    ``channels``;
     ``stored``: the section as stored, ``{}`` when the document has none; a stored value
     that is not an object is replaced whole). Raises ``EmbedSaveRefused`` in the panel's
     words for what the panel refuses.
@@ -605,6 +720,22 @@ def plan_dashboard_save(sent: dict, stored: Any, *,
                 plan.sets["embed.feature_access"] = new_access
             plan.audit.append(("embed.feature_access", old_access, new_access))
 
+    # -- Embed Channels (owner ruling 2026-12-29) --------------------------------------------
+    old_channels = old["channels"]
+    new_channels = old_channels
+    if "channels" in sent and sent["channels"] != old_channels:
+        new_channels = _channels(sent["channels"], old_channels)
+        if new_channels != old_channels:
+            if isinstance(raw.get("channels", {}), dict):
+                for leaf, value in new_channels.items():
+                    if (raw.get("channels") or {}).get(leaf) != value:
+                        plan.sets[f"embed.channels.{leaf}"] = value
+            else:
+                plan.sets["embed.channels"] = new_channels
+            had = read_embed_channels({"channels": old_channels}).ids
+            plan.added_channels = [c for c in new_channels["ids"] if c not in had]
+            plan.audit.append(("embed.channels", old_channels, new_channels))
+
     # -- A tier's last role (owner ruling 2026-12-24) ----------------------------------------
     # A save that takes a tier from holding roles to holding none is refused while
     # something still uses the tier AFTER this same save (so one save may remove the uses
@@ -642,7 +773,7 @@ def plan_dashboard_save(sent: dict, stored: Any, *,
     if not isinstance(stored, dict) and (plan.sets or plan.unsets):
         whole = dict(old)
         whole.update(enabled=on, role_tier=new_map, description_limits=new_limits,
-                     feature_access=new_access)
+                     feature_access=new_access, channels=new_channels)
         plan.sets = {"embed": whole}
         plan.unsets = []
     return plan
@@ -650,10 +781,18 @@ def plan_dashboard_save(sent: dict, stored: Any, *,
 
 __all__ = [
     "AUTO_ENABLED_MESSAGE",
+    "CHANNEL_MODES",
+    "CHANNEL_MODE_EXCEPT",
+    "CHANNEL_MODE_ONLY",
     "DEFAULT_DESCRIPTION_LIMIT",
     "DESCRIPTION_LIMIT_MAX",
     "DESCRIPTION_LIMIT_MIN",
+    "EMBED_CHANNELS_MAX",
+    "EMBED_CHANNEL_NOT_HERE",
+    "EMBED_CHANNEL_TYPES",
+    "EMBED_CHANNEL_WRONG_TYPE",
     "EMBED_FEATURES",
+    "EmbedChannels",
     "EmbedSavePlan",
     "EmbedSaveRefused",
     "RETIRED_EMBED_FEATURES",
@@ -665,12 +804,14 @@ __all__ = [
     "TIER_SUBJECT_FEATURE",
     "TIER_SUBJECT_LIMIT",
     "added_tiers_without_roles",
+    "default_embed_channels",
     "feature_left_open",
     "feature_open_refusal",
     "feature_tiers_refusal",
     "feature_label",
     "plain",
     "plan_dashboard_save",
+    "read_embed_channels",
     "resolve_embed",
     "tier_gate_notice",
     "tier_label",
