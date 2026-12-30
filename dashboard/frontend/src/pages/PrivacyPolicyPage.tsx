@@ -27,7 +27,10 @@ import { DashHero } from "../_engine/components/DashHero";
 //
 // Bumped 2026-12-29: a server's staff can name members in its ping settings (Ping Rules and
 // Never Ping), stored by ID in the server's settings.
-const EFFECTIVE_DATE = "December 29, 2026";
+//
+// Bumped 2026-12-30: the technical logs did not name the IP address. The dashboard's activity
+// log (dashboard/_engine/activity.py) writes the visitor's name, ID and IP address.
+const EFFECTIVE_DATE = "December 30, 2026";
 
 export default function PrivacyPolicyPage() {
   const [user, setUser] = useState<User | null>(null);
@@ -129,10 +132,11 @@ export default function PrivacyPolicyPage() {
               cover these.
             </li>
             <li>
-              <strong>Technical logs:</strong> the bot writes log files so we can find and fix
-              faults. They can hold your user ID and name beside something you did, such as joining
-              or leaving a server, also while data collection is paused. Old log files are deleted
-              automatically. Logs are not part of an export or a delete request.
+              <strong>Technical logs:</strong> the bot and the dashboard write log files so we can
+              find and fix faults and protect the service. They can hold your user ID and name
+              beside something you did, such as joining or leaving a server, also while data
+              collection is paused. When you use the dashboard they also hold your IP address. Old
+              log files are deleted automatically. Logs are not part of an export or a delete request.
             </li>
             <li>
               <strong>A short record of what changed in a server</strong> - members joining and

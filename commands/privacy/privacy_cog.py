@@ -139,12 +139,13 @@ class PrivacyCog(commands.Cog):
                 "an embed you posted (an hour and a quarter), and a counter of messages to new accounts\n"
                 "- Your whitelist entry if staff added one, your ID in a server's ping settings if "
                 "staff named you there, admin actions you took (one year), and your privacy choices\n"
-                "- Technical logs, which can hold your ID and name for a limited time"
+                "- Technical logs, which can hold your ID and name, and your IP address when you use the "
+                "dashboard, for a limited time"
             ),
             not_stored_summary=(
                 "- Your general messages or DMs\n"
                 "- Who sent a suggestion while data collection was paused for them\n"
-                "- Personal information (email, IP, location)"
+                "- Your email address or location"
             ),
             toggles=_TOGGLES,
             toggles_intro=(

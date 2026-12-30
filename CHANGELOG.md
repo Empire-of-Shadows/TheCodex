@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased] - 2026-12-30 (the privacy texts name the IP address)
+
+### Fixed
+- **The privacy texts now say that the dashboard's log files hold your IP address.** `/privacy`
+  said it is not stored. When you use the dashboard, its log files hold it beside your name and
+  ID for a limited time. `/privacy`, the Privacy page and the Privacy Policy now say so. What is
+  logged has not changed.
+
 ## [Unreleased] - 2026-12-30 (no more "Original message was deleted")
 
 ### Fixed

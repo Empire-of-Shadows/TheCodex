@@ -269,7 +269,7 @@ export default function PrivacyPage() {
               </li>
               <li>
                 Technical logs, which can hold your ID and name for a limited time, for
-                example when you join or leave
+                example when you join or leave, and your IP address when you use this dashboard
               </li>
               <li>Your login session, while you are signed in to the dashboard</li>
               <li>These choices themselves</li>
@@ -496,7 +496,8 @@ export default function PrivacyPage() {
                 Your login session, until you sign out or it expires.
               </li>
               <li>
-                Technical logs, which can hold your ID and name for a limited time.
+                Technical logs, which can hold your ID and name, and your IP address when you
+                use this dashboard, for a limited time.
               </li>
               <li>
                 Messages already posted in Discord. A suggestion's post, its thread and the
