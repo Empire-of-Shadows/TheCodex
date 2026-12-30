@@ -8,7 +8,8 @@ Three things decide it, asked again on every press:
   announcement type. Only an embed admin may post there or is shown them;
 - Discord's permissions: the member's OWN View Channel and Send Messages in the channel
   (Send Messages in Threads in a thread), and the bot's in any channel but the one the
-  builder is open in (there the post is the interaction's own reply, which needs none).
+  builder is open in (there a post the bot cannot make goes out as the interaction's own
+  reply, which needs none).
 
 A thread counts as the channel it is in for the first two. Everything fails closed: what
 cannot be read is not allowed, and settings that could not be loaded raise, so the caller's
@@ -71,6 +72,22 @@ def rule_id(channel) -> Optional[int]:
     if is_thread(channel):
         return getattr(channel, "parent_id", None)
     return getattr(channel, "id", None)
+
+
+def bot_missing(bot: discord.Permissions, channel, *, embed_links: bool = False) -> list[str]:
+    """The names of what the bot lacks, out of ``bot`` (what it holds in ``channel``), to
+    send a message there itself. ``embed_links``: the message is an embed."""
+    thread = is_thread(channel)
+    voice = getattr(channel, "type", None) in VOICE_TYPES
+    return [
+        label for held, label in (
+            (bot.view_channel, "View Channel"),
+            (bot.send_messages_in_threads if thread else bot.send_messages,
+             "Send Messages in Threads" if thread else "Send Messages"),
+            (bot.connect or not voice, "Connect"),
+            (bot.embed_links or not embed_links, "Embed Links"),
+        ) if not held
+    ]
 
 
 @dataclass(frozen=True)
@@ -162,16 +179,7 @@ class EmbedScope:
         # Members only: an admin may post to an announcement or rules channel this way.
         if not self.admin and not own.use_application_commands:
             return TARGET_NO_COMMANDS.format(channel=name)
-        bot = self.bot_permissions(channel)
-        needs = [
-            label for held, label in (
-                (bot.view_channel, "View Channel"),
-                (bot.send_messages_in_threads if thread else bot.send_messages,
-                 "Send Messages in Threads" if thread else "Send Messages"),
-                (bot.connect or not voice, "Connect"),
-                (bot.embed_links or not embed_links, "Embed Links"),
-            ) if not held
-        ]
+        needs = bot_missing(self.bot_permissions(channel), channel, embed_links=embed_links)
         if needs:
             return TARGET_BOT_CANNOT.format(channel=name, needs=" and ".join(needs))
         return None
@@ -304,5 +312,5 @@ async def channel_refusal(interaction: discord.Interaction) -> Optional[str]:
 __all__ = [
     "EmbedScope", "NAMED_CHANNELS_MAX", "POSTING_TYPES", "TARGET_ANNOUNCEMENT",
     "TARGET_BOT_CANNOT", "TARGET_GONE", "TARGET_NOT_ALLOWED", "TARGET_NO_COMMANDS", "TARGET_NO_SEND",
-    "THREAD_TYPES", "channel_refusal", "embed_scope", "is_thread", "rule_id",
+    "THREAD_TYPES", "bot_missing", "channel_refusal", "embed_scope", "is_thread", "rule_id",
 ]

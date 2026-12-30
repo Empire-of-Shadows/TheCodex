@@ -1263,7 +1263,7 @@ model and layout (no Discord calls), `helpers/embed_builder_flow.py` the presses
   `Features/ce_utilities/embed_channels.py` is the one home of the rules: Embed Channels and the
   announcement rule (the Announcement Channel and every news channel) limit members, never embed
   admins; everyone needs their OWN View Channel and Send Messages there, and the bot its own in any
-  channel but that of the press (that post is the interaction's reply); a voice or stage channel also
+  channel but that of the press (there it falls back to the interaction's reply); a voice or stage channel also
   needs Connect, and a member (not an admin) needs Use Application Commands in another channel,
   or the Channel button would get round a server that denies commands there.
   A thread counts as its parent. `create` asks `channel_refusal` before anything opens; Post asks
@@ -1348,8 +1348,11 @@ model and layout (no Discord calls), `helpers/embed_builder_flow.py` the presses
   the budget: rows 0 and 1 are fixed, Fields and Color are panels in rows 2 to 4.
 - **Part buttons are buttons, not a dropdown**, because a dropdown keeps a pick highlighted and
   cannot be picked twice in a row after its form was cancelled.
-- Post is sent as a followup of the Post press in the channel the builder is open in, and as the
-  bot (`channel.send`, `allowed_mentions` always named) in another one: `_send_new`. Save
+- Post goes out as the bot's ordinary message (`channel.send`, `allowed_mentions` always named) in
+  every channel: `_send_new`. Only in the channel the builder is open in, and only when the bot may
+  not write there (`bot_missing`) or Discord answers 403, is it a followup of the Post press:
+  Discord draws "Original message was deleted" above that one (owner, 2026-12-30). Never fall back
+  on any other failure, it may have landed. Save
   replaces only the first embed of the message, and a Save that changes nothing edits nothing
   and counts nothing.
 - **The one-hour edit right has a 15 minute Save grace** (`SAVE_GRACE_SECONDS` in

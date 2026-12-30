@@ -40,7 +40,13 @@ from typing import Optional
 
 import discord
 
-from Features.ce_utilities.embed_channels import TARGET_GONE, embed_scope, ping_settings, rule_id
+from Features.ce_utilities.embed_channels import (
+    TARGET_GONE,
+    bot_missing,
+    embed_scope,
+    ping_settings,
+    rule_id,
+)
 from Features.ce_utilities.embed_drafts import NEW_SLOT, UNCHANGED, drafts
 from Features.ce_utilities.embed_edit_rights import SAVE_GRACE_SECONDS, edit_rights
 from Features.ce_utilities.embed_switch import embeds_off_notice
@@ -312,12 +318,22 @@ async def _refuse_target(interaction, draft: dict, access: BuilderAccess, proble
 
 
 async def _send_new(interaction, channel, **payload):
-    """Post the finished message: as the reply it has always been in the channel the
-    builder is open in, else as the bot in ``channel``. Both say who may be pinged."""
-    if channel.id == interaction.channel_id:
-        return await interaction.followup.send(wait=True, **payload)
+    """Post the finished message as an ordinary message of the bot in ``channel``.
+
+    In the channel the builder is open in, a bot that may not write there still posts it as
+    the reply to the press, which needs no permission. Only then: Discord draws "Original
+    message was deleted" above a reply to a private builder (owner, 2026-12-30). A 403 means
+    nothing was posted, so the reply that follows it cannot be a second copy; any other
+    failure may have landed and is raised."""
     payload.setdefault("allowed_mentions", discord.AllowedMentions.none())
-    return await channel.send(**payload)
+    if channel.id != interaction.channel_id:
+        return await channel.send(**payload)
+    if not bot_missing(interaction.app_permissions, channel, embed_links="embed" in payload):
+        try:
+            return await channel.send(**payload)
+        except discord.Forbidden as e:
+            logger.info(f"Could not post an ordinary message, so as a reply: {e!r}")
+    return await interaction.followup.send(wait=True, **payload)
 
 
 async def _render(interaction, draft: dict, access: BuilderAccess, *,

@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased] - 2026-12-30 (no more "Original message was deleted")
+
+### Fixed
+- **What you post with `/embed create` no longer carries an "Original message was deleted" line**
+  above it. It now goes out as an ordinary message from the bot. Where the bot may not write in
+  the channel it still posts the old way, so the line can still show there.
+
 ## [Unreleased] - 2026-12-29 (Clone Embed copies Components messages)
 
 ### Fixed
