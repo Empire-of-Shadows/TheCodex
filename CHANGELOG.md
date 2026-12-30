@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased] - 2026-12-29 (Clone Embed copies Components messages)
+
+### Fixed
+- **Clone Embed now also copies Components messages.** It used to say there was no embed to
+  clone. Text, dividers, containers and pictures all come along, and the copy pings nobody.
+
+### Changed
+- **Clone Embed only copies messages TheCodex posted.** It is there to give you your own embed
+  without the "Original message was deleted" line above it, so other bots' messages are refused.
+
 ## [Unreleased] - 2026-12-29 (who may ping whom)
 
 ### Added
