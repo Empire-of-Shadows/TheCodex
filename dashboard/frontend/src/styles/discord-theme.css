@@ -2201,3 +2201,111 @@ a:focus-visible {
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
 }
+
+/* ── Builder on a narrow screen (2027-01-01) ────────────────────────────
+   Three columns need about 1000px. Below that the page scrolls as a whole and shows one
+   part at a time, picked with the tabs (.builder-parts). Wider screens are untouched. */
+
+.builder-parts,
+.builder-narrow-only {
+  display: none;
+}
+
+@media (max-width: 1000px) {
+  .builder-wide-only { display: none; }
+  span.builder-narrow-only { display: inline; }
+  button.builder-narrow-only { display: inline-block; }
+
+  .app-layout--builder {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+  .app-layout--builder .app-header { position: static; }
+  .app-layout--builder .app-header > div { flex-wrap: wrap; min-width: 0; }
+  .app-layout--builder .mode-toggle { flex-wrap: wrap; }
+
+  .builder-parts {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: var(--bg-2);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .builder-parts button {
+    flex: 1;
+    min-height: 44px;
+    padding: 6px 8px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .builder-parts button.active {
+    color: var(--text-1);
+    border-bottom-color: var(--brand-light);
+  }
+  .builder-parts__problem {
+    display: block;
+    font-size: 11px;
+    color: var(--danger);
+  }
+
+  .builder-layout,
+  .builder-layout.simulating {
+    display: block;
+    overflow: visible;
+  }
+  .builder-layout:not(.simulating)[data-part="add"] > :not(.builder-sidebar),
+  .builder-layout:not(.simulating)[data-part="message"] > :not(.builder-canvas-area),
+  .builder-layout:not(.simulating)[data-part="settings"] > :not(.builder-panel),
+  .builder-resize-handle,
+  .canvas-resize-handle {
+    display: none;
+  }
+  .builder-sidebar,
+  .builder-canvas-area,
+  .builder-canvas,
+  .builder-panel {
+    overflow: visible;
+  }
+  .builder-sidebar { border-right: none; }
+  .builder-toolbar { flex-wrap: wrap; }
+  .builder-canvas { padding: 20px 12px; }
+
+  .palette-item { min-height: 44px; }
+  .palette-add { margin-left: auto; }
+
+  /* A finger has no hover: the picked component shows its handle and its delete button, and
+     only the handle holds the page still, so a swipe over the message scrolls. */
+  .component-wrapper .drag-handle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    left: -34px;
+    width: 32px;
+    height: 44px;
+    touch-action: none;
+  }
+  .component-wrapper .delete-btn { width: 32px; height: 32px; font-size: 16px; top: -12px; right: -12px; }
+  .component-wrapper.selected .drag-handle,
+  .component-wrapper.selected .delete-btn { opacity: 1; }
+
+  /* The row sets touch-action inline for the drag; here a swipe over the list must scroll. */
+  .page-tree-item { touch-action: pan-y !important; min-height: 44px; }
+  .page-drag-handle { touch-action: none; padding: 10px 8px; font-size: 16px; }
+  .page-tree-actions button { min-width: 32px; min-height: 36px; }
+}
+
+@media (max-width: 640px) {
+  .app-layout--builder .app-header h1 { display: none; }
+  .app-layout--builder .dc-message { gap: 8px; }
+  .app-layout--builder .dc-message-avatar { width: 28px; height: 28px; font-size: 11px; }
+  /* The name keeps its own line; the buttons sit under it. */
+  .page-tree-item { flex-wrap: wrap; row-gap: 0; }
+  .page-tree-actions { width: 100%; justify-content: flex-end; }
+}

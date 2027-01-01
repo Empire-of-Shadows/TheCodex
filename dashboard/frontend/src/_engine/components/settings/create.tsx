@@ -3,7 +3,7 @@
      python EmpireSystems/tools/sync_dashboard_engine.py
    Drift is enforced by:
      python EmpireSystems/tools/sync_dashboard_engine.py --check */
-import { createContext, useContext, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Channel, Role } from "../../api/types";
 import {
   MAX_NAME_LENGTH,
@@ -16,7 +16,8 @@ import {
  * Create a role or a channel right where it is picked (added 2026-11-20).
  *
  * The dashboard half of the admin panel's inline Create button. A bot opts in by
- * wrapping its settings form in <EntityCreatorProvider>; without one, every
+ * wrapping its settings form in <EntityCreatorProvider> (its value comes from
+ * hooks/usePageCreator.ts); without one, every
  * picker renders exactly as before. Inside one, every ChannelField, RoleField and
  * MultiRoleField grows a Create button unless it passes allowCreate={false}.
  *
@@ -131,14 +132,25 @@ function CreateButton({
   );
 }
 
-type Target = { target: "role" } | { target: "channel"; kinds: CreatableKind[] };
+type Target =
+  | { target: "role" }
+  | {
+      target: "channel";
+      kinds: CreatableKind[];
+      /** The category the form starts on, for a setting whose channel must sit in one. */
+      parentId?: string | null;
+    };
 
 /**
  * The Create control under one picker. Renders nothing outside a provider, or
  * for a channel picker whose accepted types include nothing a bot can create.
  */
 export function CreateEntityControl(
-  props: Target & { onCreated: (id: string) => void },
+  props: Target & {
+    onCreated: (id: string) => void;
+    /** A list setting that is full: no button, and a create that lands now picks nothing. */
+    atLimit?: boolean;
+  },
 ) {
   const creator = useEntityCreator();
   const inputId = useId();
@@ -147,14 +159,29 @@ export function CreateEntityControl(
   const [parentId, setParentId] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<string | null>(null);
+  const [created, setCreated] = useState<{ what: string; picked: boolean } | null>(null);
   // The create request can take seconds (a rate-limit retry waits up to 10 s).
   // Call the LATEST onCreated when it returns, not the one from the render the
   // click happened in, or every edit made meanwhile would be put back. The page's
   // own draft update must be functional too (setDraft(prev => ...)), so a create
-  // that lands after the person moved to another section cannot undo it.
-  const onCreatedRef = useRef(props.onCreated);
-  onCreatedRef.current = props.onCreated;
+  // that lands late cannot undo an edit to another section.
+  const latest = useRef(props);
+  latest.current = props;
+  // A control that is gone (the person moved to another section) has no latest
+  // onCreated: the one it kept holds the old form. It picks nothing then. The role
+  // or channel exists and is in the page's list.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => { shown.current = false; };
+  }, []);
+  /** Pick what was created, unless there is no room or no picker left for it. */
+  const finish = (what: string, id: string) => {
+    if (!shown.current) return;
+    const picked = !latest.current.atLimit;
+    setCreated({ what, picked });
+    if (picked) latest.current.onCreated(id);
+  };
 
   if (!creator) return null;
   const kinds = props.target === "channel" ? props.kinds : [];
@@ -165,7 +192,10 @@ export function CreateEntityControl(
   const start = (kind: CreatableKind | "role") => {
     setOpen(kind);
     setName("");
-    setParentId("");
+    // Only a category the bot can create in: any other could not be sent.
+    const wanted = props.target === "channel" ? props.parentId : null;
+    const usable = creator.abilities?.categories.some((c) => c.id === wanted && c.allowed);
+    setParentId(wanted && usable ? wanted : "");
     setError(null);
     setCreated(null);
   };
@@ -174,11 +204,13 @@ export function CreateEntityControl(
     setError(null);
   };
 
-  if (!open) {
+  // A refusal stays readable when the list filled up meanwhile.
+  if (!open || (props.atLimit && !busy && !error)) {
+    if (props.atLimit && !created) return null;
     return (
       <div className="eos-create">
         <div className="eos-create__row">
-          {props.target === "role" ? (
+          {props.atLimit ? null : props.target === "role" ? (
             <CreateButton label="Create role" blocked={blocked} onClick={() => start("role")} />
           ) : (
             kinds.map((k) => (
@@ -195,7 +227,10 @@ export function CreateEntityControl(
         </div>
         {created && (
           <p className="eos-muted eos-create__note" role="status">
-            Created {created}. Save this section to use it here.
+            Created {created.what}.{" "}
+            {created.picked
+              ? "Save this section to use it here."
+              : "It was not picked, because this setting is at its limit."}
           </p>
         )}
       </div>
@@ -215,16 +250,14 @@ export function CreateEntityControl(
     try {
       if (open === "role") {
         const role = await creator.createRole(check.name);
-        setCreated(`the role ${role.name}`);
-        onCreatedRef.current(role.id);
+        finish(`the role ${role.name}`, role.id);
       } else {
         const channel = await creator.createChannel(
           check.name,
           open,
           showsCategory && parentId ? parentId : null,
         );
-        setCreated(open === "category" ? `the category ${channel.name}` : `#${channel.name}`);
-        onCreatedRef.current(channel.id);
+        finish(open === "category" ? `the category ${channel.name}` : `#${channel.name}`, channel.id);
       }
       setOpen(null);
     } catch (e) {

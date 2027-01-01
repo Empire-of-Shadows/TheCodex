@@ -164,6 +164,7 @@ export function ChannelField({
   description,
   error,
   allowCreate = true,
+  createIn,
 }: {
   label: string;
   value: string | null;
@@ -179,6 +180,8 @@ export function ChannelField({
   error?: string | null;
   /** Inside an EntityCreatorProvider, set false to hide the Create button. */
   allowCreate?: boolean;
+  /** The category a channel created here starts in; the admin can still change it. */
+  createIn?: string | null;
 }) {
   const { channelsFailed } = useContext(PickerStatusContext);
   const types = channelTypes ?? (filterType !== undefined ? [filterType] : undefined);
@@ -225,6 +228,7 @@ export function ChannelField({
         <CreateEntityControl
           target="channel"
           kinds={creatableKinds(types)}
+          parentId={createIn}
           onCreated={(id) => onChange(id)}
         />
       )}
@@ -391,9 +395,10 @@ export function MultiRoleField({
       <p className="eos-muted" style={{ marginTop: 6, marginBottom: 0 }}>
         {selected.size} selected{max !== undefined ? ` / ${max} max` : ""}
       </p>
-      {allowCreate && !disabled && !rolesFailed && !limitReached && (
+      {allowCreate && !disabled && !rolesFailed && (
         <CreateEntityControl
           target="role"
+          atLimit={limitReached}
           onCreated={(id) => onChange([...value.filter((v) => v !== id), id])}
         />
       )}

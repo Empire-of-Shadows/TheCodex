@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import type { ComponentDef } from "../../api/types";
@@ -10,7 +10,7 @@ interface Props {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onDelete: (id: string) => void;
-  emptyMessage?: string;
+  emptyMessage?: ReactNode;
   /** Name of the palette item being dragged, while one is; it marks the board as a target. */
   dragLabel?: string | null;
   /** Where that item lands if released now: the position it takes in the list. Null when
@@ -50,7 +50,12 @@ export default function Canvas({
         <div ref={setNodeRef} className={zoneClass}>
           {components.length === 0 ? (
             <div className={`canvas-empty${landing ? " canvas-empty--over" : ""}`}>
-              {landing ? `Release to add ${dragLabel} here` : emptyMessage || "Drop components here"}
+              {landing ? `Release to add ${dragLabel} here` : emptyMessage || (
+                <>
+                  <span className="builder-wide-only">Drop components here</span>
+                  <span className="builder-narrow-only">Nothing here yet. Add a component under Add.</span>
+                </>
+              )}
             </div>
           ) : (
             <SortableContext items={components.map((c) => c._id)} strategy={verticalListSortingStrategy}>

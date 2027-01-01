@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased] - 2027-01-01 (the builders on a phone)
+
+### Changed
+- **The Guide, Greeting and Board builders on the dashboard now work on a phone.** Their right side
+  was cut off. On a narrow screen the page scrolls and has three tabs: what you can add, the
+  message, and the settings of the part you picked. Press **Add** to put in a new part, and drag a
+  part by its handle to move it. On a wide screen nothing changes.
+
+### Fixed
+- **Creating a role or a channel on the dashboard's settings page no longer undoes other changes.**
+  If you left the setting before Discord answered, the new role or channel still joins the list,
+  but it is not picked for you and nothing else on the page changes.
+
 ## [Unreleased] - 2026-12-30 (publish and recall the guide, the greeting and the info board)
 
 ### Added

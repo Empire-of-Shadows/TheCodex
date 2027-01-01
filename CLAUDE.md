@@ -1523,6 +1523,11 @@ The bot's half:
   the member page (`entitlements.py`), the incidents route, the overview's tiles, strip and rail
   ("No guide is published"). The settings save refuses the greeting's four fields and the whole
   `new_members` section (`_refuse_greeting_writes`).
+- **The builder on a narrow screen** (2027-01-01): up to 1000px `BuilderPage` shows one part at a
+  time behind the `.builder-parts` tabs (`data-part` on `.builder-layout`), by CSS alone at the end of
+  `discord-theme.css`; wider screens are as before. Dragging from the list cannot work there, so a new
+  way to add or move something needs a button too (`builder-narrow-only`). A refusal and **Docs** open
+  the settings part. Pinned by `test_builder_narrow_screen.py`; look at 360 and 390px when changing it.
 - Migration m31 moves the stored switch into this: `--phase before` right before the deploy,
   `--phase after` once the new build runs (it unsets `guide.enabled`). Never the second phase
   first: the old build reads an unset switch as off.

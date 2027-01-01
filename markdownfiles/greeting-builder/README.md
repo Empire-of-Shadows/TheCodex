@@ -48,6 +48,10 @@ You can prepare and publish a message before the other two. If one is missing, j
 - **Docs** - this panel.
 - The counter shows how many blocks you have used. The limit is 10.
 
+**On a phone or a narrow window** the three parts are behind tabs instead: **Add**, **Message** and
+**Edit**. Press **Add** beside a block to put it after the one you have selected, or at the end, and
+drag a selected block by its handle to move it.
+
 **Right panel**
 - Properties for whatever block you have selected: text, button labels, colors,
   what a button does.

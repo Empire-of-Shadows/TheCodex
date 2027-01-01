@@ -22,7 +22,15 @@ export function paletteLabel(dragId: string): string {
   return ITEMS.find((item) => item.type === type)?.label ?? type;
 }
 
-function DraggablePaletteItem({ item }: { item: PaletteItemDef }) {
+interface Props {
+  /** The Add button a narrow screen has on each item, where the message is not beside the
+   *  list and so cannot be dragged to. */
+  onAdd: (type: ComponentType) => void;
+  /** No page to add to yet. */
+  addDisabled?: boolean;
+}
+
+function DraggablePaletteItem({ item, onAdd, addDisabled }: Props & { item: PaletteItemDef }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `palette-${item.type}`,
     data: { fromPalette: true, componentType: item.type },
@@ -38,16 +46,27 @@ function DraggablePaletteItem({ item }: { item: PaletteItemDef }) {
     >
       <span className="icon">{item.icon}</span>
       {item.label}
+      <button
+        type="button"
+        className="btn btn-secondary palette-add builder-narrow-only"
+        aria-label={`Add ${item.label}`}
+        disabled={addDisabled}
+        onClick={() => onAdd(item.type)}
+        onPointerDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
+        Add
+      </button>
     </div>
   );
 }
 
-export default function ComponentPalette() {
+export default function ComponentPalette({ onAdd, addDisabled }: Props) {
   return (
     <div className="palette-section">
       <h3>Components</h3>
       {ITEMS.map((item) => (
-        <DraggablePaletteItem key={item.type} item={item} />
+        <DraggablePaletteItem key={item.type} item={item} onAdd={onAdd} addDisabled={addDisabled} />
       ))}
     </div>
   );

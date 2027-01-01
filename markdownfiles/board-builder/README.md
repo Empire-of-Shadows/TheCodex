@@ -37,6 +37,10 @@ see this" reply.
 
 **Right panel** - properties for whatever block you have selected, and any errors.
 
+**On a phone or a narrow window** the three parts are behind tabs instead: **Add and responses**, **Message** and
+**Edit**. Press **Add** beside a block to put it after the one you have selected, or at the end, and
+drag a selected block by its handle to move it.
+
 ## Building your first board
 
 1. Start on **Board message** and drop a **Container** onto the canvas.

@@ -418,6 +418,9 @@ function movePageInTreeTo(
 
 // ── Local cache types ────────────────────────────────────────────────────
 
+/** The parts a narrow screen switches between. */
+type BuilderPart = "add" | "message" | "settings";
+
 interface GuideCache {
   pages: GuidePage[];
   currentPageId: string | null;
@@ -586,6 +589,16 @@ export default function BuilderPage() {
     same: (a, b) => a.mode === b.mode && a.sig === b.sig && a.step === b.step && a.version === b.version,
   });
   const refusal = refusals.refusal;
+  // A narrow screen shows one part of the builder at a time (the tabs above it); a wide one
+  // shows all three and ignores this.
+  const [part, setPart] = useState<BuilderPart>("message");
+  const partsRef = useRef<HTMLDivElement>(null);
+  // A refusal is drawn in the settings part, so a narrow screen is taken to it.
+  useEffect(() => {
+    if (!refusal) return;
+    setPart("settings");
+    if (partsRef.current?.offsetParent) partsRef.current.scrollIntoView();
+  }, [refusal]);
   const [panelWidth, setPanelWidth] = useState(320);
   const [canvasWidth, setCanvasWidth] = useState(520);
   const [guild, setGuild] = useState<Guild | null>(null);
@@ -1062,6 +1075,26 @@ export default function BuilderPage() {
     setDropIndex(null);
   };
 
+  const insertComponent = (type: ComponentType, landAt: number) => {
+    const comp = newComponent(type);
+    setComponents((prev) => {
+      const copy = [...prev];
+      copy.splice(Math.min(landAt, copy.length), 0, comp);
+      return copy;
+    });
+    setSelectedId(comp._id);
+  };
+
+  // The Add button of a narrow screen: after the picked component, else at the end.
+  const addFromList = (type: ComponentType) => {
+    if (mode === "guide" && !currentPageId) return;
+    const picked = components.findIndex((c) => c._id === selectedId);
+    insertComponent(type, picked === -1 ? components.length : picked + 1);
+    setPart("message");
+    requestAnimationFrame(() =>
+      document.querySelector(".component-wrapper.selected")?.scrollIntoView?.({ block: "center" }));
+  };
+
   const onDragEnd = (event: DragEndEvent) => {
     setActiveDragId(null);
     setDropIndex(null);
@@ -1075,16 +1108,8 @@ export default function BuilderPage() {
 
     if (activeData?.fromPalette) {
       const type = activeData.componentType as ComponentType;
-      const comp = newComponent(type);
       // The same position the landing line showed.
-      const landAt = paletteDropIndex(event, components) ?? components.length;
-
-      setComponents((prev) => {
-        const copy = [...prev];
-        copy.splice(Math.min(landAt, copy.length), 0, comp);
-        return copy;
-      });
-      setSelectedId(comp._id);
+      insertComponent(type, paletteDropIndex(event, components) ?? components.length);
       return;
     }
 
@@ -1840,14 +1865,38 @@ export default function BuilderPage() {
         onDragEnd={onDragEnd}
         onDragCancel={onDragCancel}
       >
+        {!simulating && (
+          <div ref={partsRef} className="builder-parts" role="group" aria-label="Part of the builder">
+            {([
+              ["add", mode === "guide" ? "Add and pages" : mode === "board" ? "Add and responses" : "Add"],
+              ["message", "Message"],
+              ["settings", showDocs ? "Docs" : "Edit"],
+            ] as [BuilderPart, string][]).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                data-part={key}
+                className={part === key ? "active" : ""}
+                aria-pressed={part === key}
+                onClick={() => setPart(key)}
+              >
+                {label}
+                {key === "settings" && errors.length > 0 && (
+                  <span className="builder-parts__problem">needs a fix</span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
         <div
           className={`builder-layout${simulating ? " simulating" : ""}`}
+          data-part={part}
           style={{ "--panel-width": `${panelWidth}px` } as React.CSSProperties}
         >
           {/* Left sidebar */}
           {!simulating && (
             <div className="builder-sidebar">
-              <ComponentPalette />
+              <ComponentPalette onAdd={addFromList} addDisabled={mode === "guide" && !currentPageId} />
               {mode === "guide" && (
                 <PageTreeEditor
                   pages={pages}
@@ -1901,7 +1950,10 @@ export default function BuilderPage() {
               {!simulating && (
                 <button
                   className={`btn ${showDocs ? "btn-primary" : "btn-secondary"}`}
-                  onClick={() => setShowDocs((v) => !v)}
+                  onClick={() => {
+                    setShowDocs((v) => !v);
+                    if (!showDocs) setPart("settings");
+                  }}
                   style={{ fontSize: 12 }}
                 >
                   Docs
@@ -1939,7 +1991,12 @@ export default function BuilderPage() {
                     selectedId={selectedId}
                     onSelect={setSelectedId}
                     onDelete={deleteComponent}
-                    emptyMessage={mode === "guide" && pages.length === 0 ? "Create a page first using the left sidebar" : undefined}
+                    emptyMessage={mode === "guide" && pages.length === 0 ? (
+                      <>
+                        <span className="builder-wide-only">Create a page first using the left sidebar</span>
+                        <span className="builder-narrow-only">Create a page first, under Add and pages</span>
+                      </>
+                    ) : undefined}
                     dragLabel={
                       activeDragId?.startsWith("palette-") && !(mode === "guide" && !currentPageId)
                         ? paletteLabel(activeDragId)

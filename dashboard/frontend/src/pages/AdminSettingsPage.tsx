@@ -23,11 +23,8 @@ import { DashHero } from "../_engine/components/DashHero";
 import { useGuilds, useUnsavedGuard } from "../_engine/components/overview/GuildContext";
 import { formatError } from "../_engine/api/formatError";
 import { PickerStatusProvider } from "../_engine/components/settings/fields";
-import {
-  EntityCreatorProvider,
-  type CreateAbilities,
-  type EntityCreator,
-} from "../_engine/components/settings/create";
+import { EntityCreatorProvider } from "../_engine/components/settings/create";
+import { usePageCreator } from "../_engine/hooks/usePageCreator";
 import {
   asSettingsLayout,
   layoutFeatures,
@@ -289,10 +286,8 @@ export default function AdminSettingsPage() {
   const [rolesFailed, setRolesFailed] = useState(false);
   // Optional. The context column drops the rows it cannot fill.
   const { overview, rereadWyr } = useServerOverview(guildId);
-  // What the bot may create (Create role / Create channel buttons). Null while
-  // loading; on failure every Create button is greyed out with the reason.
-  const [abilities, setAbilities] = useState<CreateAbilities | null>(null);
-  const [abilitiesFailed, setAbilitiesFailed] = useState(false);
+  // The Create role / Create channel buttons. Nothing is saved until the entry is.
+  const creator = usePageCreator("TheCodex", guildId, setChannels, setRoles);
   const [savingSection, setSavingSection] = useState<SettingsSection | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -404,13 +399,6 @@ export default function AdminSettingsPage() {
         setRoles([]);
         setRolesFailed(true);
       });
-
-    setAbilities(null);
-    setAbilitiesFailed(false);
-    api
-      .getCreateAbilities(guildId)
-      .then((a) => setAbilities(a))
-      .catch(() => setAbilitiesFailed(true));
   }, [guildId]);
 
   /** Whether one Save button's values differ from what is saved. */
@@ -591,38 +579,6 @@ export default function AdminSettingsPage() {
     const [section, key] = path.split(".");
     const value = (draft as unknown as Record<string, Record<string, unknown> | undefined>)[section]?.[key];
     return value === true;
-  };
-
-  // Creating a role or channel adds it to the picker lists straight away (the
-  // field then selects it); the abilities are re-read because counts and
-  // categories may have changed. Nothing is saved until the entry is.
-  const refreshAbilities = () => {
-    api
-      .getCreateAbilities(guildId)
-      .then((a) => {
-        setAbilities(a);
-        setAbilitiesFailed(false);
-      })
-      .catch(() => {});
-  };
-  const creator: EntityCreator = {
-    botName: "TheCodex",
-    abilities,
-    abilitiesFailed,
-    createRole: async (name) => {
-      const role = await api.createRole(guildId, name);
-      setRoles((prev) => (prev.some((r) => r.id === role.id) ? prev : [...prev, role]));
-      refreshAbilities();
-      return role;
-    },
-    createChannel: async (name, kind, parentId) => {
-      const channel = await api.createChannel(guildId, name, kind, parentId);
-      setChannels((prev) =>
-        prev.some((c) => c.id === channel.id) ? prev : [...prev, channel],
-      );
-      refreshAbilities();
-      return channel;
-    },
   };
 
   // Embed Settings' tiers and their names, from the layout's Role Tier Mapping entries.

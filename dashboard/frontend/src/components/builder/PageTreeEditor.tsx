@@ -201,6 +201,13 @@ function PageItem({
             ↓
           </button>
           <button
+            className="builder-narrow-only"
+            title="Rename"
+            onClick={(e) => { e.stopPropagation(); setEditValue(page.label); setEditing(true); }}
+          >
+            ✎
+          </button>
+          <button
             title="Edit details"
             onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }}
             style={{ color: expanded ? "var(--dc-blurple)" : undefined }}
