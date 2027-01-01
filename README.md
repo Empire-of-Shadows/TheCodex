@@ -123,11 +123,13 @@ There is no `/guide` command: mention the bot instead.
 ## Getting started
 
 1. [Add TheCodex to your server](https://discord.com/oauth2/authorize?client_id=1372808379000684584).
-2. Run `/admin panel` and switch on the features you want: guide, screening, Daily Questions,
+2. Run `/admin panel` and switch on the features you want: screening, Daily Questions,
    suggestions, announcements, drops.
 3. Build your guide, info board and welcome message on the
    [dashboard](https://codex.eosofficial.club) with the drag-and-drop builder.
-4. Mention the bot with a question to try the guide.
+4. Publish the guide, the info board and the welcome message: members see none of them until
+   you do.
+5. Mention the bot with a question to try the guide.
 
 > [!IMPORTANT]
 > If you turn on auto-kick, whitelist any new account you want to let in first. With auto-kick

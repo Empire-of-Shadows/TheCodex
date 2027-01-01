@@ -139,10 +139,9 @@ def record_success(interaction: Any, feature: str, metric: str) -> bool:
 #:   ``guide.dispatch_guide_interaction``): ``guide:nav`` / ``search`` / ``action`` under
 #:   the metric its press had, once the guide answered it. A click on a closed guide or on
 #:   someone else's (``guide._open_session``) is not counted.
-#: - ``board:action`` for a board reply (``board_actions._handle_reply``, the ``b:r``
-#:   button and a reply picked from ``b:_select``), once it is shown; "no longer set up"
-#:   and "no longer available" are not counted. A channel link never refuses and stays
-#:   on the press.
+#: - ``board:action`` for a board reply and a channel link (``board_actions._handle_reply``
+#:   and ``_handle_channel``, buttons and ``b:_select`` picks alike), once it is shown; "no
+#:   longer set up", "no longer available" and a recalled board are not counted.
 #: - ``greeting:button`` for every greeting button and menu pick except a house
 #:   (``greeting_actions._answered``, called by each handler once its answer is shown);
 #:   "Drops feature is not currently available.", "No rules channel found in this
@@ -198,7 +197,6 @@ SUCCESS_COUNTED_COMMANDS = frozenset({
 
 COMPONENT_FEATURE_MAP: Dict[str, Tuple[str, str]] = {
     # Info Board
-    "b:channel": ("board", "action"),
     "b:_select": ("board", "action"),
     # Help
     "codex:help:category": ("help", "interact"),
@@ -211,7 +209,7 @@ COMPONENT_FEATURE_MAP: Dict[str, Tuple[str, str]] = {
 SUCCESS_COUNTED_COMPONENTS = frozenset({
     "g:nav", "g:back", "g:home", "g:search", "g:channel", "g:role", "g:house",
     "g:_select", "g:_uselect", "g:_sections",
-    "b:r", "b:role", "b:house",
+    "b:r", "b:channel", "b:role", "b:house",
     "gr:open_guide", "gr:server_info", "gr:channel_list", "gr:getting_started",
     "gr:suggest", "gr:browse_drops", "gr:server_rules", "gr:role_info", "gr:house",
     "gr:_select",
@@ -224,12 +222,12 @@ SUCCESS_COUNTED_COMPONENTS = frozenset({
 })
 
 #: Dropdowns whose chosen option can be counted where it succeeds (a role toggle, a house
-#: join, a board reply): such a pick records nothing on the press, any other pick (a
-#: channel link) is counted on the press. The guide's and the greeting's dropdowns are not
+#: join, a board reply, a channel link): such a pick records nothing on the press, any other
+#: pick is counted on the press. The guide's and the greeting's dropdowns are not
 #: here: every pick in them is counted where it was answered (``SUCCESS_COUNTED_COMPONENTS``).
 #: dropdown name -> the option actions counted where they succeed.
 SUCCESS_COUNTED_SELECT_ACTIONS: Dict[str, FrozenSet[str]] = {
-    "b:_select": frozenset({"role", "house", "reply"}),
+    "b:_select": frozenset({"role", "house", "reply", "channel"}),
 }
 
 

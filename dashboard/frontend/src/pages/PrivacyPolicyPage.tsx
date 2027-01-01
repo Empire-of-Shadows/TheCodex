@@ -30,7 +30,11 @@ import { DashHero } from "../_engine/components/DashHero";
 //
 // Bumped 2026-12-30: the technical logs did not name the IP address. The dashboard's activity
 // log (dashboard/_engine/activity.py) writes the visitor's name, ID and IP address.
-const EFFECTIVE_DATE = "December 30, 2026";
+//
+// Bumped 2026-12-31: a server's guide and greeting are drafted and published, and their record
+// names who did each step last. The export holds the member's own. The same goes for the
+// server's info board.
+const EFFECTIVE_DATE = "December 31, 2026";
 
 export default function PrivacyPolicyPage() {
   const [user, setUser] = useState<User | null>(null);
@@ -127,7 +131,11 @@ export default function PrivacyPolicyPage() {
             <li>
               <strong>Your ID in a server's own records:</strong> the server record holds its
               owner's ID. Some records name the staff member who handled them, such as who approved
-              a question or added a whitelist entry. If staff take you off the whitelist, or name
+              a question or added a whitelist entry, and who last drafted, published, recalled or
+              restored a server's guide, greeting or info board, and who last changed the guide or the
+              info board in any way,
+              clearing it included, with the time. That stays until the server's
+              data is deleted, even if the content is cleared. If staff take you off the whitelist, or name
               you in a ping setting, the change history entry for that holds your ID. Pausing data collection and deleting your data do not
               cover these.
             </li>
@@ -314,7 +322,8 @@ export default function PrivacyPolicyPage() {
             The export holds the records described in section 2 that are kept under your account,
             including your join and leave records and any open guide. It does not hold suggestions
             you sent anonymously, because the stored record does not say who sent it, your ID in a
-            server's own records, technical logs or your login session. Your suggestion totals are only in an export for all servers.
+            server's own records (except the steps you took on a guide, greeting or info board, which it
+            does hold), technical logs or your login session. Your suggestion totals are only in an export for all servers.
           </p>
 
           <h3 className="section-title" style={{ fontSize: "1rem" }}>

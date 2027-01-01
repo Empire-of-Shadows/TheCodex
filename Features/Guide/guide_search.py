@@ -196,6 +196,11 @@ class SearchEngine:
 		}
 		logger.info(f"Indexed {len(guild_index)} pages for guild {guild_id}")
 
+	def forget(self, guild_id: int) -> None:
+		"""Drop a server's index, so a search finds nothing of a guide it no longer has."""
+		self.content_index.pop(guild_id, None)
+		self._stats.pop(guild_id, None)
+
 	@staticmethod
 	def _rarity(pages_with_word: int, page_count: int) -> float:
 		"""What a word is worth: more the fewer pages use it."""

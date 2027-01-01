@@ -6,7 +6,9 @@ import aiohttp
 import discord
 from startup.bot import bot, TOKEN, s
 from storage.discord import GuildSnapshotService
+from storage.error_text import describe_error
 from storage.settings.config_manager import get_config, GuildConfig, greeting_is_on, whitelist_is_on
+from Features.NewMembers.greeting_store import read_greeting
 from storage.settings.collections import db_manager
 from storage.settings.config_manager import get_guild_config_manager
 from storage.log import get_logger
@@ -808,11 +810,16 @@ class GuildEventHandler:
             except Exception as e:
                 self.logger.error(f"Error sending greeting message: {e}\n")
 
-    async def send_greeting_message(self, member: discord.Member, avatar_url: str = None) -> bool:
+    async def send_greeting_message(self, member: discord.Member, avatar_url: str = None,
+                                    components: dict = None) -> bool:
         """Send enhanced greeting message using Discord components v2 through discord.py
 
+        Posts the published greeting, read from the database for each send, so a greeting
+        published or recalled a moment ago counts at once. ``components`` is what to post
+        instead: the panel's Test Greeting hands in what the admin is working on.
+
         Returns True only when the greeting was actually posted, False on every
-        path that logs and skips (no channel, channel gone, no greeting saved,
+        path that logs and skips (no channel, channel gone, no greeting published,
         Discord refusing the send). The member-join callers ignore the result; the
         panel's Test Greeting reads it, so it no longer reports a send that never
         happened.
@@ -846,10 +853,18 @@ class GuildEventHandler:
             member_number = analytics['basic_stats']['human_members']  # This now uses accurate human count
 
             # Render greeting message from JSON builder config
-            greeting_components = guild_config.new_members.get("greeting_components")
+            greeting_components = components
+            if greeting_components is None:
+                try:
+                    greeting_components = (await read_greeting(member.guild.id)).live
+                except Exception as e:
+                    self.logger.error(
+                        f"[GREETING] The greeting of guild {member.guild.id} could not be read "
+                        f"({describe_error(e)}) - skipping greeting message for {member}")
+                    return False
             if not greeting_components:
                 self.logger.warning(
-                    f"[GREETING] No greeting_components configured for guild {member.guild.id} - skipping greeting message for {member}"
+                    f"[GREETING] No greeting published for guild {member.guild.id} - skipping greeting message for {member}"
                 )
                 return False
 

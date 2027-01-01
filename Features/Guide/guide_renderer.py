@@ -31,7 +31,6 @@ from Features.Guide.guide_actions import (
 	CUSTOM_ID_SECTIONS,
 )
 from Features.Guide.guide_sessions import SESSION_TTL_SECONDS
-from Features.Guide.guide_switch import GUIDE_SWITCHED_OFF_NOTICE
 from Features.NewMembers.joining_responses import joining_responses
 from utils.component_builders import (
 	resolve_color,
@@ -43,6 +42,9 @@ from utils.component_builders import (
 from storage.log import get_logger
 
 logger = get_logger("GuideRenderer")
+
+#: On an open guide's next click once the server has no published guide any more.
+GUIDE_NOT_AVAILABLE = "The server guide is not available right now."
 
 _STYLE_MAP = {
 	"primary":   discord.ButtonStyle.primary,
@@ -190,17 +192,18 @@ class GuideRenderer:
 
 	@classmethod
 	def render_closed(
-		cls, guide_data: Optional[Dict[str, Any]] = None, *, switched_off: bool = False,
+		cls, guide_data: Optional[Dict[str, Any]] = None, *, not_published: bool = False,
 	) -> discord.ui.LayoutView:
 		"""The card a guide message turns into when it closes. Nothing to click.
-		``switched_off``: it closed because the guide is off, so no mention opens it again."""
+		``not_published``: it closed because the server has no published guide any more, so
+		no mention opens it again."""
 		# No support link here: the guide is the server's own, and the bot's support server
 		# cannot answer a question about it (owner, 2026-12-26).
 		layout = discord.ui.LayoutView(timeout=None)
 		container = discord.ui.Container(
 			discord.ui.TextDisplay("## 📖 Guide closed"),
 			discord.ui.TextDisplay(
-				GUIDE_SWITCHED_OFF_NOTICE if switched_off else
+				GUIDE_NOT_AVAILABLE if not_published else
 				f"This guide closed after {SESSION_TTL_SECONDS // 60} minutes without use. "
 				"Mention me to open it again."
 			),

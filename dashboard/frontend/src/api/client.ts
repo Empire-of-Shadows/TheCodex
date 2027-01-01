@@ -4,7 +4,6 @@ import type {
   GuideData,
   GreetingData,
   BoardData,
-  BoardPosted,
   UserActivity,
   UserEntitlements,
   GuildOverview,
@@ -27,6 +26,7 @@ import type {
 } from "./types";
 import { apiFetch, apiUrl } from "../_engine/api/http";
 import { asHistoryCounts, asHistoryFeatures, asHistoryName } from "../_engine/api/history";
+import { publishingRoutes } from "../_engine/api/publishingRoutes";
 import { fetchGuildsPreferring, refreshSessionGuilds } from "../_engine/api/freshnessRoutes";
 import type { CreateAbilities } from "../_engine/components/settings/create";
 import type { CreatableKind } from "../_engine/components/settings/names";
@@ -97,37 +97,12 @@ export const api = {
   getGuildOverview: (guildId: string) =>
     apiFetch<GuildOverview>(`/api/guilds/${guildId}/overview`),
 
-  // `locked`: the lock line while the Guide (or, for the greeting, New Members
-  // Processing) is off, when the builder cannot save; null when unlocked (round E2).
-  // `starter`: the server has no guide of its own, so this is the starter guide the bot
-  // serves its members, not stored until someone saves it.
-  getGuide: (guildId: string) =>
-    apiFetch<{ guide_data: GuideData | null; starter?: boolean; locked?: string | null }>(`/api/guilds/${guildId}/guide`),
-  putGuide: (guildId: string, guide_data: GuideData) =>
-    apiFetch<{ ok: boolean; guide_data: GuideData }>(`/api/guilds/${guildId}/guide`, {
-      method: "PUT",
-      body: JSON.stringify({ guide_data }),
-    }),
-
-  getGreeting: (guildId: string) =>
-    apiFetch<{ greeting_data: GreetingData | null; locked?: string | null }>(
-      `/api/guilds/${guildId}/greeting`,
-    ),
-  putGreeting: (guildId: string, greeting_data: GreetingData) =>
-    apiFetch<{ ok: boolean }>(`/api/guilds/${guildId}/greeting`, {
-      method: "PUT",
-      body: JSON.stringify({ greeting_data }),
-    }),
-
-  getBoard: (guildId: string) =>
-    apiFetch<{ board_data: BoardData | null; posted: BoardPosted | null }>(
-      `/api/guilds/${guildId}/board`,
-    ),
-  putBoard: (guildId: string, board_data: BoardData) =>
-    apiFetch<{ ok: boolean }>(`/api/guilds/${guildId}/board`, {
-      method: "PUT",
-      body: JSON.stringify({ board_data }),
-    }),
+  // Drafted, published and recalled (2026-12-31): the engine's routes of `routers/builder.py`,
+  // used through its `usePublishing`.
+  guideItem: (guildId: string) => publishingRoutes<GuideData>(guildId, "guide"),
+  greetingItem: (guildId: string) => publishingRoutes<GreetingData>(guildId, "greeting"),
+  /** Published AND posted: its item also carries the channel pick and the message buttons. */
+  boardItem: (guildId: string) => publishingRoutes<BoardData>(guildId, "board"),
 
   validateGuide: (data: GuideData) =>
     apiFetch<{ valid: boolean; error: string | null }>("/api/validate/guide", {

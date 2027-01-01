@@ -16,6 +16,7 @@ export type {
 } from "../_engine/api/types";
 // Also needed in local scope below - a `export type {...}` re-export does not bind.
 import type { Channel, FeatureStatus, PanelRole, Role } from "../_engine/api/types";
+import type { PublishingState } from "../_engine/api/publishingRoutes";
 import type { HistoryCount, HistoryFeature, HistoryName } from "../_engine/api/history";
 
 export interface User extends SessionUser {
@@ -323,16 +324,29 @@ export interface DropsOverview {
 }
 
 export interface ContentDoc {
+  /** One is published. A draft never counts. */
   exists: boolean;
   /** Guide pages, private responses, or 1/0 for the greeting. */
   count: number;
+  /** The guide and the greeting: the last publish or restore. */
   updated_at: string | null;
   updated_by: string | null;
 }
 
+/** `exists`: one is published. `count` and the stamp are of the layout that waits when none is;
+ *  the stamp is who last saved it and when. */
+export interface BoardContent extends ContentDoc {
+  state: PublishingState;
+  /** Where it stands in a few words, for example "Recalled" or "Published but not posted". */
+  status: string;
+  /** Only while the published board is posted. */
+  posted_channel_id: string | null;
+  posted_at: string | null;
+}
+
 export interface ContentOverview {
   guide: ContentDoc;
-  board: ContentDoc & { posted_channel_id: string | null; posted_at: string | null };
+  board: BoardContent;
   greeting: ContentDoc;
 }
 
@@ -418,9 +432,9 @@ export interface OverviewLabels {
   whitelisted_members: string;
   board_last_saved: string;
   tracked_posts: string;
-  /** What the Guide reads while the server has stored no guide of its own. */
-  guide_starter: string;
-  /** What Greeting Messages reads while its channel is set but no message is saved. */
+  /** What the Guide reads while none is published. */
+  no_guide: string;
+  /** What Greeting Messages reads while its channel is set but no greeting is published. */
   no_greeting_message: string;
 }
 
@@ -574,12 +588,6 @@ export interface BoardData {
   accent_color?: string | number;
   components: ComponentDef[];
   responses?: BoardResponse[];
-}
-
-/** Where the board is currently posted (read-only; posting stays with the bot). */
-export interface BoardPosted {
-  channel_id: string | null;
-  message_id: string | null;
 }
 
 /** What a board button or option does. Mirrors board_actions.VALID_ACTIONS. */
@@ -755,7 +763,6 @@ export interface BoostSection {
 }
 
 export interface GuideSection {
-  enabled: boolean;
   channel_id: string | null;
 }
 

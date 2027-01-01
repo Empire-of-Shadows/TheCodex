@@ -5,7 +5,8 @@ mentioning the bot, and they get a menu they can click through: rules, channel
 explanations, FAQs, role info, whatever you want to put in it.
 
 This builder is where you create that handbook. You drag blocks onto a page,
-type your text, and press Save. No file editing, no code.
+type your text, save it as a draft, and publish it when it is ready. No file
+editing, no code.
 
 ## The big idea: pages inside pages
 
@@ -37,9 +38,20 @@ the pages.
 - **Accent** - the color of the stripe down the left edge of your guide.
 - **Import JSON / Export JSON** - save a backup to your computer, or load one back
   in. Handy for copying a guide between servers.
-- **Save** - writes your guide to the bot. It stays greyed out until you have
-  changes, and it will not let you save while there are errors. A server with no guide of
-  its own opens with the starter guide, and there you can save it as it is.
+- **Save draft** - keeps your work with the bot. Members do not see it until you publish
+  it. It stays greyed out until you have changes, and it will not let you save while there
+  are errors.
+- **Under the top bar** - what members see right now, who did the last step, and the buttons
+  that change it:
+  - **Publish** - members get the saved draft. It waits while you have unsaved changes, so what
+    goes live is always what you see here.
+  - **Recall** - members no longer get the guide. It is kept.
+  - **Restore last published** - brings the recalled guide back.
+  - **Clear** - removes every saved version for good. A published guide has to be recalled first.
+- If somebody else changes the guide while you work, nothing is overwritten. Your work stays on
+  the page, and you can load the latest version.
+- A server with nothing saved opens with a starter guide. Publish it as it is, or edit it and
+  save it as a draft.
 
 **Left sidebar**
 - **Components** - the blocks you can drag onto the page.
@@ -59,7 +71,7 @@ the pages.
 - Properties for whatever block you have selected: text, button labels, colors,
   where a button goes.
 - Below that, any problems with your guide. Fix everything listed here and the
-  Save button turns back on.
+  Save draft button turns back on.
 
 ## Building your first guide
 
@@ -71,15 +83,15 @@ the pages.
 4. Add more pages the same way. Drag a page onto another page in the tree to nest
    it inside.
 5. Hit **Preview** and click through it as a member would.
-6. Hit **Save**.
+6. Hit **Save draft**, then **Publish**.
 
-Members see the change immediately the next time they open the guide.
+Members see the change the next time they open the guide.
 
 ## Keyboard shortcuts
 
 | Keys | What it does |
 |---|---|
-| `Ctrl` + `S` | Save |
+| `Ctrl` + `S` | Save the draft |
 | `Ctrl` + `D` | Duplicate the selected block |
 | `Delete` | Remove the selected block |
 | `Esc` | Deselect |
@@ -88,10 +100,10 @@ Members see the change immediately the next time they open the guide.
 
 - **Short pages beat long pages.** If a page needs a lot of scrolling, split it
   into child pages and let people pick what they need.
-- **Preview before saving.** It is the fastest way to catch a button that points
+- **Preview before publishing.** It is the fastest way to catch a button that points
   at the wrong place.
 - **Export a backup** before a big rewrite. If you do not like the result, import
-  the old file and save.
+  the old file, save the draft and publish it.
 - **Write for someone who joined five minutes ago.** They do not know your
   in-jokes, channel names, or role hierarchy yet.
 

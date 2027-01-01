@@ -1,5 +1,5 @@
 """
-Board Store - DB CRUD for the board_content collection.
+Board Store - reads of the board_content collection.
 
 One document per guild per board. ``board_id`` is always "main" today; it exists
 so a second board per guild is an additive change later rather than a storage
@@ -8,56 +8,59 @@ redo.
 Document shape:
     {
       guild_id: "123", board_id: "main",
-      channel_id: "456", message_id: "789",     # where it is currently posted
-      board_data: {
+      board_data: {                             # what is published; absent otherwise
         accent_color: "#4D0EB3",
         components: [ ... ],                    # the static message
         responses: [ { id, label, accent_color?, components: [...] } ]
       },
+      board_draft, board_last_published,        # the same shape
+      board_publishing,                         # who did the last steps, and the version
+      channel_id: "456", message_id: "789",     # where it is posted, or was last
+      posted_at,
+      old_messages: [ { channel_id, message_id } ],   # still to be deleted
       updated_at, updated_by
     }
+
+Nothing is written here: the content by ``storage.publishing`` (``storage/settings/
+publishing.py`` names its fields), the place by ``board_posting.py``.
 """
 
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from storage import publishing
+from storage.publishing import Item
 from storage.settings.collections import db_manager
-from storage.log import get_logger
+from storage.settings.publishing import BOARD, BOARD_COLLECTION, BOARD_ID, board_key
 
-logger = get_logger("BoardStore")
 
-DEFAULT_BOARD_ID = "main"
+def board_documents() -> Any:
+    """The raw collection the board is stored in."""
+    return db_manager.get_collection_manager(BOARD_COLLECTION).collection
 
 
 class BoardStore:
-    """Manages board_content documents in MongoDB."""
-
-    def __init__(self):
-        self._collection_key = "board_content"
+    """Reads board_content documents."""
 
     @property
     def _col(self):
-        return db_manager.get_collection_manager(self._collection_key)
-
-    @staticmethod
-    def _key(guild_id: int, board_id: str = DEFAULT_BOARD_ID) -> Dict[str, str]:
-        """Build the document key. guild_id is stored in canonical string form."""
-        return {"guild_id": str(guild_id), "board_id": board_id}
-
-    # ── Reads ────────────────────────────────────────────────────────────────
+        return db_manager.get_collection_manager(BOARD_COLLECTION)
 
     async def get_document(
-        self, guild_id: int, board_id: str = DEFAULT_BOARD_ID
+        self, guild_id: int, board_id: str = BOARD_ID
     ) -> Optional[Dict[str, Any]]:
         """Get the full document, including where the board is posted."""
-        return await self._col.find_one(self._key(guild_id, board_id))
+        return await self._col.find_one({"guild_id": str(guild_id), "board_id": board_id})
 
     async def get_board(
-        self, guild_id: int, board_id: str = DEFAULT_BOARD_ID
+        self, guild_id: int, board_id: str = BOARD_ID
     ) -> Optional[Dict[str, Any]]:
-        """Get just the board layout data. Returns None if this guild has no board."""
+        """The published board, exactly what members are served. None when none is published."""
         doc = await self.get_document(guild_id, board_id)
-        return doc.get("board_data") if doc else None
+        return doc.get(BOARD.live) if doc else None
+
+    async def read_item(self, guild_id: int) -> Item:
+        """The board with its draft and its recalled copy. A failed read raises."""
+        return await publishing.read(board_documents(), board_key(guild_id), BOARD)
 
     @staticmethod
     def find_response(board_data: Dict[str, Any], response_id: str) -> Optional[Dict[str, Any]]:
@@ -70,78 +73,6 @@ class BoardStore:
     @staticmethod
     def list_responses(board_data: Dict[str, Any]) -> List[Dict[str, Any]]:
         return list(board_data.get("responses") or [])
-
-    # ── Writes ───────────────────────────────────────────────────────────────
-
-    async def save_board(
-        self,
-        guild_id: int,
-        board_data: Dict[str, Any],
-        updated_by: int,
-        board_id: str = DEFAULT_BOARD_ID,
-    ) -> bool:
-        """Save (upsert) a board's layout.
-
-        Deliberately does NOT touch channel_id / message_id: editing the layout
-        must not lose track of where the board is already posted.
-        """
-        try:
-            await self._col.update_one(
-                self._key(guild_id, board_id),
-                {"$set": {
-                    "guild_id": str(guild_id),
-                    "board_id": board_id,
-                    "board_data": board_data,
-                    "updated_at": datetime.now(timezone.utc),
-                    "updated_by": str(updated_by),
-                }},
-                upsert=True,
-            )
-            logger.info(f"Board saved for guild {guild_id} by user {updated_by}")
-            return True
-        except Exception as e:
-            logger.error(f"Failed to save board for guild {guild_id}: {e}", exc_info=True)
-            return False
-
-    async def set_posted_message(
-        self,
-        guild_id: int,
-        channel_id: Optional[int],
-        message_id: Optional[int],
-        board_id: str = DEFAULT_BOARD_ID,
-    ) -> bool:
-        """Record where the board is currently posted.
-
-        Pass None/None to forget the posted message (used when the stored message
-        turns out to be gone).
-        """
-        try:
-            await self._col.update_one(
-                self._key(guild_id, board_id),
-                {"$set": {
-                    "channel_id": str(channel_id) if channel_id else None,
-                    "message_id": str(message_id) if message_id else None,
-                    "posted_at": datetime.now(timezone.utc) if message_id else None,
-                }},
-            )
-            return True
-        except Exception as e:
-            logger.error(
-                f"Failed to record posted board message for guild {guild_id}: {e}",
-                exc_info=True,
-            )
-            return False
-
-    async def delete_board(self, guild_id: int, board_id: str = DEFAULT_BOARD_ID) -> bool:
-        """Delete a guild's board."""
-        try:
-            result = await self._col.delete_one(self._key(guild_id, board_id))
-            deleted = result.deleted_count > 0 if hasattr(result, "deleted_count") else bool(result)
-            logger.info(f"Board deleted for guild {guild_id}: {deleted}")
-            return deleted
-        except Exception as e:
-            logger.error(f"Failed to delete board for guild {guild_id}: {e}", exc_info=True)
-            return False
 
 
 # Global instance

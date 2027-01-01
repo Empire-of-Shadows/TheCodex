@@ -48,6 +48,16 @@ function sourceLabel(source: string): string {
   return `From ${source}`;
 }
 
+/** The stored actions that do not read as words. Every other one is shown as it is stored. */
+const ACTION_WORDS: Record<string, string> = {
+  board_message_update: "update message",
+  board_message_remove: "remove message",
+};
+
+function actionWords(action: string): string {
+  return ACTION_WORDS[action] ?? action;
+}
+
 function formatValue(v: unknown): string {
   if (v === null || v === undefined) return "-";
   if (typeof v === "boolean") return v ? "true" : "false";
@@ -338,7 +348,7 @@ export default function AdminAuditLogPage() {
                         <td>{e.source}</td>
                         <td title={e.section}>{historySection(e)}</td>
                         <td title={e.key}>{e.setting_label ?? <code>{e.key}</code>}</td>
-                        <td>{e.action}</td>
+                        <td title={e.action}>{actionWords(e.action)}</td>
                         <td><code>{formatValue(e.old_value)}</code></td>
                         <td><code>{formatValue(e.new_value)}</code></td>
                       </tr>

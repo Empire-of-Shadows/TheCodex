@@ -1,0 +1,55 @@
+/* VENDORED from dashboard_engine/ - DO NOT EDIT HERE.
+   Edit the master at EmpireSystems/dashboard_engine/ and run:
+     python EmpireSystems/tools/sync_dashboard_engine.py
+   Drift is enforced by:
+     python EmpireSystems/tools/sync_dashboard_engine.py --check */
+/* The state line, the buttons and the notices of content that is drafted, published and
+   recalled (components/publishing/PublishingBar.tsx, 2026-12-31). The .btn and .alert boxes are
+   the bot theme's. Requires eos-tokens.css to be loaded first. */
+.eos-publishing {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--eos-border-subtle);
+}
+.eos-publishing__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.eos-publishing__state {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.eos-publishing p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.eos-publishing .eos-publishing__last,
+.eos-publishing .eos-publishing__note {
+  color: var(--eos-fg-muted);
+  overflow-wrap: anywhere;
+}
+.eos-publishing__note {
+  margin-top: 4px;
+}
+.eos-publishing__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.eos-publishing > .alert {
+  margin: 8px 0 0;
+}
+.eos-publishing > .alert > * + * {
+  margin-top: 8px;
+}
+.eos-publishing__own {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.eos-publishing__own select {
+  max-width: 100%;
+}

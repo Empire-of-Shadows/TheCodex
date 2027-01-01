@@ -143,9 +143,8 @@ TheHost's; unset means every house press reads as unavailable.
   its reason in `test_panel_enable_permissions.py`, which fails otherwise. Every permission
   text the panel shows is pinned by `test_permission_adoption_parity.py` against a fixture
   recorded before the manifest (never hand-edit it); a deliberate change is an entry in
-  `permission_parity_approved.json` with its reason. The Guide menu's Enable / Disable
-  button (round E1, 2026-12-22; the `guide_enabled` dropdown is gone) carries
-  `permission_feature="guide"` and `GuideActions.get_enabled` / `set_enabled`; its channel
+  `permission_parity_approved.json` with its reason. The Guide menu has no switch since
+  2026-12-30 (publishing replaced it, see "Publishing" below); its channel
   is not checked. The dashboard reads the same
   manifest (2026-12-21, `dashboard/routers/settings.py` `_refuse_unusable`): every
   switch the panel re-checks, the Tag Tracker, Boost Tracker, Updates & Drops and Member
@@ -165,10 +164,10 @@ TheHost's; unset means every house press reads as unavailable.
   tracker, Tag Tracker and Boost Tracker; the greeting has none since round E2, an unset
   Greeting Channel is simply off). Locks are the manifest's
   `SettingsLock`s (`storage/settings/permissions.py`), drawn on a menu through
-  `permission_lock` (WYR groups, Member Suggestions, New Members, Updates & Drops, Guide)
+  `permission_lock` (WYR groups, Member Suggestions, New Members, Updates & Drops)
   and read by the drops and tracker flows (`PanelFlow.lock_text`); while the master switch
-  is off a CHANGE to its settings (picking, switching a sub-switch on, the Greeting
-  Builder and Guide uploads) is refused "Setting Locked", and the switch itself stays
+  is off a CHANGE to its settings (picking, switching a sub-switch on) is refused
+  "Setting Locked", and the switch itself stays
   usable (on the dashboard menus and View Status stay usable too; on the panel they are
   hidden since round F1, below). **No dead ends** (round E3, 2026-12-22, review fix reported to
   the owner): a lock never refuses a REDUCTION, so a sub-switch saved on can be switched
@@ -188,9 +187,11 @@ TheHost's; unset means every house press reads as unavailable.
   are enabled, hide their settings"; `PERMISSION_LOCK_HIDES = True` in
   `admin/settings/bindings.py`): a locked menu drawn while its feature is off shows only
   its description, notes, Enable and Done; every child (settings, View Status, the
-  greeting Test, Browse Whitelist, sub-menus) comes back when Enable is pressed. One
-  thing stays: the child holding the master switch (Updates & Drops keeps the Drops
-  Channel screen, which holds its Enable). The engine would also keep a saved setting that
+  greeting Test, Browse Whitelist, sub-menus) comes back when Enable is pressed. Two
+  things stay: the child holding the master switch (Updates & Drops keeps the Drops
+  Channel screen, which holds its Enable) and the Greeting Message Builder (owner ruling
+  2026-12-30: preparing content is not locked, and Recall and Clear always work; the node
+  names the master switch in `permission_switch`, which the engine never locks or hides). The engine would also keep a saved setting that
   keeps the master switch from being ready (round E3's causes, found through the node's
   `permission_setting` / `permission_switch`); under round F2 codex has none, so nothing
   else stays. A pick from a page drawn while the
@@ -206,13 +207,11 @@ TheHost's; unset means every house press reads as unavailable.
   `LockedSettings` from the layout (one per run of values under a lock; a group whose
   every value is locked goes inside it), and the page passes `hides` to it (pinned by
   `test_round_f1_codex.py` and `test_settings_layout.py`).
-  The dashboard's Greeting and Guide builders are locked the same way since round E2
-  (`builder_lock_text` / `_refuse_while_locked` in `dashboard/routers/builder.py`: GET
-  answers `locked`, a PUT while the feature is off is the engine's 422 "Setting Locked" in
-  the lock's words); since round F2 `BuilderPage.tsx` draws only that line while locked
-  (no builder, no accent or import controls, shortcuts dead; pinned by
-  `test_round_e2_codex.py`).
-  Embed Settings, Announcements, Suggestions, the Info Board and Panel Access have no lock.
+  The dashboard's builders have no lock (since 2026-12-31, the ruling above): the Greeting
+  builder says instead that a published greeting is not sent while New Members Processing is
+  off or no Greeting Channel is set (pinned by `test_round_e2_codex.py`).
+  Embed Settings, Announcements, Suggestions, the Guide, the Info Board and Panel Access have
+  no lock.
   The dashboard reads the same: `GET /guilds/{id}/switch-readiness` (the engine's
   `add_switch_readiness_route`, read gate) feeds `ReadySwitch` / `LockedSettings` /
   `useSwitchReadiness` on `AdminSettingsPage.tsx` (every manifest switch is drawn with its
@@ -224,9 +223,7 @@ TheHost's; unset means every house press reads as unavailable.
   dashboard's channel-first rules and its `_requirement_errors` are gone (the last, the
   Whitelist `Required`, went in round E2), and saving the first WYR channel no longer switches WYR on
   (`_FEATURE_AUTO_ENABLE` no longer lists it; the skip-first-post offer appears when the
-  first channel is picked while WYR is on). The Guide defaults OFF on new servers
-  (`_default_guide`, `GuideActions.get_enabled`, the runtime and the overview read a
-  missing key as off); stored documents are not touched by the code. Auto-Kick is "Auto-Kick
+  first channel is picked while WYR is on). Auto-Kick is "Auto-Kick
   New Accounts" in the panel, the manifest and the dashboard, described "Kicks accounts
   younger than the Account Age Requirement." Panel wording changes are approved entries
   (classes f, g, h, reason "owner ruling 2026-12-22"; round E3 adds (j), the New Members
@@ -243,7 +240,8 @@ TheHost's; unset means every house press reads as unavailable.
   clears it; the bot ignores unset settings"). The Greeting Messages and Whitelist System
   switches are gone (`new_members.greeting_enabled` / `whitelist_enabled`: no default, no
   `from_dict` field, no panel option, no dashboard toggle). The greeting runs exactly while
-  New Members Processing is on AND a Greeting Channel is set; the whitelist (the Auto-Kick
+  New Members Processing is on AND a Greeting Channel is set (and, since 2026-12-30, a greeting
+  is published: with none, nothing is sent); the whitelist (the Auto-Kick
   bypass, the role on join, `/whitelist`'s role, the hourly cleanup's incidents, the panel
   removal; the command's role since 2026-12-29, the entry itself is always saved) exactly
   while Processing is on AND a Whitelist Role is set: an id, or a
@@ -386,8 +384,8 @@ TheHost's; unset means every house press reads as unavailable.
   refusal under the site's feature so the admin sees it; the member's words do not change.
   A switch saved OFF closes the incidents of every feature it switches off, since an off
   feature does not run: the engine does it from the manifest (2026-12-21,
-  `Manifest.incidents_cleared_by_switch`) for the `permission_switch` options, the Guide
-  and New Members menus' Disable (the engine toggle's `clear_node_incident`), and the Tag Tracker flow's Disable (`PanelFlow.forget_switched_off`); the
+  `Manifest.incidents_cleared_by_switch`) for the `permission_switch` options, the
+  New Members menu's Disable (the engine toggle's `clear_node_incident`), and the Tag Tracker flow's Disable (`PanelFlow.forget_switched_off`); the
   bot-owned `admin/actions/switch_incidents.py` is retired. The dashboard's save does the
   same through the dashboard engine's `clear_incidents_after_save` (2026-12-21, the
   dashboard round; its own `_clear_switched_off_incidents` is retired), pinned to the
@@ -444,9 +442,10 @@ TheHost's; unset means every house press reads as unavailable.
   hands out fails closed when the role list or the bot's place cannot be read (a role
   tied with the bot's top role is accepted, Discord's lower-id tie-break). The board and
   guide builder (`routers/builder.py`) refuses role buttons through `judge_role_buttons`
-  (`storage/settings/role_buttons.py`, 2026-12-26), the one judgement the panel's Guide and
-  Info Board uploads ask too (`admin/actions/role_button_uploads.py`, the admin engine's
-  `upload_check`), so never add a role rule to one side only; a new upload that can hold a
+  (`storage/settings/role_buttons.py`, 2026-12-26), the one judgement the panel asks too
+  (`admin/actions/role_button_uploads.py`: for the Guide and the Info Board
+  before a Publish or a Restore, against what is published; on a draft the same check only
+  warns), so never add a role rule to one side only; a new upload that can hold a
   role button must carry the check (`test_role_button_uploads.py` fails otherwise); the panel's refusal carries the Grant
   permissions link exactly when the dashboard's 422 has a `grant_url`, with the same address
   (`test_role_button_upload_grant_link.py`) (the guard's assign rules for features `board` / `guide`:
@@ -455,10 +454,13 @@ TheHost's; unset means every house press reads as unavailable.
   shown in the builder's side panel (`BuilderPage.tsx`, its Grant button re-sends the
   same save while the builder still holds it; a re-send refused again shows the NEW
   refusal and stops once nothing a grant fixes is left, round D1 B9; held by the engine's
-  `useRefusedSave` since 2026-12-22). Only the role
-  buttons a save ADDS to the stored board or guide are judged (round D1, B11: a text edit
-  saves although a stored button is refused today; every button is judged, failing
-  closed, when the stored content cannot be read), and a save that went through closes
+  `useRefusedSave` since 2026-12-22). The Guide and the
+  Info Board are judged at Publish and Restore, against what is published; a draft save only advises, and
+  Grant sends the refused Publish again. Only the role
+  buttons a publish ADDS to what is published are judged (round D1, B11: a text edit
+  goes live although a stored button is refused today; stored content that cannot be read stops
+  the step with a 503 and nothing is written), and a publish,
+  restore, recall or clear of either (never a draft) closes
   the incidents of the role buttons it no longer has (B12, the engine's
   `clear_absent_target_incidents`); the incidents route leaves out a record whose role is
   on no stored button (`present_targets=present_role_targets` in `app.py`, read only).
@@ -466,8 +468,7 @@ TheHost's; unset means every house press reads as unavailable.
   `permission_warnings` (the manifest's ping warning), and one that CHANGED the WYR ping
   role, whitelist role or tag role, or saved a switch off, clears those features'
   incidents through the dashboard engine's `clear_incidents_after_save` (one
-  `delete_one` per feature, never failing the save; a per-role feature, the guide, is one
-  `delete_many` of every role's record; the dashboard's own
+  `delete_one` per feature, never failing the save; the dashboard's own
   `_clear_changed_role_incidents` and `db.clear_permission_incident` are retired). The
   panel does the same
   (owner ruling 2026-12-21, as TheHost), through the engine since 2026-12-21: the Question Ping
@@ -833,8 +834,7 @@ TheHost's; unset means every house press reads as unavailable.
   100 the section menu's validation allows) keep each side's own text. Clearing the Question
   Channel clears only the channel on both sides (owner ruling 2026-12-29; the panel's Clear
   also switched Daily Questions off until then), so it has the shared text. The Suggestions
-  page's three actions (codex-only engine master) and the Info Board's Post / View Status
-  (`board_actions.py`) keep literals equal to the layout's, pinned by the test.
+  page's three actions (codex-only engine master) keep literals equal to the layout's, pinned by the test.
   `test_settings_layout.py` fails on a panel description that is not the layout's (or not
   in `PANEL_OWN_DESCRIPTIONS`), a literal description in a renderer of a described entry
   (every literal left is in `DASHBOARD_OWN_DESCRIPTIONS`), a described group without an
@@ -861,10 +861,14 @@ TheHost's; unset means every house press reads as unavailable.
 - **The Change History page is named from the settings layout, when it is read** (round J3,
   2026-12-25, same owner ruling). Audit entries are stored as they always were: the panel as
   (menu key, node key), a flow under its `audit_section`, the dashboard as (config section,
-  dotted path), Color Sets as (`embed_settings`, `color_tiers`) from both. A guide, greeting or
-  board saved in the dashboard builder stores the panel upload's own pair since 2026-12-29
-  (owner ruling; `HISTORY_PAIRS` in `routers/builder.py`): one entry per save that changed
-  something, never the content (`test_builder_change_history.py`). No migration, and
+  dotted path), Color Sets as (`embed_settings`, `color_tiers`) from both. The
+  dashboard builders store the panel upload's own pair since 2026-12-29
+  (owner ruling; `HISTORY_PAIRS` in `routers/builder.py`), never the content
+  (`test_builder_change_history.py`). The Guide, the greeting and
+  the board store one entry per publishing step under their pair, from the panel and
+  the dashboard alike, in the engine's words ("Draft saved", "Published",
+  "Recalled", "Restored", "Cleared"), and the board one per message step that worked
+  (`board_message_update` / `board_message_remove`; the history page words them in `ACTION_WORDS`). No migration, and
   do not change a writer to "fix" a name. `dashboard/routers/audit_log.py` names each entry
   through the dashboard engine's `ChangeHistory(LAYOUT, sections={"discord": ...})`:
   `feature`, `feature_label`, `setting_label` beside the stored `section` and `key`;
@@ -909,11 +913,11 @@ TheHost's; unset means every house press reads as unavailable.
   written out, since those pages get no layout, and pinned by `test_settings_layout.py`, as
   are the builders' Docs pages (`markdownfiles/`, drawn inside the builder page: include them
   in any name sweep).
-  A feature with no switch of its own (Suggestions, Info Board, Announcements, Panel Access
+  A feature with no switch of its own (Suggestions, Guide, Info Board, Announcements, Panel Access
   Roles) is never Enabled or Disabled: it reads "Set up" or "Needs setup", by one rule in
   `railBadge` (`AdminSettingsPage.tsx`) and `build_features` (`NO_SWITCH_FEATURES`, the
   engine strip's `state_word`), which one test drives over the same servers; change both
-  together. The Info Board is set up when built and posted, the others when their channel or a
+  together. The Info Board is set up when built and posted, the Guide when one is published, the others when their channel or a
   role is set. Trackers and Holiday Artwork have no feature switch either but keep Enabled /
   Disabled: their parts are switches. A tracker's part is stored in the change history as the
   dashboard stores it (`audit_section` "tag_tracker" / "boost", `key="tag_tracker.role_id"`);
@@ -1152,10 +1156,12 @@ TheHost's; unset means every house press reads as unavailable.
   typed form's submit. Because it calls the wipe, the rule above covers it automatically: new
   stored state added to `_cleanup_guild_data` is deleted here too. Pinned by
   `test_delete_server_data.py`.
-- **A posted board outlives its stored board, so a role button asks first** (owner
+- **A posted board outlives its stored board, so a press asks first** (owner
   ruling 2026-12-23, "a reset should stop them"). A board role button carries its role
-  id in the button, and neither Delete Server Data nor deleting the board can remove the
-  message already posted. `board_actions._handle_role` therefore GIVES a role only while
+  id in the button, and Delete Server Data cannot remove the message already posted; a Recall
+  deletes it, but the delete can fail. While a board is recalled (`was_recalled`) every press
+  answers `BOARD_RECALLED` and gives nothing, a channel link and a house included, and counts as
+  no use; those two still work on a board that is gone altogether, as before. `board_actions._handle_role` therefore GIVES a role only while
   `board_store.get_board` answers a board (`BOARD_GONE_NO_ROLE` otherwise, counted as
   nothing); taking a role off needs no board. The role must also still be a role button
   or menu option on the stored board (`role_targets` in `storage/settings/role_buttons.py`, the ONE scanner of role buttons,
@@ -1201,6 +1207,13 @@ until the texts follow. The rules behind them:
   on the staff copy; the form, option and confirmation say so. No `suggest.py` log line
   names an anonymous sender, and `wyr_notify.py` logs no member id on its preference reads,
   writes or the dismissal.
+- **A guide, greeting or info board names the admins who handled it** (2026-12-30, the board
+  2026-12-31): `guide_publishing`, `new_members.greeting_publishing` and `board_publishing` hold
+  who drafted, published, recalled and restored it last, and the guide's and the board's
+  `updated_by` who did the last step. Clear removes the content, not these.
+  They are treated as the change history is: named in the privacy texts, part of the member's
+  data export (`dashboard/services/user_data.py`), kept by a member's own delete (the guide is the server's), gone with the server's
+  data.
 - **Export and both erase paths** (`dashboard/services/user_data.py` and the separate copy
   in `commands/privacy/privacy_actions.py`) cover `ServerData.Events` (`data.user_id`) and
   `Guide.Sessions` (`owner_id`) too. An erased guide session closes that guide on its next
@@ -1424,32 +1437,105 @@ It shares the draft store, the listener and the rules above. What differs:
   can rebuild all of it; one with buttons, files, a spoiler, a described picture, or more
   than the builder holds is refused, because a Save would drop those parts.
 
-### The starter guide
+### Publishing: the Guide, the New Members Greeting and the Info Board
 
-A server with no stored guide gets the starter guide from `load_starter_guide()`
-(`Features/Guide/starter_guide.py`, no discord, the one loader the bot's
-`get_or_create_guide` and the dashboard's guide GET share; 2026-12-26). The GET answers it
-with `starter: true` and writes nothing; `BuilderPage.tsx` shows `STARTER_GUIDE_NOTE`
-(`builderNames.ts`) and offers Save without counting it as unsaved work, until a save
-succeeds. While the Guide is off the builder is locked as before (round F2: only the lock
-line), so the starter guide is not drawn then. Pinned by `test_starter_guide_builder.py`
-and `test_starter_guide_adoption.py`. Its content, `defaults/guide_template.json` (also the
-panel's Download Template), is a guide to the Guide feature itself (owner, 2026-12-26):
-each section shows a feature in use and says what it is for. It is served to EVERY server,
-so it holds only navigate and link actions: no channel, role or house target, and no
-picture gallery (it has no hosted image). Houses are left out on the owner's word. The
-closed-guide card names no support server: the guide is the server's own.
+Owner approved design 2026-12-30. What an admin builds is drafted, published, recalled, restored
+and cleared through three vendored engine pieces: `storage/publishing/` (states, guarded writes,
+words), `admin/publishing_flow.py` (the panel's screen) and, since 2026-12-31,
+`dashboard/_engine/publishing_routes.py` with its frontend (`usePublishing`, `PublishingBar`).
+The bot's half:
 
-### The Guide switch covers everything
-
-Owner ruling 2026-12-29 (until then it stopped only new mentions). `Features/Guide/guide_switch.py`
-is the one home of the rule and the sentence. While off (a missing key is off): the mention stays
-silent, `open_private_guide` answers the notice and returns False (the greeting then counts
-nothing), and `_open_session` and the Search form turn an open guide into the closed card before
-anything else happens, whoever clicked. Unreadable settings (`_load_failed`) RAISE there, so an
-outage is an unexpected failure, never "switched off". A new way into the guide must ask
-`guide_is_off`. Pinned by `test_guide_switch_covers_everything.py`; tests that click a guide use
-conftest's `guide_switch`.
+- **`storage/settings/publishing.py` is the one declaration** of where each is stored (no discord,
+  for both processes): `guide_data` / `guide_draft` / `guide_last_published` / `guide_publishing`
+  in `Guide.Content`, `board_data` / `board_draft` / `board_last_published` /
+  `board_publishing` in `Board.Content` (key `guild_id` and `board_id` "main"), and `new_members.greeting_components` / `.greeting_draft` /
+  `.greeting_last_published` / `.greeting_publishing` in the settings document. The live field is
+  exactly what members get and is absent otherwise. Nothing but `storage.publishing` may write any
+  of the four: a write beside it is not seen by an editor that is open elsewhere.
+- **There is no Guide switch.** Whether members get a guide is `guide_store.is_published`. With
+  none: a mention stays silent, `open_private_guide` answers the setup notice and returns False
+  (the greeting then counts nothing), and `_open_session` and the Search form turn an open guide
+  into the closed card before anything else happens, whoever clicked, so an old message never
+  serves what was recalled. A guide that could not be READ raises, so an outage is an unexpected
+  failure, never "not set up". A new way into the guide must ask `is_published` or handle
+  `GuideNotPublished`. Tests that click a guide use conftest's `published_guide`.
+- **Nothing a member does writes guide content** (`guide_store.py` only reads). The starter guide,
+  `load_starter_guide()` (`Features/Guide/starter_guide.py`, no discord, shared with the
+  dashboard's guide GET), is offered on the panel's Guide screen while nothing is saved, and
+  members get it once an admin publishes it. Its content, `defaults/guide_template.json` (also
+  Download Template), is a guide to the Guide feature itself (owner, 2026-12-26): it goes to any
+  server, so it holds only navigate and link actions: no channel, role or house target, and no
+  picture gallery (it has no hosted image). Houses are left out on the owner's word. The
+  closed-guide card names no support server: the guide is the server's own.
+- **Every step stamps the document's `updated_at`** (`guide_also` / `greeting_also`): the bot
+  trusts its cached guide only while that date is the one it was read with. A writer that leaves
+  it out keeps an old guide alive in the bot.
+- **The greeting is content, not a setting.** `GuildConfig` leaves its four fields out on load and
+  on save (`_without_greeting`), and the panel's `config_set` / `config_unset` refuse them and the
+  whole `new_members` section, so no settings save can wipe a greeting or bring one back. It is
+  read past the settings cache by `Features/NewMembers/greeting_store.py`. New Members Processing
+  stays its master switch.
+- **A press on a greeting first asks whether it was recalled** (`was_recalled`: nothing published,
+  and either the recalled copy is still kept or the record holds a recall). One never published is
+  not recalled: its buttons, on a test message, go on working.
+- **Panel nodes are built by `admin/actions/published_content.py`.** Its `after` hooks drop the
+  guide cache and search index, or the cached settings, and close the incidents of role buttons
+  the published guide no longer has: after a publish, restore, recall or clear, never after a
+  draft.
+- **The dashboard's builder** (`GUIDE_ITEM` / `GREETING_ITEM` in `dashboard/routers/builder.py`,
+  `pages/BuilderPage.tsx`) saves drafts and has Publish, Recall, Restore and Clear beside the state.
+  Publish is held back while the page has unsaved work, and a page that is behind (409) keeps what
+  the admin has and offers the latest version. The Info Board is the third item there
+  (`BOARD_ITEM`, 2026-12-31): the same bar with the channel pick and the message buttons, through
+  the routes' opt-in `own_items` / `own_steps`. A stored item that could not be READ is a 503 and
+  nothing is judged or written; the page then refuses to save over what it never saw.
+- **The Info Board is published AND posted** (2026-12-31). One panel screen does both
+  (`admin/actions/board_content.py`; Post / Update Board is gone, its stored history resolves
+  through the layout's `history=`). `Features/Board/board_posting.py` decides what to do, with no
+  discord and no `db_manager`; `board_transport.py` is the bot's way to Discord and
+  `dashboard/services/board_discord.py` the dashboard's (REST; `dashboard_poster(guild_id)`). Each
+  is a `Transport` and holds no decision. `board_steps.py` holds what the panel's screen and the
+  dashboard's page both say and ask (texts, buttons, refusals, what follows a step): change a word
+  there, never in one of the two. `board_record.py` only reads where the message is (no discord, so
+  the overview can import it). The dashboard's transport sends with a nonce and `enforce_nonce`;
+  only a 429 (Discord did nothing) is waited out, once and for at most 3 s, and nothing else is
+  sent again. The rules:
+  - The state is written first, Discord is called after it, in `after`. What can be known (a
+    channel, its kind, the bot's rights, a posted message that cannot be read) is judged before.
+    `after` never runs when the write's answer was lost, so everything it does is also a button
+    that changes no state: Update / Post / Move message, Remove message, Remove old copy.
+  - `channel_id`, `message_id`, `posted_at` and `old_messages` say where it is. Only
+    `BoardPoster` writes them, never with an upsert. A sent message is recorded by one write that
+    still finds the version and the message id as read (`still_as_read`); the loser deletes what
+    it sent. An edit is confirmed by the same write and repeated on a miss.
+  - A message is written to `old_messages` BEFORE it is deleted and leaves it once it is gone.
+    One on that list is never edited (a Restore posts a new one). `message_id` stays until its
+    message is gone, the channel for good. Clear is refused while any message is still up.
+  - A draft does not move the document's `updated_at` (`board_also`): for a board no step was ever
+    recorded for, that date against `posted_at` is how the screen knows its message is out of date.
+    "Layout last saved" is `board_record.last_saved` on every screen: no date rather than a later step's.
+  - Known gaps: a crash, or a reply lost for good, between the send and the record leaves a
+    message that nothing knows of (the nonce covers discord.py's own retries); a crash or a
+    database outage between an edit and its confirming write can leave an older text up until the
+    next update.
+- **Every other dashboard screen reads only what is published**, never a draft or a recalled copy
+  (the overview's board tile also says in words where an unpublished board stands, `status`):
+  the member page (`entitlements.py`), the incidents route, the overview's tiles, strip and rail
+  ("No guide is published"). The settings save refuses the greeting's four fields and the whole
+  `new_members` section (`_refuse_greeting_writes`).
+- Migration m31 moves the stored switch into this: `--phase before` right before the deploy,
+  `--phase after` once the new build runs (it unsets `guide.enabled`). Never the second phase
+  first: the old build reads an unset switch as off.
+- Migration m32 moves a board that was built but never posted to the draft, AFTER the deploy (the
+  old build reads `board_data` alone, so earlier it would look deleted there). Until it has run
+  such a board reads as published and not posted.
+- Pinned by `test_publishing_guide.py`, `test_publishing_greeting.py`,
+  `test_publishing_board.py`, `test_board_posting.py` (two processes at once, over
+  `tests/board_world.py`), `test_publishing_board_dashboard.py` (the board's routes and transport
+  over the same world, `tests/dashboard_discord.py` as Discord's REST answers), `test_m32_board_publishing.py`,
+  `test_no_published_guide.py`, `test_starter_guide_builder.py`, `test_starter_guide_adoption.py`,
+  `test_m31_guide_publishing.py` and `test_publishing_dashboard.py` (the dashboard's routes, and
+  its real page over them through `tests/builder_page.py`).
 
 ### Guide search
 

@@ -41,6 +41,8 @@ SETUP_GUIDE_TEXT = (
     "- **Greeting Channel** - greetings only send once it is set.\n"
     "- **Drops Channel**, **Announcement Channel**, **Suggestion Channel**, "
     "**Guide Channel** - set per feature you want enabled.\n"
+    f"- **{label('guide_settings/guide_upload')}** and **{label('new_members/nm_greeting_builder')}** "
+    "- members see what you upload once you press **Publish**.\n"
     "**4\\. Feature Tuning**\n"
     "Fine-tune each feature's behavior once its channel is set.\n"
     "- Open each feature group below to tune schedules, ping roles, thread "

@@ -137,8 +137,18 @@ _ARCHIVE_TEXT = "Counted from the last message in the thread."
 _GREETING_BUILDER = "Greeting Message Builder"
 _GUIDE_BUILDER = "Guide JSON Builder"
 _BOARD_BUILDER = "Board Builder"
-_BOARD_PUBLISH = "Post / Update Board"
 _WYR_IMPORT = "Import Questions"
+
+
+#: How the panel's publishing screens work, below what the content is (2026-12-30). The
+#: buttons are ``admin/publishing_flow.py``'s, named as they are drawn.
+_PUBLISHING_STEPS = (
+    "**Upload draft** saves your `.json` file as a draft: members do not see it. "
+    "**Publish** makes the draft live. **Recall** takes it back from members and keeps it, so "
+    "**Restore last published** can bring it back. **Clear** removes every saved version, "
+    "for good. What is published has to be recalled first.\n\n"
+    "**To get the template:** Click **Download Template** for a ready-to-edit example."
+)
 
 
 def _upload_line(name: str) -> str:
@@ -147,35 +157,36 @@ def _upload_line(name: str) -> str:
 
 
 _GREETING_UPLOAD_TEXT = (
-    "Upload a JSON file to define a fully custom greeting message layout.\n\n"
-    + _upload_line(_GREETING_BUILDER) +
-    "**To get the template:** Click **Download Template** for a ready-to-edit example.\n\n"
+    "The message new members are greeted with, from a JSON file.\n\n"
+    + _PUBLISHING_STEPS + "\n\n"
     "**Placeholders:** `{member}` \u00b7 `{member_name}` \u00b7 `{member_count}` \u00b7 `{guild_name}` \u00b7 `{voice_active}` \u00b7 `{random_greeting}` (random themed greeting)\n\n"
-    "Use **Clear** below to remove the custom layout. "
-    "If no layout is configured, greeting messages will be skipped."
+    "A published greeting is sent while New Members is enabled and a Greeting Channel is set. "
+    "With none published, no greeting is sent."
 )
 _GUIDE_UPLOAD_TEXT = (
-    "Upload a JSON file to define a custom guide with pages, navigation, and rich content.\n\n"
-    + _upload_line(_GUIDE_BUILDER) +
-    "**To get the template:** Click **Download Template** for a ready-to-edit example.\n\n"
-    "Use **Clear** below to remove the custom guide and revert to the default template."
+    "Your server's guide, with pages, navigation and rich content, from a JSON file.\n\n"
+    + _PUBLISHING_STEPS + "\n\n"
+    "Members can use the guide while one is published. With none published, the bot does not "
+    "answer mentions."
 )
-#: What Greeting Messages reads while a Greeting Channel is set but no message is saved
+#: What Greeting Messages reads while a Greeting Channel is set but no greeting is published
 #: (``joining.py`` posts nothing then): the panel's View Status and, through
 #: ``overview_labels``, the dashboard's column.
-NO_GREETING_MESSAGE = "No message is saved, so nothing is posted"
+NO_GREETING_MESSAGE = "No greeting is published, so nothing is posted"
 _BOARD_UPLOAD_TEXT = (
-    "Upload a JSON file to define the info board - a static message that sits in "
-    "a channel and holds information.\n\n"
-    + _upload_line(_BOARD_BUILDER) +
-    "**To get the template:** Click **Download Template** for a ready-to-edit example.\n\n"
+    "The info board - a static message that sits in a channel and holds information - from a "
+    "JSON file.\n\n"
+    + _PUBLISHING_STEPS + "\n\n"
+    "**The channel:** pick it on this screen before the first **Publish**. Publishing again edits "
+    "the same message, and **Recall** deletes it. While the board is published, **Update message** "
+    "repairs its message, and **Post message** posts it again if it was deleted. To move the "
+    "board, pick another channel and press **Move message**.\n\n"
     "Buttons and dropdown options point at named **responses** you write in the same "
     "file. Clicking one sends that response privately, so the channel stays tidy. "
     "Options can also jump to a channel, hand out a self-assignable role, or put the "
     "member in one of TheHost's houses.\n\n"
     "**Placeholders:** `{guild_name}` everywhere; `{member}` and `{member_name}` "
-    "inside a private response.\n\n"
-    f"Uploading only saves the layout - use **{_BOARD_PUBLISH}** to push it live."
+    "inside a private response."
 )
 _WYR_IMPORT_TEXT = (
     "Upload a JSON file to add many questions at once - the fastest way to "
@@ -279,7 +290,8 @@ LAYOUT = Layout(entries=(
              description="View new members system status."),
     )),
 
-    Feature("guide_settings", "Guide", switch="guide.enabled",
+    # No switch: the guide is on while one is published (2026-12-30).
+    Feature("guide_settings", "Guide",
             description="Configure the server guide system.", items=(
         Item("guide_channel", "Guide Channel", parts=(Part("guide.channel_id"),),
              description="Leave empty to let the guide answer in any channel."),
@@ -290,9 +302,9 @@ LAYOUT = Layout(entries=(
             description="A static info message with buttons that reply privately.",
             readouts=(Readout("posted_in", "Posted in"),
                       Readout("last_saved", "Layout last saved")), items=(
-        Item("board_builder", _BOARD_BUILDER, kind="link", panel_extra=_BOARD_UPLOAD_TEXT),
-        Item("board_publish", _BOARD_PUBLISH, kind="action", sides=_PANEL_ONLY,
-             description="Push the saved board layout live, or choose which channel it lives in."),
+        # Posting had an entry of its own (Post / Update Board) until 2026-12-31.
+        Item("board_builder", _BOARD_BUILDER, kind="link", panel_extra=_BOARD_UPLOAD_TEXT,
+             history=(("board_settings", "board_publish"),)),
         Item("board_status", "View Status", kind="status", sides=_PANEL_ONLY,
              description="Board layout and where it is posted."),
     )),

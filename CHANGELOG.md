@@ -1,5 +1,78 @@
 # Changelog
 
+## [Unreleased] - 2026-12-30 (publish and recall the guide, the greeting and the info board)
+
+### Added
+- **The Guide and the New Members Greeting are now drafted, published and recalled.** In
+  `/admin panel`, open **Guide > Guide JSON Builder** or **New Members > Greeting Message
+  Builder**. An upload is saved as a draft that members do not see. **Publish** makes it live.
+  **Recall** takes it back from members and keeps it, and **Restore last published** brings it
+  back. Each screen says what members see now and who did the last step.
+- **The Info Board is drafted, published and recalled too,** in **Info Board > Board Builder** in
+  `/admin panel`. Pick a channel and press **Publish**: the board is posted there. Publishing
+  again updates the same message. **Recall** deletes the message and keeps the board, and
+  **Restore last published** posts it again.
+- **The same screen looks after the posted board.** **Update message** repairs it, and
+  **Post message** posts it again if somebody deleted it. **Move message** puts it in another
+  channel. If Discord refuses, the screen says what did not happen and has a button to try again.
+- **You can prepare a greeting while New Members is disabled,** and publish it before you enable
+  the feature. No greeting is sent until New Members is enabled.
+- **Download gives you every saved version:** the draft, the published one and the recalled one.
+- **The dashboard's Guide and Greeting builders do the same.** **Save draft** keeps your work
+  without showing it to members, and **Publish**, **Recall**, **Restore last published** and
+  **Clear** sit under the top bar, beside what members see now. Publish waits until your changes
+  are saved, so what goes live is always what you see.
+- **The dashboard's Info Board builder drafts, publishes and posts too.** Save a draft, pick a
+  channel and press **Publish**. **Update message**, **Post message**, **Move message**,
+  **Remove message** and **Remove old copy** are there as well, and say what happened in Discord.
+  If Discord refuses after the board was saved, the page says so and keeps the button to try again.
+- **Two admins can no longer overwrite each other's guide, greeting or info board.** If somebody else changed
+  it while you worked, on the dashboard or in the admin panel, nothing is saved over it. Your work
+  stays on the page, and you can load the latest version.
+- **Your data export now lists the guides, greetings and info boards you handled as staff,** with the steps
+  you took and when. The Privacy page and the Privacy Policy say so too.
+
+### Changed
+- **Publishing the guide replaces its Enable button.** Members can use the guide while one is
+  published. With none published, the bot does not answer mentions, and an Open Guide button says
+  privately that the server has no guide yet. If your guide was enabled, members see the same
+  guide as before. If it was disabled, it is kept as recalled: press **Restore last published** to
+  bring it back.
+- **A server no longer gets a starter guide by itself.** The starter guide is offered on the
+  Guide screen, and members see it once an admin publishes it.
+- **The server overview and the settings page say whether a guide and a greeting are published.**
+  The Guide switch is gone from the dashboard as well. A draft never counts as published.
+- **Clear now removes every saved version, for good.** A published guide, greeting or info
+  board has to be recalled first. Clear no longer brings back a default guide.
+- **Saving an info board in the dashboard no longer changes what members see.** It is a draft
+  until you publish it, and publishing updates the posted message at once.
+- **The server overview says where your info board stands:** not built, a draft, posted, published
+  but not posted, or recalled.
+- **Post / Update Board is gone from the admin panel.** Posting, updating and moving the board
+  are now part of **Board Builder**.
+- **An info board you built but never posted is kept as a draft.** Pick a channel and publish it
+  when you are ready.
+- **Buttons on a recalled info board say that it was recalled,** if its message is still up. You
+  can still take off a role you got from it.
+- **Publishing and recalling count at once.** The next member who joins, or opens the guide, gets
+  what is published at that moment.
+- **Buttons on a recalled greeting say that it was recalled.** On a recalled guide, the next click
+  closes the guide.
+- **Send a Test Greeting sends your draft** if there is one, so you can look at it before you
+  publish it.
+- **Role buttons in a guide or an info board are checked when you publish or restore it.** An upload with a problem
+  is saved as a draft, and you are told what to fix first.
+- **`/privacy` says that your ID stays on the record of a guide, greeting or info board** you
+  handled as staff, until the server's data is deleted, even if it is cleared.
+
+### Fixed
+- **Changes made in the Board Builder while a save is running are no longer lost.** If you kept
+  editing and switched to another builder before the save finished, the newer changes vanished.
+- **Dragging a page in the Guide builder now really moves it.** Members kept seeing the old order.
+  A new or duplicated page also stays where the builder shows it.
+- **A guide page with only a name and a description no longer blocks saving in the dashboard**
+  after you open it.
+
 ## [Unreleased] - 2026-12-30 (the privacy texts name the IP address)
 
 ### Fixed

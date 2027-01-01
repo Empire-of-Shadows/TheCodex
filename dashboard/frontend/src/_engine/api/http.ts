@@ -100,9 +100,9 @@ async function ensureCsrf(force = false): Promise<string | null> {
   return token;
 }
 
-async function rawFetch(url: string, init: RequestInit): Promise<Response> {
+async function rawFetch(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), DEFAULT_TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     return await fetch(url, { ...init, signal: ctrl.signal });
   } finally {
@@ -115,10 +115,12 @@ export interface ApiOptions extends RequestInit {
    *  onUnauthorized redirect. Use for the "am I logged in?" probe (api.me) and on
    *  public pages, where a 401 is a valid answer, not a session that just expired. */
   suppressAuthHandler?: boolean;
+  /** How long to wait for the answer; the default fits every ordinary request. */
+  timeoutMs?: number;
 }
 
 export async function apiFetch<T>(path: string, init?: ApiOptions): Promise<T> {
-  const { suppressAuthHandler, ...requestInit } = init ?? {};
+  const { suppressAuthHandler, timeoutMs = DEFAULT_TIMEOUT_MS, ...requestInit } = init ?? {};
   const method = (requestInit.method ?? "GET").toUpperCase();
   const isUnsafe = UNSAFE_METHODS.has(method);
   const url = apiUrl(path);
@@ -132,7 +134,7 @@ export async function apiFetch<T>(path: string, init?: ApiOptions): Promise<T> {
     if (token) headers["X-CSRF-Token"] = token;
   }
 
-  const send = () => rawFetch(url, { credentials: "include", ...requestInit, method, headers });
+  const send = () => rawFetch(url, { credentials: "include", ...requestInit, method, headers }, timeoutMs);
 
   let res: Response;
   try {

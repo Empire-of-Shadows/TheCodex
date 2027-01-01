@@ -8,12 +8,13 @@ maybe the new member's avatar, and a few buttons that help them get started.
 
 ## Before it will send
 
-Two things have to be true:
+Three things have to be true:
 
-1. You have designed a message here and pressed **Save**.
-2. A Greeting Channel is set for your server (Admin panel, New Members section).
+1. You have designed a message here, saved it as a draft and pressed **Publish**.
+2. New Members Processing is on for your server (Admin panel, New Members section).
+3. A Greeting Channel is set in the same place.
 
-If either is missing, joins happen quietly and no greeting is posted.
+You can prepare and publish a message before the other two. If one is missing, joins happen quietly and no greeting is posted.
 
 ## A tour of the screen
 
@@ -24,8 +25,18 @@ If either is missing, joins happen quietly and no greeting is posted.
 - **Accent** - the color of the stripe down the left edge of the message.
 - **Import JSON / Export JSON** - save a backup to your computer, or load one back
   in. Handy for copying a design between servers.
-- **Save** - writes the message to the bot. It stays greyed out until you have
-  changes, and it will not let you save while there are errors.
+- **Save draft** - keeps your work with the bot. New members do not get it until you
+  publish it. It stays greyed out until you have changes, and it will not let you save
+  while there are errors.
+- **Under the top bar** - what members see right now, who did the last step, and the buttons
+  that change it:
+  - **Publish** - new members get the saved draft. It waits while you have unsaved changes, so what
+    goes live is always what you see here.
+  - **Recall** - members no longer get the greeting. It is kept.
+  - **Restore last published** - brings the recalled greeting back.
+  - **Clear** - removes every saved version for good. A published greeting has to be recalled first.
+- If somebody else changes the greeting while you work, nothing is overwritten. Your work stays on
+  the page, and you can load the latest version.
 
 **Left sidebar**
 - **Components** - the blocks you can drag onto the message.
@@ -41,7 +52,7 @@ If either is missing, joins happen quietly and no greeting is posted.
 - Properties for whatever block you have selected: text, button labels, colors,
   what a button does.
 - Below that, any problems with your message. Fix everything listed here and the
-  Save button turns back on.
+  Save draft button turns back on.
 
 ## Building your first greeting message
 
@@ -55,7 +66,7 @@ If either is missing, joins happen quietly and no greeting is posted.
    themselves in per member - see the Placeholders page.
 4. Drag an **Action Row** underneath and add a couple of buttons. Pick what each
    one does from the dropdown, for example "Opens the server guide menu".
-5. Hit **Preview** to see it, then **Save**.
+5. Hit **Preview** to see it, then **Save draft** and **Publish**.
 
 The next person to join gets the new message.
 
@@ -63,7 +74,7 @@ The next person to join gets the new message.
 
 | Keys | What it does |
 |---|---|
-| `Ctrl` + `S` | Save |
+| `Ctrl` + `S` | Save the draft |
 | `Ctrl` + `D` | Duplicate the selected block |
 | `Delete` | Remove the selected block |
 | `Esc` | Deselect |
@@ -76,7 +87,7 @@ The next person to join gets the new message.
   than six competing ones.
 - **Mind the ping.** `{member}` mentions the new member, which notifies them. Use
   it once, at the top, not in every line.
-- **Preview before saving.** Placeholders show as sample values in preview, so you
+- **Preview before publishing.** Placeholders show as sample values in preview, so you
   can see the real shape of the message.
 
 ## The other pages of these docs

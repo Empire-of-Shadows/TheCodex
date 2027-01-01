@@ -570,29 +570,16 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
       ),
 
     // -- Guide -----------------------------------------------------------------------------
-    "guide.enabled": () =>
-      field(
-        <SettingSwitch
-          ready={ready}
-          path="guide.enabled"
-          label={ENABLED}
-          value={guide.enabled}
-          onChange={(v) => setGuide({ enabled: v })}
-        />,
-      ),
     guide_channel: (t) =>
-      unit(
-        [field(
-          <ChannelField
-            label={t.label}
-            value={guide.channel_id}
-            channels={channels}
-            filterType={0}
-            onChange={(v) => setGuide({ channel_id: v })}
-            description={described(t)}
-          />,
-        )],
-        waysOut([t.label, "clear", guide.channel_id, () => setGuide({ channel_id: null })]),
+      field(
+        <ChannelField
+          label={t.label}
+          value={guide.channel_id}
+          channels={channels}
+          filterType={0}
+          onChange={(v) => setGuide({ channel_id: v })}
+          description={described(t)}
+        />,
       ),
     guide_upload: (t) =>
       block(
@@ -607,7 +594,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
       block(
         <p className="muted" style={{ margin: 0 }}>
           The info board, the posted message with buttons that open private answers, is
-          built in the{" "}
+          built, published and posted in the{" "}
           <Link to={adminHref(`/settings/guilds/${guildId}/builder?mode=board`)}>{t.label}</Link>.
         </p>,
       ),

@@ -5,7 +5,9 @@ Named action system for greeting message component interactions.
 Replaces freeform custom_id strings with a discoverable, multi-guild-safe registry.
 """
 
+from Features.NewMembers.greeting_store import GREETING_RECALLED, read_greeting
 from storage.log import get_logger
+from storage.settings.publishing import was_recalled
 from utils.component_builders import strip_duplicate_suffix
 
 logger = get_logger("GreetingActions")
@@ -378,6 +380,10 @@ async def dispatch_greeting_action(interaction) -> bool:
     # A raw on_interaction listener never reaches a view's on_error, so this is
     # the only thing between an exception and a bare "This interaction failed".
     try:
+        guild = interaction.guild
+        if guild is not None and was_recalled(await read_greeting(guild.id)):
+            await interaction.response.send_message(GREETING_RECALLED, ephemeral=True)
+            return True
         await handler(interaction, params)
     except Exception as e:
         from Features.interaction_errors import send_unexpected_failure

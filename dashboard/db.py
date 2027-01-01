@@ -53,7 +53,9 @@ def _get_shared_client() -> AsyncMongoClient:
 # Collection accessors matching define_collections.py mappings
 
 def guide_content():
-    """Guide.Content - one document per guild with full page tree."""
+    """Guide.Content - one document per guild: the published guide (`guide_data`), its draft,
+    the recalled copy and the publishing record. Written only through `storage.publishing`
+    (fields: storage/settings/publishing.py)."""
     return _get_client()["Guide"]["Content"]
 
 
@@ -293,12 +295,13 @@ def permission_incidents():
     by the bot (the vendored ``storage.permissions.guard``); read here, for the overview
     and the settings pages, by the engine's ``GET /guilds/{id}/permission-incidents``,
     which takes this raw collection and reads it through ``find`` only, at most
-    ``INCIDENTS_READ_LIMIT`` (100) records (it never writes). The dashboard's one write is
-    the settings save's clear (``routers/settings.py`` ``update_settings``, 2026-12-21),
-    which hands this accessor to the dashboard engine's ``clear_incidents_after_save``: a
-    changed role setting or a switch saved off closes the features the manifest names,
-    one ``delete_one`` by ``_id`` each, or one ``delete_many`` of every role's record for
-    a per-role feature (the Guide), never failing the save. Registry:
+    ``INCIDENTS_READ_LIMIT`` (100) records (it never writes). The dashboard writes
+    in two places, never failing the save before it: the settings save's clear
+    (``routers/settings.py`` ``update_settings``, 2026-12-21), which hands this accessor to
+    the dashboard engine's ``clear_incidents_after_save`` (a changed role setting or a switch
+    saved off closes the features the manifest names), and the builder's
+    (``routers/builder.py``), which closes the records of role buttons the board, or the
+    published guide, no longer has. Registry:
     storage/settings/collections.py ``permission_incidents``."""
     return _get_client()["Settings"]["PermissionIncidents"]
 

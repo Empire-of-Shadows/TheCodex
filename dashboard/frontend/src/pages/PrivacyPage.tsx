@@ -421,6 +421,10 @@ export default function PrivacyPage() {
               </li>
               <li>Your whitelist entry, if staff added one</li>
               <li>Which ping settings name you, if staff added you to one</li>
+              <li>
+                Which steps you took on a server's guide, greeting or info board as staff, such as
+                publishing it, and when
+              </li>
               <li>Change history entries, if you have taken admin actions</li>
               <li>Your data collection choices</li>
             </ul>
@@ -480,7 +484,8 @@ export default function PrivacyPage() {
               </li>
               <li>
                 Your ID where it is part of a server's own records: something you handled as
-                staff, such as a question you approved, the server's record if you own the server,
+                staff, such as a question you approved or a guide, greeting or info board you drafted,
+                published, recalled, restored or cleared, the server's record if you own the server,
                 or a change history entry about staff taking you off the whitelist or naming you in
                 a ping setting.
               </li>

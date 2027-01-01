@@ -12,7 +12,7 @@ import copy
 import os
 import sys
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Iterable
 
 import pytz
 from fastapi import APIRouter, Depends, HTTPException
@@ -51,6 +51,7 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 from storage.permissions import Verdict  # noqa: E402
+from storage.publishing.model import paths_overlap  # noqa: E402
 from storage.settings.config_manager import DEFAULT_CONFIG  # noqa: E402
 from storage.settings import color_store  # noqa: E402
 from storage.settings.embed_rules import (  # noqa: E402
@@ -73,6 +74,7 @@ from storage.settings.embed_rules import (  # noqa: E402
 )
 from storage.settings.layout import LAYOUT  # noqa: E402
 from storage.settings.permissions import MANIFEST  # noqa: E402
+from storage.settings.publishing import GREETING, GREETING_KEYS  # noqa: E402
 from storage.settings.text_limits import TEXT_LIMITS  # noqa: E402
 from Features.announcements.thread_name import thread_name_format_error  # noqa: E402
 
@@ -80,8 +82,9 @@ logger = get_logger("dashboard.routers.settings")
 
 router = APIRouter(tags=["settings"])
 
-# Sections the dashboard may mutate. greeting_components is intentionally
-# excluded - the builder route owns that field. embed is editable since round G3a
+# Sections the dashboard may mutate. The greeting's four fields (GREETING_KEYS) are stored in
+# new_members but are content, not settings: only the publishing routes write them
+# (``routers/builder.py``). embed is editable since round G3a
 # (owner ruling 2026-12-23, "the dashboard gets all of the panel's Embed Settings"),
 # saved leaf by leaf through storage/settings/embed_rules.py (``_embed_save`` below);
 # its Color Sets keys stay out of it: Color Sets have their own draft and Save since
@@ -105,7 +108,8 @@ _MUTABLE_SECTIONS: frozenset[str] = frozenset({
 # does not include them) and excluded from PUT allowed-keys (so an honest
 # client can never reintroduce them).
 _SECTION_EXCLUDED_KEYS: dict[str, frozenset[str]] = {
-    # greeting_components is owned by the builder route.
+    # The greeting's published copy, draft, recalled copy and publishing record: written by
+    # ``storage.publishing`` alone, and ``_refuse_greeting_writes`` is the backstop below.
     #
     # greeting_enabled / whitelist_enabled are the retired Greeting Messages and
     # Whitelist System switches (round E2, owner ruling 2026-12-22: the greeting and the
@@ -114,7 +118,10 @@ _SECTION_EXCLUDED_KEYS: dict[str, frozenset[str]] = {
     # `$unset`s them must not be echoed into the client draft, or every New Members save
     # would be refused as an unknown field. A request that sends either is refused 400
     # "Unknown field", as any key outside the section's defaults is.
-    "new_members": frozenset({"greeting_components", "greeting_enabled", "whitelist_enabled"}),
+    "new_members": GREETING_KEYS | {"greeting_enabled", "whitelist_enabled"},
+    # The retired Guide switch (2026-12-30, publishing replaced it): a stored leftover, until
+    # migration m31 `$unset`s it, must not reach the client draft (see tiers below).
+    "guide": frozenset({"enabled"}),
     # tiers is a dead pre-v2-collapse field that nothing reads or writes. Kept in the
     # exclusion list only so a stored doc that still carries it (until migration m12
     # `$unset`s it) cannot be echoed back and re-saved by the dashboard. The comment that
@@ -692,6 +699,15 @@ get_switch_readiness = add_switch_readiness_route(
 )
 
 
+def _refuse_greeting_writes(paths: Iterable[str]) -> None:
+    """400 when a save would set or unset one of the greeting's fields, or the whole
+    ``new_members`` section they are stored in, as the panel's ``config_set`` refuses."""
+    if any(paths_overlap(path, own) for path in paths for own in GREETING.paths):
+        raise HTTPException(
+            status_code=400,
+            detail="The greeting is not saved with the settings. Use the Greeting Message Builder.")
+
+
 @router.put("/guilds/{guild_id}/settings")
 async def update_settings(
     guild_id: str,
@@ -845,6 +861,8 @@ async def update_settings(
         # Nothing actually changed - return the current config unchanged.
         return {"config": _serialize_config(doc)}
 
+    _refuse_greeting_writes([*update_set, *update_unset])
+
     # What this save writes, before the timestamp joins it, and the document as it was
     # stored: the incidents it closes are read from these (a changed role setting, a
     # switch saved off). A copy, so nothing that changes the stored document later can
@@ -898,7 +916,8 @@ async def update_settings(
     # The runtime incidents this save closes (2026-12-21, the engine's rule, as the
     # panel's after-save): a CHANGED WYR Ping Role, Whitelist Role or Tag Tracker role
     # closes its features' incidents; a manifest switch saved OFF closes every feature it
-    # switches off (Guide Enabled: every role's record). Never fails the save.
+    # switches off. (A guide role button's close when the guide is published, recalled, restored
+    # or cleared: ``routers/builder.py``.) Never fails the save.
     await clear_incidents_after_save(MANIFEST, gid, before=stored_before, patch=written,
                                      incidents_collection=db.permission_incidents)
 

@@ -5,15 +5,15 @@ A static, admin-authored message posted to a channel that holds information, wit
 buttons and dropdowns that reveal *more* information privately to whoever clicks.
 
 The board is posted once and then edited in place, so the channel never fills up
-with duplicates - that logic lives in board_publisher and is shared with the admin
-panel. Its interactions are routed by custom_id prefix through a plain listener
+with duplicates - that logic lives in board_posting, behind the admin panel's
+publishing screen. Its interactions are routed by custom_id prefix through a plain listener
 (see board_actions.dispatch_board_interaction), which is why a posted board keeps
 working across restarts with nothing to re-register.
 
 **There are no board slash commands.** `/board post`, `/board refresh` and
 `/board info` were retired: all three were admin-only, and the admin panel already
-did the same work through **Info Board -> Post / Update Board** and **Info Board ->
-View Status**. Because they gated on a runtime check rather than
+did the same work through **Info Board -> Board Builder** and **Info Board -> View
+Status**. Because they gated on a runtime check rather than
 ``default_permissions``, Discord could not hide them, so every member saw three
 commands they were never allowed to run.
 

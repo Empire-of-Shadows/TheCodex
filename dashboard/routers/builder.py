@@ -1,25 +1,41 @@
-"""Builder API routes - GET/PUT guide, greeting & board data per guild."""
+"""Builder API routes: the guide, the greeting and the info board (draft, publish, recall,
+restore, clear).
+
+The routes are the dashboard engine's (``_engine/publishing_routes.py``) over the same
+declaration the bot and the panel use (``storage/settings/publishing.py``), with the panel's
+checks (``admin/actions/published_content.py``, ``board_content.py``): ``GET /guilds/{id}/guide``
+(or ``greeting`` or ``board``), ``PUT .../draft``, ``POST .../publish | recall | restore | clear``.
+The board is also posted: ``POST .../board/step/board_message_update`` and
+``.../board_message_remove`` put its message right without changing what is published.
+"""
 
 import os
 import sys
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter
 
 from dashboard import db
-from dashboard._engine.permission_save import permission_values, resolve_sections
 from dashboard._engine.permissions import (
-    LOCKED_MESSAGE,
     clear_absent_target_incidents,
     dashboard_facts,
     detail_for,
-    permission_problem_detail,
     refusal_message,
+)
+from dashboard._engine.publishing_routes import (
+    DRAFT,
+    STEP_DONE,
+    Outcome,
+    OwnItems,
+    OwnStep,
+    PublishedItem,
+    add_publishing_routes,
 )
 from dashboard.auth.panel_role import require_guild_admin, require_guild_admin_for_write
 from dashboard.routers.discord_objects import _actor
+from dashboard.services.board_discord import dashboard_poster
 from storage.log import get_logger
 
 # Make project-root feature modules importable (Features.* lives above dashboard/).
@@ -33,10 +49,23 @@ from Features.Guide.guide_schema import (  # noqa: E402
 )
 from Features.Guide.starter_guide import load_starter_guide  # noqa: E402
 from Features.NewMembers.greeting_schema import validate_greeting_schema  # noqa: E402
+from Features.Board import board_steps  # noqa: E402
+from Features.Board.board_posting import Result  # noqa: E402
 from Features.Board.board_schema import validate_board_schema  # noqa: E402
-from storage.permissions import Problem, Verdict, active_locks  # noqa: E402
-from storage.settings.config_manager import DEFAULT_CONFIG  # noqa: E402
+from storage.publishing import Action, Item  # noqa: E402
+from storage.settings.config_manager import greeting_is_on  # noqa: E402
+from storage.settings.layout import label  # noqa: E402
 from storage.settings.permissions import MANIFEST  # noqa: E402
+from storage.settings.publishing import (  # noqa: E402
+    BOARD,
+    GREETING,
+    GUIDE,
+    board_also,
+    board_key,
+    document_key,
+    greeting_also,
+    guide_also,
+)
 from storage.settings.role_buttons import judge_role_buttons, role_targets  # noqa: E402
 
 logger = get_logger("dashboard.routers.builder")
@@ -44,98 +73,47 @@ logger = get_logger("dashboard.routers.builder")
 router = APIRouter(tags=["builder"])
 
 
-# ── Locked while the feature is off (round E2, 2026-12-22) ───────────────────
-#
-# Owner rule "to edit a feature's settings, that feature needs to be on first", as the
-# panel's Greeting Message Builder and Guide uploads are locked since round E1: the
-# greeting builder saves nothing while New Members Processing is off, the guide builder
-# nothing while the Guide is off. The words are the manifest ``SettingsLock``'s (the same
-# lock the settings page and the panel draw), the refusal the engine's "Setting Locked"
-# 422 detail; each GET answers the lock line (``locked``, None when unlocked) so the
-# builder page is disabled under it. The Info Board has no switch and is never locked.
-_GREETING_SWITCH = "new_members.enabled"
-_GUIDE_SWITCH = "guide.enabled"
-
-
-async def builder_lock_text(guild_id: str, switch: str) -> str | None:
-    """The lock line of ``switch``'s ``SettingsLock`` while that switch is off as stored
-    (resolved as the settings save resolves it: the defaults, then the stored document),
-    else None."""
-    gid = str(int(guild_id))
-    doc = await db.guild_config().find_one({"guild_id": gid})
-    values = permission_values(MANIFEST, resolve_sections(MANIFEST, doc or {}, defaults=DEFAULT_CONFIG))
-    for lock in active_locks(MANIFEST, values):
-        if lock.switch == switch:
-            return lock.message(bold=False)
-    return None
-
-
-async def _refuse_while_locked(guild_id: str, switch: str, setting: str | None) -> None:
-    """422 "Setting Locked" in the lock's words while ``switch`` is off: nothing to grant,
-    so nothing is read from Discord."""
-    text = await builder_lock_text(guild_id, switch)
-    if text is None:
-        return
-    verdict = Verdict(problems=(Problem(text, (), "setting", False, "", setting),))
-    raise HTTPException(status_code=422, detail=permission_problem_detail(
-        verdict, guild_id=str(int(guild_id)), client_id=None, self_role_perms=None,
-        message=LOCKED_MESSAGE,
-    ))
-
-
 # ── Role buttons: the bot must be able to give the role (2026-12-21) ─────────
 #
 # The rule itself (which roles are judged, against what, failing closed) is
 # ``storage/settings/role_buttons.py`` ``judge_role_buttons``, which the panel's Guide
-# Builder and Board Builder uploads ask too since 2026-12-26. Here its refusal is the
-# engine's 422 detail, with a Grant permissions link when the bot lacks Manage Roles
-# server-wide. A save that went through closes the incidents of the role buttons it no
-# longer has (B12, the engine's ``clear_absent_target_incidents``), as the panel's page
-# does when drawn.
+# Builder and Board Builder ask too. Here its refusal is the engine's 422 detail, with a Grant
+# permissions link when the bot lacks Manage Roles server-wide. The guide and the board are judged
+# against the published copy when they go live (Publish, Restore); on a draft the same check only
+# advises. Once what
+# members get has changed, the incidents of the role buttons it no longer has are closed (B12,
+# the engine's ``clear_absent_target_incidents``), as the panel's page does when drawn.
 
 
 async def _stored_content(guild_id: str, feature_key: str) -> Any:
-    """The stored guide, board or greeting content (``{}`` when there is none). Raises when
-    it cannot be read."""
+    """What members get: the published guide or board (``{}`` when there is none).
+    Raises when it cannot be read."""
     gid = str(int(guild_id))
     if feature_key == "guide":
         doc = await db.guide_content().find_one({"guild_id": gid})
         return (doc or {}).get("guide_data") or {}
     if feature_key == "board":
-        doc = await db.board_content().find_one({"guild_id": gid, "board_id": _DEFAULT_BOARD_ID})
+        doc = await db.board_content().find_one(board_key(gid))
         return (doc or {}).get("board_data") or {}
-    if feature_key == "greeting":
-        doc = await db.guild_config().find_one({"guild_id": gid})
-        return ((doc or {}).get("new_members") or {}).get("greeting_components") or {}
     return {}
 
 
 # ── Change history (owner ruling 2026-12-29) ─────────────────────────────────
 #
-# A save that changed something leaves one entry under the pair the panel's upload of the
-# same content stores, so Change History names both alike. Like the panel's (a file name),
-# the entry says that it changed and never holds the content, which can be large.
+# Each step that changed something leaves one entry under the pair the panel stores for the same
+# content, so Change History names both alike, with the panel's action and words ("publish",
+# "Published"). None ever holds the content, which can be large.
 HISTORY_PAIRS = {
     "guide": ("guide_settings", "guide_upload"),
     "greeting": ("new_members", "nm_greeting_builder"),
     "board": ("board_settings", "board_builder"),
 }
-HISTORY_VALUE = "Saved in the dashboard builder"
 
 
-async def _differs_from_stored(guild_id: str, feature_key: str, data: Any) -> bool:
-    """Whether ``data`` differs from what is stored, read before the write. Content that
-    cannot be read counts as different: an entry too many beats a change nobody sees."""
-    try:
-        return await _stored_content(guild_id, feature_key) != data
-    except Exception as exc:
-        logger.warning("Stored %s unreadable before a save (%s)", feature_key, type(exc).__name__)
-        return True
-
-
-async def _record_save(guild_id: str, session: dict, feature_key: str) -> None:
-    """One change history entry for a builder save that went through, in the settings
-    save's document shape. Never fails the save."""
+async def _record_step(session: dict, guild_id: str, feature_key: str, action: str,
+                       words: str) -> None:
+    """One change history entry for a step that went through, in the settings save's document
+    shape. Never fails the step."""
     actor_id, actor_name = _actor(session)
     if actor_id is None:
         return
@@ -149,8 +127,8 @@ async def _record_save(guild_id: str, session: dict, feature_key: str) -> None:
             "section": section,
             "key": key,
             "old_value": None,
-            "new_value": HISTORY_VALUE,
-            "action": "set",
+            "new_value": words,
+            "action": action,
             "created_at": datetime.now(timezone.utc),
         })
     except Exception as exc:
@@ -158,7 +136,7 @@ async def _record_save(guild_id: str, session: dict, feature_key: str) -> None:
 
 
 async def present_role_targets(guild_id: str, feature_key: str) -> set[str] | None:
-    """The roles the stored guide (``guide``) or board (``board``) hands out, for the
+    """The roles the published guide (``guide``) or board (``board``) hands out, for the
     incidents route's ``present_targets`` (B12): a target's incident whose role is on no
     button any more is left out of the answer. None for any other feature, and when the
     content cannot be read (nothing is left out then)."""
@@ -172,10 +150,11 @@ async def present_role_targets(guild_id: str, feature_key: str) -> set[str] | No
         return None
 
 
-async def _refuse_unusable_role_buttons(guild_id: str, feature_key: str, data: Any) -> None:
-    """422 with the engine's detail when the bot could not give a role button's role
-    (``feature_key`` is ``guide`` or ``board``); every problem of the layout at once.
-    Judged by ``judge_role_buttons``, as the panel's upload is."""
+async def _role_button_refusal(guild_id: str, feature_key: str, data: Any,
+                               read_stored: Callable[[], Awaitable[Any]]) -> dict | None:
+    """The engine's 422 detail when the bot could not give a role button's role (``feature_key``
+    is ``guide`` or ``board``), every problem of the layout at once, else None. Judged by
+    ``judge_role_buttons``, as the panel's upload is: only the buttons ``read_stored`` lacks."""
     gid = str(int(guild_id))
     facts = None
 
@@ -185,195 +164,155 @@ async def _refuse_unusable_role_buttons(guild_id: str, feature_key: str, data: A
         return facts
 
     verdict = await judge_role_buttons(
-        feature_key, data, read_stored=lambda: _stored_content(guild_id, feature_key), read_facts=_facts,
-    )
-    if not verdict.ok:
-        raise HTTPException(status_code=422, detail=await detail_for(
-            verdict, gid, facts=facts, message=refusal_message(MANIFEST, verdict)))
+        feature_key, data, read_stored=read_stored, read_facts=_facts)
+    if verdict.ok:
+        return None
+    return await detail_for(verdict, gid, facts=facts, message=refusal_message(MANIFEST, verdict))
 
 
 async def _clear_dropped_role_buttons(guild_id: str, feature_key: str, data: Any) -> None:
-    """After a save that went through: close the incidents of the role buttons the saved
-    content no longer has (B12). Never fails the save."""
+    """Once what members get is ``data``: close the incidents of the role buttons it no longer
+    has (B12). Never fails the step before it."""
     await clear_absent_target_incidents(
         MANIFEST, str(int(guild_id)), feature_key, role_targets(data),
         incidents_collection=db.permission_incidents,
     )
 
-# Boards are keyed by (guild_id, board_id). One board per guild today; the key
-# leaves room for more without a storage change.
-_DEFAULT_BOARD_ID = "main"
+
+# ── The three builders: drafted, published and recalled (2026-12-31) ─────────
+#
+# None is locked while New Members Processing is off (owner ruling 2026-12-30: preparing
+# content is not locked, and Recall and Clear always work).
 
 
-class GuidePutBody(BaseModel):
-    guide_data: dict = Field(..., description="Guide payload (pages, components)")
+def _recorder(feature_key: str) -> Callable[..., Awaitable[None]]:
+    async def record(session: dict, guild_id: str, step: str, words: str) -> None:
+        await _record_step(session, guild_id, feature_key, step, words)
+    return record
 
 
-class GreetingPutBody(BaseModel):
-    greeting_data: dict = Field(..., description="Greeting payload (components, accent_color)")
+async def _guide_may_go_live(guild_id: str, content: Any, item: Item) -> dict | None:
+    async def published() -> Any:
+        return item.live or {}
+    return await _role_button_refusal(guild_id, "guide", content, published)
 
 
-class BoardPutBody(BaseModel):
-    board_data: dict = Field(..., description="Board payload (components, responses, accent_color)")
+async def _after_guide(guild_id: str, step: str, item: Item) -> None:
+    """The bot sees the guide's new edit stamp by itself. A draft changes nothing members get."""
+    if step != DRAFT:
+        await _clear_dropped_role_buttons(guild_id, "guide", item.live or {})
 
 
-# ── Guide ─────────────────────────────────────────────────────────────────
+async def _greeting_note(guild_id: str) -> str | None:
+    """Why a published greeting is not sent, by the bot's own rule (``greeting_is_on``)."""
+    doc = await db.guild_config().find_one({"guild_id": str(int(guild_id))}, {"new_members": 1})
+    new_members = (doc or {}).get("new_members") or {}
+    if not new_members.get("enabled"):
+        return ("New Members Processing is off, so a published greeting is not sent. You can still "
+                "prepare one here.")
+    if not greeting_is_on(new_members):
+        return (f"No {label('new_members/nm_greeting_channel')} is set, so a published greeting is "
+                "not sent.")
+    return None
 
 
-@router.get("/guilds/{guild_id}/guide")
-async def get_guide(guild_id: str, _session: dict = Depends(require_guild_admin)):
-    """Fetch guide data for a guild, and the lock line while the Guide is off.
+GUIDE_ITEM = PublishedItem(
+    name="the server guide",
+    path="guide",
+    spec=GUIDE,
+    collection=lambda: db.guide_content(),
+    key=document_key,
+    also=guide_also,
+    record=_recorder("guide"),
+    normalize=normalize_pages,
+    schema_validator=validate_guide_schema,
+    go_live_check=_guide_may_go_live,
+    starter=load_starter_guide,
+    after=_after_guide,
+)
 
-    A server with no guide of its own gets the starter guide the bot serves its members
-    (``starter`` True, owner ruling 2026-12-26). Nothing is stored here: the bot saves it
-    when a member first opens the guide, the builder when the admin presses Save."""
-    doc = await db.guide_content().find_one({"guild_id": str(int(guild_id))})
-    locked = await builder_lock_text(guild_id, _GUIDE_SWITCH)
-    guide_data = (doc or {}).get("guide_data")
-    if guide_data is None:
-        return {"guide_data": load_starter_guide(), "starter": True, "locked": locked}
-    return {"guide_data": guide_data, "starter": False, "locked": locked}
-
-
-@router.put("/guilds/{guild_id}/guide")
-async def put_guide(
-    guild_id: str,
-    body: GuidePutBody,
-    session: dict = Depends(require_guild_admin_for_write),
-):
-    """Validate and save guide data for a guild (refused while the Guide is off)."""
-    await _refuse_while_locked(guild_id, _GUIDE_SWITCH, None)
-    guide_data = normalize_pages(body.guide_data)
-    ok, error = validate_guide_schema(guide_data)
-    if not ok:
-        raise HTTPException(status_code=422, detail=error)
-    await _refuse_unusable_role_buttons(guild_id, "guide", guide_data)
-
-    user_id = int(session["user_data"]["id"])
-    changed = await _differs_from_stored(guild_id, "guide", guide_data)
-    logger.info("Saving guide for guild %s by user %s", guild_id, user_id)
-    await db.guide_content().update_one(
-        {"guild_id": str(int(guild_id))},
-        {"$set": {
-            "guild_id": str(int(guild_id)),
-            "guide_data": guide_data,
-            "updated_at": datetime.now(timezone.utc),
-            "updated_by": str(user_id),
-        }},
-        upsert=True,
-    )
-    if changed:
-        await _record_save(guild_id, session, "guide")
-    await _clear_dropped_role_buttons(guild_id, "guide", guide_data)
-    return {"ok": True, "guide_data": guide_data}
+#: No role check: no greeting button gives a role of this bot's (as on the panel).
+GREETING_ITEM = PublishedItem(
+    name="the greeting",
+    path="greeting",
+    spec=GREETING,
+    collection=lambda: db.guild_config(),
+    key=document_key,
+    also=greeting_also,
+    record=_recorder("greeting"),
+    schema_validator=validate_greeting_schema,
+    page_note=_greeting_note,
+)
 
 
-# ── Greeting ──────────────────────────────────────────────────────────────
+# ── Info Board: published, and posted ────────────────────────────────────────
+#
+# ``Features/Board/board_steps.py`` holds the words and the rules, ``board_posting.py`` what is done
+# on Discord; the panel's screen (``admin/actions/board_content.py``) is the other reader of both.
 
 
-@router.get("/guilds/{guild_id}/greeting")
-async def get_greeting(guild_id: str, _session: dict = Depends(require_guild_admin)):
-    """Fetch greeting components from GuildConfig, and the lock line while New Members
-    Processing is off."""
-    doc = await db.guild_config().find_one({"guild_id": str(int(guild_id))})
-    locked = await builder_lock_text(guild_id, _GREETING_SWITCH)
-    if doc is None:
-        return {"greeting_data": None, "locked": locked}
-    new_members = doc.get("new_members", {})
-    components = new_members.get("greeting_components")
-    return {"greeting_data": components, "locked": locked}
+def _outcome(result: Result) -> Outcome:
+    return Outcome(result.title, result.text, ok=result.ok, unexpected=result.unexpected)
 
 
-@router.put("/guilds/{guild_id}/greeting")
-async def put_greeting(
-    guild_id: str,
-    body: GreetingPutBody,
-    session: dict = Depends(require_guild_admin_for_write),
-):
-    """Validate and save greeting components for a guild (refused while New Members
-    Processing is off)."""
-    await _refuse_while_locked(guild_id, _GREETING_SWITCH, "new_members.greeting_components")
-    greeting_data = body.greeting_data
-    ok, error = validate_greeting_schema(greeting_data)
-    if not ok:
-        raise HTTPException(status_code=422, detail=error)
-
-    user_id = int(session["user_data"]["id"])
-    changed = await _differs_from_stored(guild_id, "greeting", greeting_data)
-    logger.info("Saving greeting for guild %s by user %s", guild_id, user_id)
-    # upsert + guild_id in $set so the save still lands if the config doc was
-    # never seeded (or was removed by guild-data cleanup) - matches put_guide.
-    await db.guild_config().update_one(
-        {"guild_id": str(int(guild_id))},
-        {"$set": {
-            "guild_id": str(int(guild_id)),
-            "new_members.greeting_components": greeting_data,
-            "updated_at": datetime.now(timezone.utc),
-        }},
-        upsert=True,
-    )
-    if changed:
-        await _record_save(guild_id, session, "greeting")
-    return {"ok": True}
+async def _board_roles(guild_id: str, content: Any, item: Item, *, pick: str | None) -> dict | None:
+    async def published() -> Any:
+        return item.live or {}
+    return await _role_button_refusal(guild_id, "board", content, published)
 
 
-# ── Info Board ────────────────────────────────────────────────────────────
+async def _board_may_go_live(guild_id: str, content: Any, item: Item, *,
+                             pick: str | None) -> dict | str | None:
+    refused = await _board_roles(guild_id, content, item, pick=pick)
+    if refused is not None:
+        return refused
+    return await board_steps.refusal_to_go_live(dashboard_poster(guild_id), content, pick)
 
 
-@router.get("/guilds/{guild_id}/board")
-async def get_board(guild_id: str, _session: dict = Depends(require_guild_admin)):
-    """Fetch board data for a guild, plus where it is currently posted."""
-    doc = await db.board_content().find_one(
-        {"guild_id": str(int(guild_id)), "board_id": _DEFAULT_BOARD_ID}
-    )
-    if doc is None:
-        return {"board_data": None, "posted": None}
-    return {
-        "board_data": doc.get("board_data"),
-        # Read-only context for the builder: it can say where the board lives,
-        # but posting and moving stay in the admin panel
-        # (/admin panel -> Info Board -> Post / Update Board).
-        "posted": {
-            "channel_id": doc.get("channel_id"),
-            "message_id": doc.get("message_id"),
-        } if doc.get("message_id") else None,
-    }
+async def _board_may_leave(guild_id: str, action: Action, item: Item, *, pick: str | None) -> str | None:
+    return await board_steps.refusal_to_leave(dashboard_poster(guild_id), action)
 
 
-@router.put("/guilds/{guild_id}/board")
-async def put_board(
-    guild_id: str,
-    body: BoardPutBody,
-    session: dict = Depends(require_guild_admin_for_write),
-):
-    """Validate and save board data for a guild.
+async def _after_board(guild_id: str, step: str, item: Item, *, pick: str | None) -> Outcome | None:
+    if step == DRAFT:
+        return None
+    await _clear_dropped_role_buttons(guild_id, "board", item.live or {})
+    result = await board_steps.follow(dashboard_poster(guild_id), Action(step), STEP_DONE[step], pick)
+    return None if result is None else _outcome(result)
 
-    Deliberately does not touch channel_id / message_id: editing the layout must
-    not lose track of where the board is already posted. The saved layout goes
-    live when someone uses the admin panel's Info Board -> Post / Update Board
-    screen.
-    """
-    board_data = body.board_data
-    ok, error = validate_board_schema(board_data)
-    if not ok:
-        raise HTTPException(status_code=422, detail=error)
-    await _refuse_unusable_role_buttons(guild_id, "board", board_data)
 
-    user_id = int(session["user_data"]["id"])
-    changed = await _differs_from_stored(guild_id, "board", board_data)
-    logger.info("Saving board for guild %s by user %s", guild_id, user_id)
-    await db.board_content().update_one(
-        {"guild_id": str(int(guild_id)), "board_id": _DEFAULT_BOARD_ID},
-        {"$set": {
-            "guild_id": str(int(guild_id)),
-            "board_id": _DEFAULT_BOARD_ID,
-            "board_data": board_data,
-            "updated_at": datetime.now(timezone.utc),
-            "updated_by": str(user_id),
-        }},
-        upsert=True,
-    )
-    if changed:
-        await _record_save(guild_id, session, "board")
-    await _clear_dropped_role_buttons(guild_id, "board", board_data)
-    return {"ok": True}
+async def _board_items(guild_id: str, item: Item, pick: str | None) -> OwnItems:
+    screen = await board_steps.screen(dashboard_poster(guild_id), item, pick)
+    return OwnItems(screen.text, screen.members_see, screen.placeholder, tuple(
+        OwnStep(button.key, button.label, danger=button.key == board_steps.REMOVE_STEP)
+        for button in screen.buttons))
+
+
+async def _show_board(guild_id: str, item: Item, pick: str | None) -> Outcome:
+    return _outcome(await dashboard_poster(guild_id).show(pick))
+
+
+async def _take_board_down(guild_id: str, item: Item, pick: str | None) -> Outcome:
+    return _outcome(await dashboard_poster(guild_id).take_down())
+
+
+BOARD_ITEM = PublishedItem(
+    name="the info board",
+    path="board",
+    spec=BOARD,
+    collection=lambda: db.board_content(),
+    key=board_key,
+    also=board_also,
+    record=_recorder("board"),
+    schema_validator=validate_board_schema,
+    go_live_check=_board_may_go_live,
+    draft_advice=_board_roles,
+    leave_check=_board_may_leave,
+    after=_after_board,
+    own_items=_board_items,
+    own_steps={board_steps.UPDATE_STEP: _show_board, board_steps.REMOVE_STEP: _take_board_down},
+)
+
+for _item in (GUIDE_ITEM, GREETING_ITEM, BOARD_ITEM):
+    add_publishing_routes(router, _item, guild_admin=require_guild_admin,
+                          guild_admin_for_write=require_guild_admin_for_write)

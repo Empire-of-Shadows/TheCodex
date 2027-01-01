@@ -102,17 +102,12 @@ from ..actions.drops_nodes import build_drops_channel_node, build_drops_tracker_
 from ..actions.server_data_nodes import build_delete_server_data_node
 from ..actions.config.leaves import role_leaf
 from ..actions.data import timezone_options as tz_opts
-from ..actions.board_actions import (
-    BoardActions,
-    build_board_publish_node,
-    build_board_status_node,
-)
-from ..actions.role_button_uploads import role_button_upload_check
+from ..actions.board_actions import build_board_status_node
+from ..actions.board_content import board_content
+from ..actions.published_content import greeting_content, guide_content
+from ..publishing_flow import publishing_node
 from .setup_gatekeeper import setup_gatekeeper
 from Features.announcements.thread_name import thread_name_format_error
-from Features.NewMembers.greeting_schema import validate_greeting_schema
-from Features.Board.board_schema import validate_board_schema
-from Features.Guide.guide_schema import validate_guide_schema
 
 def _options(path: str) -> list[tuple]:
     """A choice node's options: the ones the settings layout declares at ``path``, shared
@@ -1466,16 +1461,16 @@ NM_GREETING_CHANNEL_CONFIG = PanelNode(
     channel_types=[discord.ChannelType.text, discord.ChannelType.news],
 )
 
-NM_GREETING_TEXT_CONFIG = PanelNode(
+# Drafted, published, recalled and restored on one screen (2026-12-30), drawn on the New
+# Members page. A greeting may be prepared while New Members Processing is off, and Recall and
+# Clear always work: naming the master switch keeps the entry on the page and unlocked then.
+NM_GREETING_TEXT_CONFIG = publishing_node(
+    greeting_content(_greeting_template_data),
     key="nm_greeting_builder",
     label=_label("new_members/nm_greeting_builder"),
-    kind="file_upload",
     description=_describe("new_members/nm_greeting_builder"),
-    get_values=NewMemberActions.get_greeting_components_raw,
-    set_values=NewMemberActions.set_greeting_components_from_list,
-    clear_values=NewMemberActions.clear_greeting_components,
-    schema_validator=validate_greeting_schema,
-    template_data=_greeting_template_data,
+    inline_action=True,
+    permission_switch="new_members.enabled",
 )
 
 # ── Switching a feature on from an on/off option (2026-12-17, manifest 2026-12-21) ──
@@ -1816,18 +1811,14 @@ GUIDE_CHANNEL_CONFIG = PanelNode(
     channel_types=[discord.ChannelType.text],
 )
 
-GUIDE_UPLOAD_CONFIG = PanelNode(
+# Drafted, published, recalled and restored on one screen (2026-12-30), drawn on the Guide
+# page. The roles its buttons give are judged before it goes live (``published_content.py``).
+GUIDE_UPLOAD_CONFIG = publishing_node(
+    guide_content(_guide_template_data),
     key="guide_upload",
     label=_label("guide_settings/guide_upload"),
-    kind="file_upload",
     description=_describe("guide_settings/guide_upload"),
-    get_values=GuideActions.get_guide_json_raw,
-    set_values=GuideActions.set_guide_json_from_list,
-    clear_values=GuideActions.clear_guide_json,
-    schema_validator=validate_guide_schema,
-    # The roles its buttons give, judged as the dashboard's Guide Builder save judges them.
-    upload_check=role_button_upload_check("guide"),
-    template_data=_guide_template_data,
+    inline_action=True,
 )
 
 # ── Panel Access role list ───────────────────────────────────────────────────
@@ -2077,8 +2068,8 @@ _NEW_MEMBERS_GROUP = PanelNode(
     inline_pickers=True,
     description=_describe("new_members"),
     # New Members Processing is this menu's Enable / Disable button (round E3, 2026-12-22,
-    # owner ruling: a feature's master switch is a real button, as on the Guide and WYR
-    # menus; it was the General Settings option ``nm_enabled``). It starts several
+    # owner ruling: a feature's master switch is a real button, as on the WYR
+    # menu; it was the General Settings option ``nm_enabled``). It starts several
     # features and is none of them, so it names its manifest switch in
     # ``permission_switch`` (no ``permission_feature``). What a feature it starts lacks
     # because of a saved setting (Auto-Kick if on, the greeting and whitelist while their
@@ -2192,16 +2183,10 @@ _GUIDE_SETTINGS_GROUP = PanelNode(
     kind="menu",
     inline_pickers=True,
     description=_describe("guide_settings"),
-    # Enable/Disable (round E1, 2026-12-22, owner ruling: a real button, as WYR has, in
-    # place of the "Guide Enabled" dropdown). The stored key is unchanged
-    # (``guide.enabled``); new servers start with it off (owner ruling 2026-12-22).
-    # Manifest feature "guide": switching it on is checked (it needs nothing panel-side),
-    # switching it off closes the role buttons' runtime incidents, and while it is on the
-    # page shows them. Its settings are locked while it is off.
-    toggle_get=GuideActions.get_enabled,
-    toggle_set=GuideActions.set_enabled,
-    permission_feature="guide",
-    permission_lock="guide.enabled",
+    # No Enable / Disable and no lock (owner-approved design 2026-12-30): the guide is on
+    # while one is published, so Publish and Recall are the switch. Its role buttons' runtime
+    # failures show here, as the Info Board's do on its page.
+    permission_incident_features=("guide",),
     children={
         "guide_channel": GUIDE_CHANNEL_CONFIG,
         "guide_upload": GUIDE_UPLOAD_CONFIG,
@@ -2209,18 +2194,13 @@ _GUIDE_SETTINGS_GROUP = PanelNode(
 )
 
 
-BOARD_UPLOAD_CONFIG = PanelNode(
+# The layout, its publishing and the message in its channel, all on one screen: a published
+# board that is posted nowhere is no board, so the two are never set apart.
+BOARD_UPLOAD_CONFIG = publishing_node(
+    board_content(_board_template_data),
     key="board_builder",
     label=_label("board_settings/board_builder"),
-    kind="file_upload",
     description=_describe("board_settings/board_builder"),
-    get_values=BoardActions.get_board_json_raw,
-    set_values=BoardActions.set_board_json_from_list,
-    clear_values=BoardActions.clear_board_json,
-    schema_validator=validate_board_schema,
-    # The roles its buttons give, judged as the dashboard's Board Builder save judges them.
-    upload_check=role_button_upload_check("board"),
-    template_data=_board_template_data,
 )
 
 _BOARD_GROUP = PanelNode(
@@ -2232,7 +2212,6 @@ _BOARD_GROUP = PanelNode(
     permission_incident_features=("board",),
     children={
         "board_builder": BOARD_UPLOAD_CONFIG,
-        "board_publish": build_board_publish_node(),
         "board_status": build_board_status_node(),
     },
 )

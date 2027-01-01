@@ -11,7 +11,7 @@ The channel stays clean, and one tidy message can hold a whole handbook.
 ## Before you start
 
 1. You need Manage Server (or a staff role) on the server.
-2. Nothing else - the board picks its channel when you post it.
+2. Nothing else - you pick the board's channel when you post it.
 
 ## A tour of the screen
 
@@ -21,7 +21,8 @@ The channel stays clean, and one tidy message can hold a whole handbook.
   forth freely.
 - **Accent** - the colour of the stripe down the left edge of the message.
 - **Import JSON / Export JSON** - save a backup to your computer, or load one back in.
-- **Save** - saves your layout. It does **not** push it to Discord; see Publishing below.
+- **Save draft** - keeps your work with the bot. Members do not see it until you publish it;
+  see Publishing below.
 
 **Left sidebar**
 - The component palette, same as the other builders - drag blocks onto the canvas.
@@ -46,31 +47,37 @@ see this" reply.
 4. Click **Board message** to go back, add an **Action Row** with a button, and in
    the right panel set its action to **Send a private reply** and pick *Server Rules*.
 5. Repeat for anything else worth its own page: roles, FAQ, getting started.
-6. **Save**.
+6. **Save draft**, pick a channel at the top of the page, then **Publish**.
 
 ## Publishing
 
-Saving stores the layout. Everything to do with putting it on Discord happens in the
-admin panel: run `/admin panel` in your server and open
-**Info Board -> Post / Update Board**.
+Saving a draft changes nothing in Discord. The line at the top of this page says what members
+see now and holds every step, and **Info Board -> Board Builder** in the `/admin panel` has the
+same ones. Publish waits while you have unsaved changes, so what goes out is what you saved.
 
-- **Not posted yet?** Pick a channel from the dropdown on that screen and the board
-  goes up there.
-- **Already posted?** Press the **Post / Update Board** button. That **edits the message
-  already in the channel** rather than posting a new one, so the board never
-  duplicates. Do this each time you change the layout and save.
-- **Want it in a different channel?** Pick the new channel from the same dropdown.
-  The board is posted there and the old copy is removed, so you never end up with
-  two.
+- **Not posted yet?** Pick a channel from the dropdown at the top, then press
+  **Publish**, or **Post message** if the board is published already.
+- **Already posted?** Press **Publish**, or **Update message** when there is nothing new
+  to publish. That **edits the message already in the channel** rather than
+  posting a new one, so the board never duplicates.
+- **Want it in a different channel?** Pick the new channel from the same dropdown and
+  press **Move message**. The board is posted there and the old copy is removed, so you
+  never end up with two.
+- **Want to take it down?** Press **Recall**. The message is deleted and the board is
+  kept, so **Restore last published** can post it again.
+- **Done with it for good?** Press **Clear**. It removes every saved version, and a published
+  board has to be recalled first.
+- **Something did not go through?** What you published stays saved. The notice at the top says
+  what happened, and its button (such as **Update message**) tries that part again.
 
-**Info Board -> View Status**, on the same panel, tells you where the board is
+**Info Board -> View Status**, in the `/admin panel`, tells you where the board is
 currently posted, how many blocks and private responses it has, and whether the
 layout is valid.
 
 ## Things worth knowing
 
-- If you delete the board message in Discord by hand, **Post / Update Board** puts a
-  fresh one back in the same channel.
+- If you delete the board message in Discord by hand, **Post message** at the top
+  puts a fresh one back in the same channel.
 - A button pointing at a response you later delete will fail validation, and the
   builder tells you exactly which button is dangling. Fix it before saving.
 - Responses can have their own buttons pointing at other responses, so you can build

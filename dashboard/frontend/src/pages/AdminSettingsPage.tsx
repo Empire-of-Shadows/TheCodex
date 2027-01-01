@@ -199,8 +199,8 @@ function setUpBadge(ready: boolean): RailBadge {
  * "Needs setup" is the load-bearing one: switched on but missing something it
  * cannot run without, which is the state that looks fine and silently does
  * nothing. A feature with no switch of its own reads "Set up" or "Needs setup", by the
- * overview strip's rule (`build_features` in services/overview.py). `board` is the saved
- * board as the overview answers it; null while that is not known, and then no badge. `wyr`
+ * overview strip's rule (`build_features` in services/overview.py). `content` is the guide
+ * and the board as the overview answers them; null while that is not known, and then no badge. `wyr`
  * is the overview's daily question section: a bank with nothing to post needs setup, as on
  * the strip, unless a question went out today; null while not known, and then nothing is
  * claimed about the bank.
@@ -208,7 +208,7 @@ function setUpBadge(ready: boolean): RailBadge {
 function railBadge(
   slug: Slug,
   d: GuildSettings,
-  board: ContentOverview["board"] | null,
+  content: ContentOverview | null,
   wyr: GuildOverview["wyr"],
 ): RailBadge | null {
   switch (slug) {
@@ -233,9 +233,10 @@ function railBadge(
       // Thread Auto-Create is one of its settings, not its switch.
       return setUpBadge(!!d.announcement.channel_id);
     case "board_settings":
-      return board ? setUpBadge(board.exists && !!board.posted_channel_id) : null;
+      return content ? setUpBadge(content.board.exists && !!content.board.posted_channel_id) : null;
     case "guide_settings":
-      return d.guide.enabled ? ON_BADGE : OFF_BADGE;
+      // No switch since publishing (2026-12-30): members get a guide while one is published.
+      return content ? setUpBadge(content.guide.exists) : null;
     case "trackers": {
       const tagOn = d.tag_tracker.enabled;
       const boostOn = d.boost.enabled;
@@ -722,7 +723,7 @@ export default function AdminSettingsPage() {
               badge={(key) => {
                 const feature = features.find((f) => f.key === key);
                 const dirty = feature ? entryDirty(feature) : false;
-                return dirty ? { text: "Unsaved", tone: "warn" } : railBadge(key, draft, overview?.content?.board ?? null, overview?.wyr ?? null);
+                return dirty ? { text: "Unsaved", tone: "warn" } : railBadge(key, draft, overview?.content ?? null, overview?.wyr ?? null);
               }}
               after={{
                 main: auditMatches ? (

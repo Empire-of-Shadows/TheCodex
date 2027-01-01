@@ -42,6 +42,7 @@ import pytz
 from dashboard import db
 from dashboard._engine.discord_cache import discord_cache
 from dashboard.services import staff
+from Features.Board.board_record import OLD_MESSAGES, last_saved, stored_from_doc
 from storage.log import get_logger
 from storage.settings.embed_rules import TIERS, resolve_embed, tiers_with_roles
 from storage.settings.layout import LAYOUT, NO_GREETING_MESSAGE, label, part_label, readout
@@ -55,6 +56,8 @@ from storage.settings.wyr_rules import (
     read_daily_bank,
 )
 from storage.usage import split_feature_key
+from storage.publishing import PublishSpec, State, item_from_doc
+from storage.settings.publishing import BOARD, GREETING, GUIDE, board_key
 
 logger = get_logger("dashboard.services.overview")
 
@@ -67,8 +70,8 @@ PENDING_SUGGESTIONS_LIMIT = 5
 #: Seconds the overview waits for Discord before it uses what the bot stored. The engine's own
 #: waits (a slow answer, a rate limit) are longer than this page may take.
 _DISCORD_WAIT = 3.0
-#: What the Guide reads while it is on and the server has stored no guide of its own.
-GUIDE_STARTER = "Starter guide, not yet edited"
+#: What the Guide reads while none is published: members then get no guide (2026-12-30).
+NO_GUIDE = "No guide is published"
 #: Asks of Discord the overview stopped waiting for, held so each can finish and fill the
 #: engine's cache: a cancelled ask would keep nothing, and every later load would wait again.
 _slow_asks: set[asyncio.Future] = set()
@@ -630,56 +633,86 @@ def _count_guide_pages(guide_data: Any) -> int:
     return walk(guide_data.get("pages"))
 
 
-async def build_content(gid: str, config_doc: dict) -> dict:
-    """``ContentOverview`` - guide, board and greeting, with their edit stamps.
+def _published(doc: dict | None, spec: PublishSpec) -> tuple[Any, dict]:
+    """What members get of a drafted and published item (None: nothing) and the ``exists``,
+    ``updated_at`` and ``updated_by`` of its tile. The stamp is the last publish or restore, so
+    a draft never shows; content published before steps were recorded has none."""
+    item = item_from_doc(doc, spec)
+    stamps = [stamp for step in ("publish", "restore") if (stamp := item.stamp(step)) is not None]
+    latest = max(stamps, key=lambda stamp: stamp.at or 0) if item.live is not None and stamps else None
+    at = latest.at if latest is not None else None
+    return item.live, {
+        "exists": item.live is not None,
+        "updated_at": _iso(datetime.fromtimestamp(at, tz=timezone.utc)) if at else None,
+        "updated_by": latest.by if latest is not None else None,
+    }
 
-    ``updated_at`` / ``updated_by`` are real fields on the guide and board
-    documents (``guide_store.save_guide`` / ``board_store.save_board``). The
-    greeting lives inside GuildConfig and has no per-field stamp of its own -
-    the config document's ``updated_at`` moves on ANY settings save, so
-    reporting it as "greeting last edited" would be a fabrication.
+
+def _board(doc: dict | None) -> dict:
+    """The board's tile. ``exists`` is that one is published, as for the other two; ``posted_*``
+    only while the published board is posted: the message of a recalled one may still be up, and
+    ``status`` then says so. ``count`` and the stamp are of the layout that waits when none is
+    published (``last_saved``)."""
+    stored = stored_from_doc(doc)
+    item = stored.item
+    layout = item.live if item.live is not None else item.editable
+    responses = layout.get("responses") if isinstance(layout, dict) else None
+    at, by = last_saved(doc, item)
+    posted = stored.usable if item.live is not None else None
+    return {
+        "exists": item.live is not None,
+        "state": item.state.value,
+        "status": _board_status(item.state, posted is not None, bool(stored.standing)),
+        "count": len(responses) if isinstance(responses, list) else 0,
+        "updated_at": _iso(datetime.fromtimestamp(at, tz=timezone.utc)) if at else None,
+        "updated_by": by,
+        "posted_channel_id": posted.channel_id if posted is not None else None,
+        "posted_at": _iso(stored.posted_at) if posted is not None else None,
+    }
+
+
+def _board_status(state: State, posted: bool, on_file: bool) -> str:
+    """Where the board stands in a few words, by what is on file (Discord is not asked)."""
+    if state is State.EMPTY:
+        return "Not built yet"
+    if state in (State.PUBLISHED, State.PUBLISHED_CHANGES):
+        return "Posted" if posted else "Published but not posted"
+    words = "Recalled" if state is State.RECALLED else "Built but not published"
+    return f"{words}, its message is still up" if on_file else words
+
+
+async def build_content(gid: str, config_doc: dict) -> dict:
+    """``ContentOverview`` - guide, board and greeting, with their stamps.
+
+    The guide and the greeting are what members get, stamped with the last publish or restore. The
+    guide's own ``updated_at`` / ``updated_by`` move with every step, a draft included, so they
+    count only while the guide has no publishing record at all. Migration m31 and a first draft both
+    start that record without a publish in it: such a guide ``exists`` with no stamp, and the page
+    says its date is not known. A greeting published before the record has no stamp either: the settings document's ``updated_at`` moves on ANY settings save, so reporting it
+    would be a fabrication. The board's are who last saved its layout and when (``_board``).
     """
     guide_doc, board_doc = await asyncio.gather(
         db.guide_content().find_one(
-            {"guild_id": gid}, {"guide_data": 1, "updated_at": 1, "updated_by": 1}
+            {"guild_id": gid},
+            {GUIDE.live: 1, GUIDE.meta: 1, "updated_at": 1, "updated_by": 1},
         ),
         db.board_content().find_one(
-            {"guild_id": gid, "board_id": "main"},
-            {"board_data": 1, "updated_at": 1, "updated_by": 1,
-             "channel_id": 1, "message_id": 1, "posted_at": 1},
+            board_key(gid),
+            {**dict.fromkeys(BOARD.paths, 1), "updated_at": 1, "updated_by": 1,
+             "channel_id": 1, "message_id": 1, "posted_at": 1, OLD_MESSAGES: 1},
         ),
     )
 
-    guide_data = (guide_doc or {}).get("guide_data")
-    guide = {
-        "exists": bool(guide_doc and guide_data),
-        "count": _count_guide_pages(guide_data),
-        "updated_at": _iso((guide_doc or {}).get("updated_at")),
-        "updated_by": (guide_doc or {}).get("updated_by"),
-    }
+    guide_data, guide = _published(guide_doc, GUIDE)
+    if guide["exists"] and not (guide_doc or {}).get(GUIDE.meta):
+        guide["updated_at"] = _iso(guide_doc.get("updated_at"))
+        guide["updated_by"] = guide_doc.get("updated_by")
+    guide["count"] = _count_guide_pages(guide_data)
 
-    board_data = (board_doc or {}).get("board_data")
-    responses = (board_data or {}).get("responses") if isinstance(board_data, dict) else None
-    board = {
-        "exists": bool(board_doc and board_data),
-        "count": len(responses) if isinstance(responses, list) else 0,
-        "updated_at": _iso((board_doc or {}).get("updated_at")),
-        "updated_by": (board_doc or {}).get("updated_by"),
-        "posted_channel_id": (board_doc or {}).get("channel_id")
-        if (board_doc or {}).get("message_id") else None,
-        "posted_at": _iso((board_doc or {}).get("posted_at")),
-    }
+    _, greeting = _published(config_doc, GREETING)
+    greeting["count"] = 1 if greeting["exists"] else 0
 
-    components = ((config_doc or {}).get("new_members") or {}).get("greeting_components")
-    has_greeting = bool(components)
-    greeting = {
-        "exists": has_greeting,
-        "count": 1 if has_greeting else 0,
-        "updated_at": None,
-        "updated_by": None,
-    }
-
-    return {"guide": guide, "board": board, "greeting": greeting}
+    return {"guide": guide, "board": _board(board_doc), "greeting": greeting}
 
 
 # ── Trackers ─────────────────────────────────────────────────────────────────
@@ -938,7 +971,7 @@ def overview_labels() -> dict[str, str]:
         "board_last_saved": readout("board_settings", "last_saved"),
         "tracked_posts": readout("updates_drops", "tracked_posts"),
         # A state, not a layout name: said here, in the strip and on the settings page.
-        "guide_starter": GUIDE_STARTER,
+        "no_guide": NO_GUIDE,
         "no_greeting_message": NO_GREETING_MESSAGE,
     }
 
@@ -961,7 +994,7 @@ FEATURE_SECTIONS = ("wyr", "suggestions", "members", "drops", "content", "tracke
 #: The features with no switch of their own on this strip, and the word drawn for one that is
 #: ready (``stateWords.ts`` ``SET_UP``). Trackers has none either, but its two parts each do,
 #: so it reads as they do.
-NO_SWITCH_FEATURES = ("suggestions", "board_settings", "announcements")
+NO_SWITCH_FEATURES = ("suggestions", "guide_settings", "board_settings", "announcements")
 SET_UP = "Set up"
 
 
@@ -991,17 +1024,17 @@ def build_features(
     2026-12-25), so a switched-off feature has no detail to add, and a detail naming a
     setting names it by its layout label.
 
-    A feature with no switch of its own (Suggestions, Info Board, Announcements: no
+    A feature with no switch of its own (Suggestions, Guide, Info Board, Announcements: no
     ``switch`` in the layout) is never enabled or disabled (round J5, owner ruling
     2026-12-25): it is "needs_setup", or "on" and drawn with ``SET_UP``. One rule each, the
-    settings rail's too (``railBadge`` in AdminSettingsPage.tsx): its channel is set, and for
-    the Info Board that it is built and posted.
+    settings rail's too (``railBadge`` in AdminSettingsPage.tsx): its channel is set, for the
+    Guide that one is published (2026-12-30), and for the Info Board that it is built and
+    posted.
     """
     config_doc = config_doc or {}
     wyr_cfg = config_doc.get("wyr") or {}
     new_members_cfg = config_doc.get("new_members") or {}
     suggestions_cfg = config_doc.get("suggestions") or {}
-    guide_cfg = config_doc.get("guide") or {}
     drops_cfg = config_doc.get("drops") or {}
     tag_cfg = config_doc.get("tag_tracker") or {}
     boost_cfg = config_doc.get("boost") or {}
@@ -1053,22 +1086,15 @@ def build_features(
     status["new_members"] = (state, detail)
 
     # -- Guide ---------------------------------------------------------------
-    # ``content`` is None when its section could not be read: then nothing is claimed about
-    # what was written (the daily question's bank is treated the same way above).
+    # No switch since publishing (2026-12-30): members get a guide while one is published. A
+    # guide that could not be read gets no card, as the board below.
     guide_doc = (content or {}).get("guide") or {}
-    if not guide_cfg.get("enabled", False):
-        state, detail = "off", ""
-    elif content is None:
-        state, detail = "on", ""
-    elif not guide_doc.get("exists"):
-        # On with nothing of the server's own stored is a working guide, not an unfinished
-        # one: the bot saves and serves its starter guide the first time a member uses it
-        # (Features/Guide/guide_store.py get_or_create_guide). Owner ruling 2026-12-26.
-        state, detail = "on", GUIDE_STARTER
-    else:
-        state = "on"
-        detail = _plural(int(guide_doc.get("count") or 0), "page")
-    status["guide_settings"] = (state, detail)
+    if content is not None:
+        if guide_doc.get("exists"):
+            state, detail = "on", _plural(int(guide_doc.get("count") or 0), "page")
+        else:
+            state, detail = "needs_setup", NO_GUIDE
+        status["guide_settings"] = (state, detail)
 
     # -- Info board ----------------------------------------------------------
     # Content-only: no settings of its own, but it has its own settings entry (round G1b,
@@ -1077,10 +1103,8 @@ def build_features(
     # "Needs setup" would send an admin to build a board that may be live.
     board_doc = (content or {}).get("board") or {}
     if content is not None:
-        if not board_doc.get("exists"):
-            state, detail = "needs_setup", "Not built yet"
-        elif not board_doc.get("posted_channel_id"):
-            state, detail = "needs_setup", "Built but not posted"
+        if not board_doc.get("exists") or not board_doc.get("posted_channel_id"):
+            state, detail = "needs_setup", board_doc.get("status") or "Not built yet"
         else:
             state = "on"
             detail = f"Posted - {_plural(int(board_doc.get('count') or 0), 'private response')}"

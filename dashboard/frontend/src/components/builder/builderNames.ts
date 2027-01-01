@@ -12,6 +12,5 @@ export const BUILDER_NAMES: Record<BuilderMode, string> = {
   board: "Board Builder",
 };
 
-/** Under the Guide builder's header while the server has no guide of its own. */
-export const STARTER_GUIDE_NOTE =
-  "This is the starter guide members see now. Nothing is saved until you press Save.";
+/** What each builder makes, as a sentence starts with it. */
+export const CONTENT_NAMES = { guide: "The guide", greeting: "The greeting", board: "The Info Board" } as const;

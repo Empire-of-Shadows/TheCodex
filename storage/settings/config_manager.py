@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from storage.config.guild_config_store import GuildConfigStore
 from storage.log import get_logger
 from storage.permissions import has_value
+from storage.settings.publishing import GREETING_KEYS
 from storage.settings.embed_rules import (
     DEFAULT_DESCRIPTION_LIMIT,
     default_embed_channels,
@@ -181,8 +182,15 @@ def _default_new_members() -> Dict[str, Any]:
         "greeting_channel_id": None,
         "whitelist_role_id": None,
         "whitelist_role_name": "",
-        "greeting_components": None,
     }
+
+
+def _without_greeting(new_members: Dict[str, Any]) -> Dict[str, Any]:
+    """The section without the greeting's draft, published and recalled copy and their record
+    (2026-12-30). They are stored in it but are no settings: only ``storage.publishing``
+    writes them. Kept out on load AND on save, so no save of a config, whatever was put into
+    it, can bring back, change or remove a greeting."""
+    return {key: value for key, value in new_members.items() if key not in GREETING_KEYS}
 
 
 def greeting_is_on(new_members: Any) -> bool:
@@ -261,10 +269,10 @@ def _default_boost() -> Dict[str, Any]:
 
 
 def _default_guide() -> Dict[str, Any]:
-    # Off on new servers (owner ruling 2026-12-22); existing servers keep their stored
-    # value (migration m21 stores ``enabled: True`` where the key was missing).
+    # No switch (2026-12-30): the guide runs while an admin has published one
+    # (``Features/Guide/guide_store.py``). A stored ``enabled`` is read by nothing and rides
+    # along until migration m31's second phase removes it.
     return {
-        "enabled": False,
         "channel_id": None,
     }
 
@@ -405,7 +413,7 @@ class GuildConfig:
             "roles": roles,
             "server": self.server,
             "wyr": self.wyr,
-            "new_members": self.new_members,
+            "new_members": _without_greeting(self.new_members),
             "announcement": self.announcement,
             "tag_tracker": self.tag_tracker,
             "drops": self.drops,
@@ -501,13 +509,13 @@ class GuildConfig:
             "greeting_channel_id": nm_greeting_ch,
             "whitelist_role_id": nm_whitelist_role,
             "whitelist_role_name": stored.get("whitelist_role_name", ""),
-            "greeting_components": stored.get("greeting_components"),
         }
         # A document that still stores the retired ``greeting_enabled`` /
         # ``whitelist_enabled`` switches (until the round E2 migration unsets them) keeps
         # them here untouched: nothing reads them, and the diff-based save never writes a
-        # key this caller did not change.
-        new_members = _merge_unknown_keys(new_members, stored)
+        # key this caller did not change. The greeting's own fields are left out: they are
+        # content, read and written past this object (``_without_greeting``).
+        new_members = _merge_unknown_keys(new_members, _without_greeting(stored))
 
         # ── announcement ───────────────────────────────────────────────
         stored = data.get("announcement") or {}
@@ -559,7 +567,6 @@ class GuildConfig:
         dg = _default_guide()
         stored = data.get("guide") or {}
         guide = _merge_unknown_keys({
-            "enabled": stored.get("enabled", dg["enabled"]),
             "channel_id": stored.get("channel_id", dg["channel_id"]),
         }, stored)
 

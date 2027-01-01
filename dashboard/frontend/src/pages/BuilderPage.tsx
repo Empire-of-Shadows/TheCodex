@@ -34,7 +34,7 @@ import { validateGreetingSchema } from "../validators/greetingValidator";
 import { validateBoardSchema } from "../validators/boardValidator";
 import { checkNoDangerousContent } from "../validators/safeContent";
 import { useRefetchOnReturn } from "../_engine/hooks/useRefetchOnReturn";
-import { BUILDER_NAMES, STARTER_GUIDE_NOTE } from "../components/builder/builderNames";
+import { BUILDER_NAMES, CONTENT_NAMES } from "../components/builder/builderNames";
 import ComponentPalette, { paletteLabel } from "../components/builder/ComponentPalette";
 import PageTreeEditor from "../components/builder/PageTreeEditor";
 import ResponseListEditor, { BOARD_MAIN_ID } from "../components/builder/ResponseListEditor";
@@ -47,10 +47,15 @@ import DocsPanel from "../components/builder/DocsPanel";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { formatError } from "../_engine/api/formatError";
 import { useRefusedSave } from "../_engine/hooks/useRefusedSave";
+import { usePublishing, type Publishing } from "../_engine/hooks/usePublishing";
+import type { PublishingAnswer, PublishingStep } from "../_engine/api/publishingRoutes";
+import { fetchMemberNames } from "../_engine/api/memberRoutes";
+import { PublishingBar, PUBLISH_NEEDS_SAVE } from "../_engine/components/publishing/PublishingBar";
 import { PermissionProblem } from "../_engine/components/permissions/PermissionProblem";
 import { useToast, ToastStack } from "../_engine/components/ToastStack";
 import { useUnsavedGuard } from "../_engine/components/overview/GuildContext";
 import { ColorControl } from "../_engine/components/settings/color";
+import { SUPPORT_INVITE_URL } from "../links";
 import { canonicalRoleId } from "../components/builder/roleId";
 
 // Import file-size ceilings - mirror the backend byte limits
@@ -58,6 +63,10 @@ import { canonicalRoleId } from "../components/builder/roleId";
 const MAX_GUIDE_BYTES = 256 * 1024;
 const MAX_GREETING_BYTES = 64 * 1024;
 const MAX_BOARD_BYTES = 128 * 1024;
+
+/** What a saved draft is called in its message. */
+const DRAFT_NOUNS: Record<BuilderMode, string> = { guide: "Guide", greeting: "Greeting", board: "Info Board" };
+const SEE_BAR = "See the notice at the top of this page.";
 
 let _nextId = 1;
 function uid(): string {
@@ -133,9 +142,14 @@ function addIds(components: any[]): ComponentDef[] {
   });
 }
 
-function addIdsToPage(page: GuidePage): GuidePage {
+/** A page as the editor holds it. `noContent`: it was loaded without content, which is valid (the
+ *  bot then shows its name and description), so while it stays empty it is saved without it. */
+type EditorPage = GuidePage & { noContent?: true };
+
+function addIdsToPage(page: GuidePage): EditorPage {
   return {
     ...page,
+    ...(page.content?.components ? {} : { noContent: true as const }),
     content: page.content ? { components: addIds(page.content.components) } : undefined,
     children: page.children?.map(addIdsToPage),
   };
@@ -217,6 +231,11 @@ function deletePageFromTree(pages: GuidePage[], id: string): GuidePage[] {
     .map((p) => (p.children ? { ...p, children: deletePageFromTree(p.children, id) } : p));
 }
 
+/** The bot sorts siblings by `order`, so their place in the list has to be written into it. */
+function inListOrder(pages: GuidePage[]): GuidePage[] {
+  return pages.map((p, i) => (p.order === i + 1 ? p : { ...p, order: i + 1 }));
+}
+
 function movePageInTree(pages: GuidePage[], id: string, dir: -1 | 1): GuidePage[] {
   const idx = pages.findIndex((p) => p.id === id);
   if (idx !== -1) {
@@ -224,8 +243,7 @@ function movePageInTree(pages: GuidePage[], id: string, dir: -1 | 1): GuidePage[
     if (newIdx < 0 || newIdx >= pages.length) return pages;
     const copy = [...pages];
     [copy[idx], copy[newIdx]] = [copy[newIdx], copy[idx]];
-    // The bot sorts by `order`, so the list position has to be written into it.
-    return copy.map((p, i) => ({ ...p, order: i + 1 }));
+    return inListOrder(copy);
   }
   return pages.map((p) =>
     p.children ? { ...p, children: movePageInTree(p.children, id, dir) } : p
@@ -266,10 +284,11 @@ function collectAllIds(pages: GuidePage[], out: Set<string> = new Set()): Set<st
 function insertAfterPage(pages: GuidePage[], targetId: string, node: GuidePage): GuidePage[] {
   const out: GuidePage[] = [];
   let inserted = false;
+  let here = false;
   for (const p of pages) {
     if (p.id === targetId) {
       out.push(p, node);
-      inserted = true;
+      inserted = here = true;
     } else if (p.children) {
       const childResult = insertAfterPage(p.children, targetId, node);
       if (childResult !== p.children) inserted = true;
@@ -278,14 +297,15 @@ function insertAfterPage(pages: GuidePage[], targetId: string, node: GuidePage):
       out.push(p);
     }
   }
-  return inserted ? out : pages;
+  if (!inserted) return pages;
+  return here ? inListOrder(out) : out;
 }
 
 function addChildPage(pages: GuidePage[], parentId: string | null, child: GuidePage): GuidePage[] {
-  if (parentId === null) return [...pages, child];
+  if (parentId === null) return inListOrder([...pages, child]);
   return pages.map((p) => {
     if (p.id === parentId) {
-      return { ...p, children: [...(p.children || []), child] };
+      return { ...p, children: inListOrder([...(p.children || []), child]) };
     }
     if (p.children) return { ...p, children: addChildPage(p.children, parentId, child) };
     return p;
@@ -325,14 +345,17 @@ function insertPageRelative(
   node: GuidePage
 ): GuidePage[] {
   const out: GuidePage[] = [];
+  let here = false;
   for (const p of pages) {
     if (p.id === targetId) {
       if (pos === "before") {
         out.push(node, p);
+        here = true;
       } else if (pos === "after") {
         out.push(p, node);
+        here = true;
       } else {
-        out.push({ ...p, children: [...(p.children || []), node] });
+        out.push({ ...p, children: inListOrder([...(p.children || []), node]) });
       }
     } else if (p.children && p.children.length) {
       out.push({ ...p, children: insertPageRelative(p.children, targetId, pos, node) });
@@ -340,7 +363,7 @@ function insertPageRelative(
       out.push(p);
     }
   }
-  return out;
+  return here ? inListOrder(out) : out;
 }
 
 function subtreeDepth(node: GuidePage): number {
@@ -388,7 +411,7 @@ function movePageInTreeTo(
   if (!removed) return pages;
 
   if (pos === "root-end" || targetId === null) {
-    return [...removedTree, removed];
+    return inListOrder([...removedTree, removed]);
   }
   return insertPageRelative(removedTree, targetId, pos, removed);
 }
@@ -469,6 +492,15 @@ function parseMode(raw: string | null): BuilderMode {
   return "guide";
 }
 
+/** A save or step refused over the bot's permissions: the builder and what it held, the step,
+ *  and the version of the item it was sent for. */
+interface RefusedStep {
+  mode: BuilderMode;
+  sig: string;
+  step: "save" | PublishingStep;
+  version: string;
+}
+
 export default function BuilderPage() {
   const { guildId } = useParams<{ guildId: string }>();
   const navigate = useNavigate();
@@ -490,7 +522,6 @@ export default function BuilderPage() {
   const [boardResponses, setBoardResponses] = useState<BoardResponseDraft[]>([]);
   const [boardMain, setBoardMain] = useState<ComponentDef[]>([]);
   const [boardCurrentId, setBoardCurrentId] = useState<string>(BOARD_MAIN_ID);
-  const [boardPosted, setBoardPosted] = useState<{ channel_id: string | null } | null>(null);
   const [savedSigs, setSavedSigs] = useState<{ guide: string; greeting: string; board: string }>({
     guide: "",
     greeting: "",
@@ -498,18 +529,23 @@ export default function BuilderPage() {
   });
   const [loading, setLoading] = useState(true);
   /**
-   * The lock line of each builder while its feature is off (round E2, 2026-12-22, owner
-   * rule "to edit a feature's settings, that feature needs to be on first"): the guide
-   * while the Guide is off, the greeting while New Members Processing is off, as the
-   * server answers them (null: unlocked). The Info Board has no switch and never locks.
-   * The save refuses the same, server-side ("Setting Locked").
+   * All three are drafted, published and recalled (2026-12-31): each hook holds what is saved
+   * and the version this page was drawn from, and sends every step. The editors below stay the
+   * page's own. None is locked while its feature is off. The board is posted as well, so its bar
+   * also has a channel pick and the buttons for its message.
    */
-  const [locks, setLocks] = useState<{ guide: string | null; greeting: string | null }>({
-    guide: null,
-    greeting: null,
-  });
-  /** The guide shown is the starter guide, which the server has not saved (2026-12-26). */
-  const [starterGuide, setStarterGuide] = useState(false);
+  const guideRoutes = useMemo(() => (guildId ? api.guideItem(guildId) : null), [guildId]);
+  const greetingRoutes = useMemo(() => (guildId ? api.greetingItem(guildId) : null), [guildId]);
+  const boardRoutes = useMemo(() => (guildId ? api.boardItem(guildId) : null), [guildId]);
+  const guidePublishing = usePublishing<GuideData>(guideRoutes);
+  const greetingPublishing = usePublishing<GreetingData>(greetingRoutes);
+  const boardPublishing = usePublishing<BoardData>(boardRoutes);
+  const byMode = { guide: guidePublishing, greeting: greetingPublishing, board: boardPublishing };
+  const { adopt: adoptGuide } = guidePublishing;
+  const { adopt: adoptGreeting } = greetingPublishing;
+  const { adopt: adoptBoard } = boardPublishing;
+  /** The names of who did the last step, by user id. */
+  const [memberNames, setMemberNames] = useState<Record<string, string>>({});
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
   // Where the palette item being dragged lands if released now (see paletteDropIndex).
   const [dropIndex, setDropIndex] = useState<number | null>(null);
@@ -519,27 +555,35 @@ export default function BuilderPage() {
   const [simResponseId, setSimResponseId] = useState<string | null>(null);
   const [showDocs, setShowDocs] = useState(false);
   const [pendingNav, setPendingNav] = useState<string | null>(null);
+  /** Asked before what could not be read at first is loaded over work begun since. */
+  const [askLoad, setAskLoad] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   /**
-   * A save refused because the bot could not hand out a role button's role (the engine's
-   * 422 detail, 2026-12-21): shown in the side panel through PermissionProblem, with what
-   * the builder held when it was refused, so its Grant permissions button can send that
-   * same save again once the grant lands, and only while the builder still holds it
+   * A save or a publish refused because the bot could not hand out a role button's role (the
+   * engine's 422 detail, 2026-12-21): shown in the side panel through PermissionProblem, with
+   * what the builder held when it was refused, so its Grant permissions button can send that
+   * same step again once the grant lands, and only while the builder still holds it
    * (the engine's useRefusedSave, 2026-12-22: an edit made since stops the re-sending, so
    * a later draft is never saved behind the admin's back; refused again, the NEW refusal
-   * is shown, never the stale one, round D1 B9).
+   * is shown, never the stale one, round D1 B9). A publish is also sent again only while the
+   * item is still the version it was refused for.
    */
   const draftSigRef = useRef<{ mode: BuilderMode; sig: string } | null>(null);
-  const refusals = useRefusedSave<{ mode: BuilderMode; sig: string }, boolean>({
+  const heldVersion = (which: BuilderMode) => {
+    return byMode[which].behind ? "behind" : byMode[which].item?.summary.version ?? "";
+  };
+  const refusals = useRefusedSave<RefusedStep, boolean>({
     unchanged: (refused) => {
       const current = draftSigRef.current;
-      return !!current && current.mode === refused.mode && current.sig === refused.sig;
+      return !!current && current.mode === refused.mode && current.sig === refused.sig
+        && heldVersion(refused.mode) === refused.version;
     },
-    send: async () => {
-      await saveCurrent();
+    send: async (refused) => {
+      if (refused.step === "save") await saveCurrent();
+      else await actCurrent(refused.step);
       return true;
     },
-    same: (a, b) => a.mode === b.mode && a.sig === b.sig,
+    same: (a, b) => a.mode === b.mode && a.sig === b.sig && a.step === b.step && a.version === b.version,
   });
   const refusal = refusals.refusal;
   const [panelWidth, setPanelWidth] = useState(320);
@@ -622,48 +666,24 @@ export default function BuilderPage() {
   // ── Load data (one DB call on mount) ───────────────────────────────────
 
   useEffect(() => {
-    if (!guildId) return;
+    if (!guildId || !guideRoutes || !greetingRoutes || !boardRoutes) return;
+    // An answer for a server no longer shown must never fill the editors of the next one.
+    let shown = true;
     setLoading(true);
-    Promise.all([api.getGuide(guildId), api.getGreeting(guildId), api.getBoard(guildId).catch(() => ({ board_data: null, posted: null })), api.guilds(), api.getChannels(guildId).catch(() => []), api.getRoles(guildId).catch(() => [])])
+    Promise.all([guideRoutes.read(), greetingRoutes.read(), boardRoutes.read().catch(() => null), api.guilds(), api.getChannels(guildId).catch(() => []), api.getRoles(guildId).catch(() => [])])
       .then(([guideRes, greetingRes, boardRes, allGuilds, channelsRes, rolesRes]) => {
+        if (!shown) return;
         setChannels(channelsRes);
         setRoles(rolesRes);
         setGuild(allGuilds.find((g) => g.id === guildId) ?? null);
-        setLocks({ guide: guideRes.locked ?? null, greeting: greetingRes.locked ?? null });
-        setStarterGuide(guideRes.starter ?? false);
-        // Hydrate guide cache
-        if (guideRes.guide_data) {
-          const normalizedDbPages = normalizePages(guideRes.guide_data.pages);
-          const hydratedPages = normalizedDbPages.map(addIdsToPage);
-          const firstId = hydratedPages.length > 0 ? hydratedPages[0].id : null;
-          guideCacheRef.current = {
-            pages: hydratedPages,
-            currentPageId: firstId,
-            accentColor: guideRes.guide_data.accent_color as string | undefined,
-          };
-        }
-
-        // Hydrate greeting cache
-        if (greetingRes.greeting_data) {
-          greetingCacheRef.current = {
-            components: addIds(greetingRes.greeting_data.components || []),
-            accentColor: greetingRes.greeting_data.accent_color as string | undefined,
-          };
-        }
-
-        // Hydrate board cache
-        if (boardRes.board_data) {
-          boardCacheRef.current = {
-            main: addIds(boardRes.board_data.components || []),
-            responses: (boardRes.board_data.responses || []).map((r) => ({
-              ...r,
-              components: addIds(r.components || []),
-            })),
-            currentId: BOARD_MAIN_ID,
-            accentColor: boardRes.board_data.accent_color as string | undefined,
-          };
-        }
-        setBoardPosted(boardRes.posted);
+        adoptGuide(guideRes);
+        adoptGreeting(greetingRes);
+        // A board that could not be read leaves the other two working: see `unread`.
+        if (boardRes) adoptBoard(boardRes);
+        // Each cache is filled anew, also with nothing: what another server had must not stay.
+        guideCacheRef.current = hydrateGuide(guideRes.content);
+        greetingCacheRef.current = hydrateGreeting(greetingRes.content);
+        boardCacheRef.current = hydrateBoard(boardRes?.content ?? null);
 
         // Hydrate the guide page-tree state so the tree is ready when toggling modes
         const gc = guideCacheRef.current;
@@ -684,10 +704,8 @@ export default function BuilderPage() {
           setAccentColor(bc.accentColor);
         } else {
           setAccentColor(gc.accentColor);
-          if (gc.currentPageId) {
-            const firstPage = findPage(gc.pages, gc.currentPageId);
-            setComponents(firstPage?.content?.components ? [...firstPage.content.components] : []);
-          }
+          const firstPage = gc.currentPageId ? findPage(gc.pages, gc.currentPageId) : null;
+          setComponents(firstPage?.content?.components ? [...firstPage.content.components] : []);
         }
         // Seed saved signatures from loaded data so initial state is "clean"
         setSavedSigs({
@@ -698,9 +716,29 @@ export default function BuilderPage() {
       })
       // The builder is a Manage-tree page, so a guild whose content will not
       // load bounces to the Manage hub - which itself sends non-admins home.
-      .catch(() => navigate("/settings"))
-      .finally(() => setLoading(false));
-  }, [guildId, navigate, initialMode]);
+      .catch(() => shown && navigate("/settings"))
+      .finally(() => shown && setLoading(false));
+    return () => {
+      shown = false;
+    };
+  }, [guildId, guideRoutes, greetingRoutes, boardRoutes, adoptGuide, adoptGreeting, adoptBoard, navigate, initialMode]);
+
+  // Who did the last step, by name where the server still knows them.
+  const lastActors = [guidePublishing, greetingPublishing, boardPublishing]
+    .map((one) => one.item?.last_step?.by)
+    .filter((id): id is string => !!id && !(id in memberNames))
+    .join(",");
+  useEffect(() => {
+    if (!guildId || !lastActors) return;
+    let shown = true;
+    void fetchMemberNames(guildId, [...new Set(lastActors.split(","))]).then(({ members }) => {
+      if (shown && members.length > 0)
+        setMemberNames((prev) => ({ ...prev, ...Object.fromEntries(members.map((m) => [m.id, m.display_name])) }));
+    });
+    return () => {
+      shown = false;
+    };
+  }, [guildId, lastActors]);
 
   // ── Snapshot current state into the active cache ───────────────────────
 
@@ -1188,7 +1226,7 @@ export default function BuilderPage() {
   // server because the picker was on another one and nothing on the way said so
   // (2026-11-21); the header badge alone was not enough.
   const serverName = guild?.name ?? "this server";
-  const notSavedYet = `Not saved yet - press Save to keep it in ${serverName}.`;
+  const notSavedYet = `Not saved yet - press Save draft to keep it in ${serverName}.`;
 
   const handleImport = useCallback(
     (e: ChangeEvent<HTMLInputElement>) => {
@@ -1392,10 +1430,11 @@ export default function BuilderPage() {
     return JSON.stringify(buildBoardData(bc.main, bc.responses, bc.accentColor));
   }, [loading, mode, components, accentColor, boardMain, boardResponses, boardCurrentId, savedSigs.board]);
 
-  draftSigRef.current = {
-    mode,
-    sig: mode === "guide" ? currentGuideSig : mode === "board" ? currentBoardSig : currentGreetingSig,
-  };
+  const currentSigs = { guide: currentGuideSig, greeting: currentGreetingSig, board: currentBoardSig };
+  draftSigRef.current = { mode, sig: currentSigs[mode] };
+  // As last drawn: a step answers later, and an edit or a switch of builder made meanwhile counts.
+  const live = useRef({ mode, currentPageId, boardCurrentId, sigs: currentSigs, saved: savedSigs });
+  live.current = { mode, currentPageId, boardCurrentId, sigs: currentSigs, saved: savedSigs };
 
   const dirty =
     !loading &&
@@ -1403,13 +1442,16 @@ export default function BuilderPage() {
       currentGreetingSig !== savedSigs.greeting ||
       currentBoardSig !== savedSigs.board);
 
-  /** The open builder's lock line, or null (the board never locks). */
-  const lockedText = mode === "board" ? null : locks[mode];
+  /** The open builder's own publishing state. */
+  const publishing = byMode[mode];
+  /** What is saved could not be read: nothing may be saved over it before it has been. */
+  const unread = !publishing.item;
+  /** Unsaved work in the builder on screen: Publish waits for its save. */
+  const modeDirty = !loading && currentSigs[mode] !== savedSigs[mode];
 
-  // An untouched starter guide is no unsaved work, so leaving asks nothing, but Save is
-  // offered so the admin can adopt it as it is.
-  const showsStarter = starterGuide && mode === "guide" && !lockedText;
-  const canSave = dirty || showsStarter;
+  // An untouched starter guide is no unsaved work, so leaving asks nothing, but Save draft is
+  // offered so the admin can keep it as a draft as it is.
+  const canSave = !unread && (modeDirty || !!publishing.item?.starter);
 
   // The server picker asks before a switch would drop these edits.
   useUnsavedGuard(dirty);
@@ -1437,10 +1479,63 @@ export default function BuilderPage() {
 
   // ── Save (DB write + update cache) ─────────────────────────────────────
 
-  /** Write what the builder holds (the save itself, also sent again by a Grant press). */
-  const saveCurrent = async () => {
-    if (!guildId) return;
-    if (mode === "guide") {
+  /**
+   * Take what is saved now for `which` as the state its editor is compared with. The editor
+   * itself shows it only while it still holds `seen`: work done since is never replaced.
+   */
+  const takeContent = (which: BuilderMode, content: GuideData | GreetingData | BoardData | null, seen: string) => {
+    const now = live.current;
+    const keepScreen = now.sigs[which] !== seen;
+    let sig: string;
+    if (which === "guide") {
+      const cache = hydrateGuide(content as GuideData | null, now.currentPageId);
+      sig = JSON.stringify(buildGuideData(cache.pages, cache.accentColor));
+      if (!keepScreen && sig !== seen) {
+        guideCacheRef.current = cache;
+        if (now.mode === "guide") {
+          const page = cache.currentPageId ? findPage(cache.pages, cache.currentPageId) : null;
+          setPages(cache.pages);
+          setCurrentPageId(cache.currentPageId);
+          setComponents(page?.content?.components ? [...page.content.components] : []);
+          setAccentColor(cache.accentColor);
+          setSelectedId(null);
+        }
+      }
+    } else if (which === "board") {
+      const cache = hydrateBoard(content as BoardData | null, now.boardCurrentId);
+      sig = JSON.stringify(buildBoardData(cache.main, cache.responses, cache.accentColor));
+      if (!keepScreen && sig !== seen) {
+        boardCacheRef.current = cache;
+        if (now.mode === "board") {
+          const open = cache.responses.find((r) => r.id === cache.currentId);
+          setBoardMain(cache.main);
+          setBoardResponses(cache.responses);
+          setBoardCurrentId(cache.currentId);
+          setComponents([...(open ? open.components : cache.main)]);
+          setAccentColor(cache.accentColor);
+          setSelectedId(null);
+        }
+      }
+    } else {
+      const cache = hydrateGreeting(content as GreetingData | null);
+      sig = JSON.stringify(buildGreetingData(cache.components, cache.accentColor));
+      if (!keepScreen && sig !== seen) {
+        greetingCacheRef.current = cache;
+        if (now.mode === "greeting") {
+          setComponents([...cache.components]);
+          setAccentColor(cache.accentColor);
+          setSelectedId(null);
+        }
+      }
+    }
+    setSavedSigs((prev) => ({ ...prev, [which]: sig }));
+  };
+
+  /** Save the draft of the open builder. Members see nothing of it. */
+  const saveDraft = async (which: BuilderMode) => {
+    const seen = currentSigs[which];
+    let answer: PublishingAnswer<GuideData> | PublishingAnswer<GreetingData> | PublishingAnswer<BoardData>;
+    if (which === "guide") {
       let pagesWithCurrent = pages;
       if (currentPageId) {
         pagesWithCurrent = updatePageInTree(pages, currentPageId, (p) => ({
@@ -1448,56 +1543,99 @@ export default function BuilderPage() {
           content: { components: [...components] },
         }));
       }
-      const data = buildGuideData(pagesWithCurrent, accentColor);
-      const res = await api.putGuide(guildId, data);
-      // Update cache with server-normalized data (auto-generated IDs etc.)
-      if (res.guide_data) {
-        const hydratedPages = res.guide_data.pages.map(addIdsToPage);
-        guideCacheRef.current = {
-          pages: hydratedPages,
-          currentPageId,
-          accentColor: res.guide_data.accent_color as string | undefined,
-        };
-        setPages(hydratedPages);
-        if (currentPageId) {
-          const page = findPage(hydratedPages, currentPageId);
-          setComponents(page?.content?.components ? [...page.content.components] : []);
-        }
-      }
-      setSavedSigs((prev) => ({ ...prev, guide: currentGuideSig }));
-      setStarterGuide(false);
-      pushToast(`Guide saved to ${serverName}!`, "success");
-    } else if (mode === "board") {
+      answer = await guidePublishing.saveDraft(buildGuideData(pagesWithCurrent, accentColor));
+    } else if (which === "board") {
       const folded = foldBoard(boardMain, boardResponses, boardCurrentId, components);
-      const data = buildBoardData(folded.main, folded.responses, accentColor);
-      await api.putBoard(guildId, data);
-      setBoardMain(folded.main);
-      setBoardResponses(folded.responses);
-      boardCacheRef.current = {
-        main: folded.main,
-        responses: folded.responses,
-        currentId: boardCurrentId,
-        accentColor,
-      };
-      setSavedSigs((prev) => ({ ...prev, board: currentBoardSig }));
+      answer = await boardPublishing.saveDraft(buildBoardData(folded.main, folded.responses, accentColor));
+    } else {
+      answer = await greetingPublishing.saveDraft(buildGreetingData(components, accentColor));
+    }
+    // The answer holds what the server stored (auto-generated page ids etc.).
+    takeContent(which, answer.content, seen);
+    const noun = DRAFT_NOUNS[which];
+    if (answer.note) pushToast(`${noun} on ${serverName}: ${answer.note}`, "info");
+    else
       pushToast(
-        boardPosted
-          ? `Board saved to ${serverName}! Update the posted message from /admin panel -> Info Board -> Post / Update Board in that server.`
-          : `Board saved to ${serverName}! Put it up from /admin panel -> Info Board -> Post / Update Board in that server.`,
+        `${noun} draft saved to ${serverName}! Members do not see it until you publish it.`,
         "success",
       );
-    } else {
-      const data = buildGreetingData(components, accentColor);
-      await api.putGreeting(guildId, data);
-      // Update greeting cache with current state
-      greetingCacheRef.current = { components: [...components], accentColor };
-      setSavedSigs((prev) => ({ ...prev, greeting: currentGreetingSig }));
-      pushToast(`Greeting saved to ${serverName}!`, "success");
+  };
+
+  /** Publish, recall, restore or clear what is SAVED for the open builder. */
+  const actCurrent = async (step: PublishingStep) => {
+    const which = mode;
+    const now = live.current;
+    // The button waits for the save too; this holds for an edit made while it asked.
+    if (step === "publish" && now.sigs[which] !== now.saved[which]) throw new Error(PUBLISH_NEEDS_SAVE);
+    const answer = await byMode[which].act(step);
+    // An untouched editor follows (a cleared guide shows the starter again); unsaved work stays.
+    takeContent(which, answer.content, now.saved[which]);
+    // Saved, but what follows it did not work: the bar says what, with its button to try again.
+    if (answer.outcome && !answer.outcome.ok)
+      pushToast(
+        `${CONTENT_NAMES[which]} on ${serverName}: ${answer.done.toLowerCase()}, but not everything worked. ${SEE_BAR}`,
+        "error",
+      );
+    else pushToast(`${CONTENT_NAMES[which]} on ${serverName}: ${answer.done.toLowerCase()}.`, "success");
+  };
+
+  /** A channel for the board's message. Nothing is saved or sent yet. */
+  const pickChannel = async (channelId: string | null) => {
+    try {
+      await boardPublishing.pick(channelId);
+    } catch (err: unknown) {
+      pushToast(formatError(err, "The channel could not be picked"), "error");
     }
+  };
+
+  /** Update, post, move or remove the board's message. What is published does not change. */
+  const runOwnStep = async (key: string) => {
+    try {
+      const { outcome } = await boardPublishing.ownStep(key);
+      const said = `${CONTENT_NAMES.board} on ${serverName}: ${outcome.title}.`;
+      pushToast(outcome.ok ? said : `${said} ${SEE_BAR}`, outcome.ok ? "success" : "error");
+    } catch (err: unknown) {
+      pushToast(formatError(err, "That did not work"), "error");
+    }
+  };
+
+  const runStep = async (step: PublishingStep) => {
+    const held = draftSigRef.current;
+    const version = heldVersion(mode);
+    try {
+      await actCurrent(step);
+      refusals.clear();
+    } catch (err: unknown) {
+      if (!(held && refusals.refuse(err, { ...held, step, version }))) refusals.clear();
+      pushToast(formatError(err, "That did not work"), "error");
+    }
+  };
+
+  /** Show what is saved now in place of what the editor holds (asked first over unsaved work). */
+  const loadLatest = async () => {
+    const which = mode;
+    const seen = live.current.sigs[which];
+    // Work done while it loads stays, and the page stays behind: see `Publishing.load`.
+    const untouched = () => live.current.sigs[which] === seen;
+    try {
+      const item = await byMode[which].load(untouched);
+      takeContent(which, item.content, seen);
+      refusals.clear();
+    } catch (err: unknown) {
+      pushToast(formatError(err, "The latest version could not be loaded"), "error");
+    }
+  };
+
+  /** Write what the builder holds (the save itself, also sent again by a Grant press). */
+  const saveCurrent = async () => {
+    if (!guildId) return;
+    await saveDraft(mode);
   };
 
   const save = async () => {
     if (!guildId) return;
+    const held = draftSigRef.current;
+    const version = heldVersion(mode);
     setSaving(true);
     setSaveState("saving");
     try {
@@ -1509,8 +1647,7 @@ export default function BuilderPage() {
       console.error("Save failed", err);
       // A permission refusal (the engine's 422 detail) is shown in full in the side panel;
       // any other failure keeps the plain toast only.
-      const held = draftSigRef.current;
-      if (!(held && refusals.refuse(err, { ...held }))) refusals.clear();
+      if (!(held && refusals.refuse(err, { ...held, step: "save", version }))) refusals.clear();
       pushToast(formatError(err, "Save failed"), "error");
       setSaveState("error");
       setTimeout(() => setSaveState((s) => (s === "error" ? "idle" : s)), 3000);
@@ -1519,7 +1656,15 @@ export default function BuilderPage() {
     }
   };
 
+  const channelNames = useMemo(
+    () => Object.fromEntries(channels.map((c) => [c.id, c.name])), [channels]);
+
   // ── Keyboard shortcuts ─────────────────────────────────────────────────
+
+  // The newest save: the shortcut must send what is on screen, not what was when it was bound.
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const mayWrite = !saving && !publishing.busy;
 
   useEffect(() => {
     const isEditableTarget = (el: EventTarget | null): boolean => {
@@ -1533,14 +1678,12 @@ export default function BuilderPage() {
       // Ctrl/Cmd+S - save (always intercept)
       if (mod && (e.key === "s" || e.key === "S")) {
         e.preventDefault();
-        if (!saving && errors.length === 0 && canSave && !lockedText) save();
+        if (mayWrite && errors.length === 0 && canSave) void saveRef.current();
         return;
       }
       // Skip remaining shortcuts when typing in form fields
       if (isEditableTarget(e.target)) return;
       if (simulating) return;
-      // A locked builder takes no edits (round E2).
-      if (lockedText) return;
 
       if (mod && (e.key === "d" || e.key === "D")) {
         if (selectedId) {
@@ -1566,7 +1709,7 @@ export default function BuilderPage() {
 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [saving, errors.length, canSave, lockedText, selectedId, simulating, duplicateComponent, deleteComponent]);
+  }, [mayWrite, errors.length, canSave, selectedId, simulating, duplicateComponent, deleteComponent]);
 
   // ── Render ─────────────────────────────────────────────────────────────
 
@@ -1613,18 +1756,15 @@ export default function BuilderPage() {
               {BUILDER_NAMES.board}
             </button>
           </div>
-          {/* Round F2 (2026-12-23): nothing to edit is drawn while the feature is off. */}
-          {!lockedText && (
-            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--dc-text-muted)" }}>
-              Accent
-              <ColorControl
-                hex
-                value={accentColor || (mode === "greeting" ? "#5865f2" : BOARD_DEFAULT_ACCENT)}
-                onChange={(v) => setAccentColor(v)}
-                style={{ width: 28, height: 28, border: "none", background: "none", cursor: "pointer" }}
-              />
-            </label>
-          )}
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--dc-text-muted)" }}>
+            Accent
+            <ColorControl
+              hex
+              value={accentColor || (mode === "greeting" ? "#5865f2" : BOARD_DEFAULT_ACCENT)}
+              onChange={(v) => setAccentColor(v)}
+              style={{ width: 28, height: 28, border: "none", background: "none", cursor: "pointer" }}
+            />
+          </label>
           <input
             ref={fileInputRef}
             type="file"
@@ -1632,15 +1772,13 @@ export default function BuilderPage() {
             style={{ display: "none" }}
             onChange={handleImport}
           />
-          {!lockedText && (
-            <button
-              className="btn btn-secondary"
-              onClick={() => fileInputRef.current?.click()}
-              style={{ fontSize: 12 }}
-            >
-              Import JSON
-            </button>
-          )}
+          <button
+            className="btn btn-secondary"
+            onClick={() => fileInputRef.current?.click()}
+            style={{ fontSize: 12 }}
+          >
+            Import JSON
+          </button>
           <button className="btn btn-secondary" onClick={handleExport} style={{ fontSize: 12 }}>
             Export JSON
           </button>
@@ -1652,8 +1790,8 @@ export default function BuilderPage() {
           <button
             className={`btn btn-success save-btn save-btn--${saveState}`}
             onClick={save}
-            disabled={saving || errors.length > 0 || !canSave || !!lockedText}
-            title={`Save to ${serverName} (Ctrl+S)`}
+            disabled={!mayWrite || errors.length > 0 || !canSave}
+            title={`Save the draft to ${serverName} (Ctrl+S). Members do not see it until you publish it.`}
             style={{ maxWidth: 280, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
           >
             {saveState === "saving"
@@ -1663,28 +1801,37 @@ export default function BuilderPage() {
                 : saveState === "error"
                   ? "Retry"
                   : canSave
-                    ? `Save to ${serverName}`
-                    : "Saved"}
+                    ? `Save draft to ${serverName}`
+                    : unread ? "Not loaded" : "Saved"}
           </button>
         </div>
       </header>
 
-      {showsStarter && (
-        <p className="eos-muted eos-locked-settings__line builder-locked-line" role="note">
-          {STARTER_GUIDE_NOTE}
-        </p>
+      {unread ? (
+        <div className="alert danger" role="alert">
+          <p>{`${CONTENT_NAMES[mode]} on ${serverName} could not be loaded, so nothing can be saved here yet.`}</p>
+          <button className="btn btn-primary" disabled={!mayWrite} onClick={() => (modeDirty ? setAskLoad(true) : void loadLatest())}>
+            Try again
+          </button>
+        </div>
+      ) : (
+        <PublishingBar<GuideData | GreetingData | BoardData>
+          key={mode}
+          publishing={publishing as Publishing<GuideData | GreetingData | BoardData>}
+          dirty={modeDirty}
+          serverName={serverName}
+          onAct={(step) => void runStep(step)}
+          onLoadLatest={() => void loadLatest()}
+          nameOf={(id) => memberNames[id]}
+          keepHint="Export JSON keeps a copy of it."
+          channels={channels}
+          channelNames={channelNames}
+          onPick={(id) => void pickChannel(id)}
+          onOwnStep={(key) => void runOwnStep(key)}
+          help={<p><a href={SUPPORT_INVITE_URL} target="_blank" rel="noopener noreferrer">Get help on the support server</a></p>}
+        />
       )}
 
-      {/* Round E2 (2026-12-22): a locked builder says why under the header, in the
-          lock's words, and takes no edits. Round F2 (2026-12-23, owner ruling "until
-          settings are enabled, hide their settings"): the builder itself is not drawn
-          while the feature is off, only this line; switching the feature on brings it
-          back as it was. The keyboard shortcuts stay dead while locked (onKey). */}
-      {lockedText ? (
-        <p className="eos-muted eos-locked-settings__line builder-locked-line" role="note" data-locked="true">
-          {lockedText}
-        </p>
-      ) : (
       <DndContext
         sensors={sensors}
         onDragStart={onDragStart}
@@ -1744,13 +1891,6 @@ export default function BuilderPage() {
                         : `Response: ${boardResponses.find((r) => r.id === boardCurrentId)?.label || boardCurrentId}`
                       : "Greeting Message"}
               </span>
-              {!simulating && mode === "board" && (
-                <span style={{ fontSize: 12, color: "var(--dc-text-muted)" }}>
-                  {boardPosted
-                    ? "Posted - update it in Info Board -> Post / Update Board"
-                    : "Not posted - post it from Info Board -> Post / Update Board"}
-                </span>
-              )}
               <button
                 className={`btn ${simulating ? "btn-secondary" : "btn-primary"}`}
                 onClick={toggleSimulation}
@@ -1821,13 +1961,14 @@ export default function BuilderPage() {
           <div className="builder-panel">
             {refusal && guildId && refusal.mode === mode ? (
               <PermissionProblem<boolean>
-                key={refusal.sig}
+                key={`${refusal.step}:${refusal.sig}`}
                 detail={refusal.detail}
                 guildId={guildId}
                 load={refusals.retry(refusal)}
                 done={() => true}
                 onValue={() => {
                   refusals.clear();
+                  if (refusal.step !== "save") return;
                   setSaveState("saved");
                   setTimeout(() => setSaveState((s) => (s === "saved" ? "idle" : s)), 1500);
                 }}
@@ -1868,9 +2009,21 @@ export default function BuilderPage() {
           ) : null}
         </DragOverlay>
       </DndContext>
-      )}
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
+
+      <ConfirmDialog
+        open={askLoad}
+        title="Load what is saved?"
+        message="The unsaved changes on this page are lost."
+        confirmLabel="Load it"
+        destructive
+        onConfirm={() => {
+          setAskLoad(false);
+          void loadLatest();
+        }}
+        onCancel={() => setAskLoad(false)}
+      />
 
       <ConfirmDialog
         open={pendingNav !== null}
@@ -1892,11 +2045,39 @@ export default function BuilderPage() {
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 
+/** Stored guide content as the editor holds it, on `keepPage` while the guide still has it. */
+function hydrateGuide(content: GuideData | null, keepPage?: string | null): GuideCache {
+  const pages = normalizePages(content?.pages ?? []).map(addIdsToPage);
+  return {
+    pages,
+    currentPageId: keepPage && findPage(pages, keepPage) ? keepPage : (pages[0]?.id ?? null),
+    accentColor: content?.accent_color as string | undefined,
+  };
+}
+
+/** Stored board content as the editor holds it, on `keepId` while the board still has it. */
+function hydrateBoard(content: BoardData | null, keepId = BOARD_MAIN_ID): BoardCache {
+  const responses = (content?.responses || []).map((r) => ({ ...r, components: addIds(r.components || []) }));
+  return {
+    main: addIds(content?.components || []),
+    responses,
+    currentId: responses.some((r) => r.id === keepId) ? keepId : BOARD_MAIN_ID,
+    accentColor: content?.accent_color as string | undefined,
+  };
+}
+
+function hydrateGreeting(content: GreetingData | null): GreetingCache {
+  return {
+    components: addIds(content?.components || []),
+    accentColor: content?.accent_color as string | undefined,
+  };
+}
+
 function buildGuideData(pages: GuidePage[], accentColor?: string): GuideData {
-  function cleanPage(page: GuidePage): any {
-    const { content, children, ...rest } = page;
+  function cleanPage(page: EditorPage): any {
+    const { content, children, noContent, ...rest } = page;
     const result: any = { ...rest };
-    if (content?.components) {
+    if (content?.components && !(noContent && content.components.length === 0)) {
       result.content = { components: stripIds(content.components) };
     }
     if (children && children.length > 0) {

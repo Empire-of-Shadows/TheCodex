@@ -29,8 +29,12 @@ def format_new_member_status(overview: Dict[str, Any], guild: discord.Guild) -> 
     # Owner ruling 2026-12-22: no switches; each runs while Processing is on and its
     # channel or role is set (``greeting_is_on`` / ``whitelist_is_on``).
     greeting = "Enabled" if overview.get("greeting_on", False) else "Disabled"
-    if greeting == "Enabled" and not overview.get("greeting_saved", False):
-        greeting = NO_GREETING_MESSAGE
+    if greeting == "Enabled":
+        published = overview.get("greeting_published", False)
+        if published is None:
+            greeting = "Enabled, but the greeting could not be read"
+        elif not published:
+            greeting = NO_GREETING_MESSAGE
     whitelist_on = overview.get("whitelist_on", False)
     whitelist_role_id = overview.get("whitelist_role_id")
     whitelist_role_name = (overview.get("whitelist_role_name") or "").strip()

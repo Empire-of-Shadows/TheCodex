@@ -13,6 +13,7 @@ import time
 from discord.ext import commands
 
 from Features.Guide.guide import guide_manager, post_guide
+from Features.Guide.guide_store import GuideNotPublished
 from Features.Guide.guide_search import query_terms, tokenize
 from storage.settings.config_manager import get_config
 from storage.log import get_logger
@@ -105,10 +106,10 @@ class HelpListener(commands.Cog):
 		if not message.guild:
 			return
 
-		# Respect the per-guild guide toggle - stay silent where an admin
-		# has turned the guide off.
+		# Settings that could not be read are the defaults, which name no guide channel:
+		# stay silent rather than answer outside the channel an admin chose.
 		config = await get_config(message.guild.id)
-		if not config.guide.get("enabled", False):
+		if getattr(config, "_load_failed", False):
 			return
 
 		# Respect the per-guild guide channel restriction. When one is set the
@@ -159,6 +160,15 @@ class HelpListener(commands.Cog):
 			from Features.usage_tracking import record_feature
 			record_feature(self.bot, guild_id, "guide", "mention")
 
+		try:
+			await self._answer(clean, guild_id, user_id, path, guild, member, _post)
+		except GuideNotPublished:
+			# No published guide: a mention stays silent. (A guide that could not be read
+			# raises its own error, which is logged as a failure.)
+			return
+
+	async def _answer(self, clean, guild_id, user_id, path, guild, member, _post):
+		"""Post the page that answers ``clean``, the question without the mention."""
 		if not clean:
 			# Just a mention with no query - show how-to-use instructions and tips
 			layout = await guide_manager.get_usage_view(guild_id, path, guild=guild, member=member)

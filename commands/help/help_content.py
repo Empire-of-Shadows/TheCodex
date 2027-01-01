@@ -119,8 +119,8 @@ GUIDE = HelpCategory(
         "dropdowns reply to you privately, so the channel stays tidy. Nothing to "
         "run - just click.\n"
         "\n"
-        "The guide can be turned off per server, and the pages are written by your "
-        "staff, so what you find depends on what they have filled in."
+        "The guide answers once your staff have published one. They write its pages, so "
+        "what you find depends on what they have filled in."
     ),
 )
 
@@ -288,11 +288,14 @@ ADMIN = HelpCategory(
         "suggestions, the guide, the info board, holiday artwork, and deleting this "
         "server's data. Every builder (guide, "
         "greeting, info board) takes a JSON upload and offers a template to start "
-        "from.\n"
+        "from. What you upload is a draft: **Publish** shows it to members, "
+        "**Recall** takes it back and keeps it, and **Clear** removes everything once it is "
+        "recalled.\n"
         "\n"
         "**Info board** - all in the panel, under **Info Board**\n"
-        "**Post / Update Board** puts the board up in a channel you pick, moves it, "
-        "or refreshes the copy already posted. **View Status** shows where it lives "
+        "**Board Builder** posts the board in a channel you pick when you publish it, "
+        "edits that message when you publish again, moves it, and deletes it when you "
+        "recall the board. **View Status** shows where it lives "
         "and whether the saved layout is valid.\n"
         "\n"
         "**Member screening** - `/whitelist <user>`\n"

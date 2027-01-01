@@ -36,10 +36,12 @@ from typing import Any, Dict, Optional, Tuple
 import discord
 
 from storage.log import get_logger
+from storage.error_text import describe_error
 from storage.settings.config_manager import get_config, greeting_is_on
 from storage.settings.layout import describe, label
 
 from Features.NewMembers.greeting_schema import validate_greeting_schema
+from Features.NewMembers.greeting_store import read_greeting
 
 from ..flow import PanelFlow
 from ..permission_checks import with_grant_sentence
@@ -51,6 +53,7 @@ logger = get_logger("GreetingNodes")
 
 NODE_KEY = "nm_greeting_test"
 NODE_LABEL = label(f"new_members/{NODE_KEY}")
+_BUILDER_PATH = f"{label('new_members')} -> {label('new_members/nm_greeting_builder')}"
 
 # Only what is strictly required to post at all: the greeting channel's need in the
 # permission manifest (feature ``new_members_greeting``, View Channel and Send Messages),
@@ -86,6 +89,8 @@ class _GreetingTestFlow(PanelFlow):
         # link and the "Nothing was sent" notice both come from it through the engine
         # (``grant_link_for`` / ``refuse``, 2026-12-21), so they name one thing.
         self._refusal = None
+        # What the last preflight read, and so what a Send posts.
+        self._components: Any = None
 
     # -- entry point --------------------------------------------------------
 
@@ -139,12 +144,23 @@ class _GreetingTestFlow(PanelFlow):
                 f"The bot cannot post in {channel.mention}."
             )
 
-        components = settings.get("greeting_components")
+        # What the admin is working on: the draft, else the published greeting, else the
+        # last published one (``Item.editable``). Read now, never from the settings cache.
+        try:
+            components = (await read_greeting(self.guild.id)).editable
+        except Exception as exc:
+            logger.error("The greeting of guild %s could not be read for a test (%s)",
+                         self.guild.id, describe_error(exc))
+            return settings, channel, (
+                "The saved greeting could not be read, so it cannot be tested right now. "
+                "Please try again in a moment."
+            )
+        self._components = components
         if not components:
             return settings, channel, await setup_notice_text(
                 self.guild,
                 what="a greeting message",
-                path="New Members -> Greeting Message Builder",
+                path=_BUILDER_PATH,
                 viewer=self._viewer(),
                 detail="There is no greeting to test yet.",
             )
@@ -154,7 +170,7 @@ class _GreetingTestFlow(PanelFlow):
             return settings, channel, (
                 f"The greeting layout saved for this server cannot be built:\n"
                 f"```{message}```\n"
-                f"Fix it under **New Members -> Greeting Message Builder**."
+                f"Fix it under **{_BUILDER_PATH}**."
             )
 
         return settings, channel, ""
@@ -198,7 +214,8 @@ class _GreetingTestFlow(PanelFlow):
             where = (
                 f"The test greeting is posted in {channel.mention}, exactly as a new "
                 f"member sees it. It is a real message in a real channel - everyone "
-                f"who can read {channel.mention} will see it, and its buttons work."
+                f"who can read {channel.mention} will see it, and its buttons work "
+                f"unless the greeting is recalled. If there is a draft, the draft is posted."
             )
         else:
             where = (
@@ -313,7 +330,7 @@ class _GreetingTestFlow(PanelFlow):
             # tree should not pull that in just to be imported.
             from Features.NewMembers.joining import guild_handler
 
-            sent = await guild_handler.send_greeting_message(member)
+            sent = await guild_handler.send_greeting_message(member, components=self._components)
         except Exception as exc:
             logger.error(
                 f"Test greeting failed for {member} in guild {self.guild.id}: {exc}",

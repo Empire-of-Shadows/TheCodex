@@ -16,7 +16,7 @@ from discord.ext import commands, tasks
 from startup.bot import bot
 from storage.log import get_logger, PerformanceLogger
 from storage.settings.collections import db_manager
-from Features.Guide.guide_store import guide_store
+from Features.Guide.guide_store import GuideNotPublished, guide_store
 from Features.Guide.guide_renderer import GuideRenderer, page_order
 from Features.Guide.guide_search import SearchEngine
 from Features.Guide.guide_sessions import (
@@ -28,7 +28,6 @@ from Features.Guide.guide_sessions import (
 	reset_path,
 	SWEEP_INTERVAL_SECONDS,
 )
-from Features.Guide.guide_switch import GUIDE_SWITCHED_OFF_NOTICE, guide_is_off
 from Features.Guide.guide_actions import (
 	decode_custom_id,
 	decode_select_value,
@@ -40,6 +39,8 @@ from Features.interaction_errors import SupportAwareModalMixin, send_unexpected_
 from commands.help.help_content import SUPPORT_LINE
 from Features.role_safety import blocked_role_reason, is_blocked
 from storage.permissions.guard import GuardRefused, guarded, note_refusal
+from storage.settings.layout import label
+from storage.settings.publishing import GUIDE
 from storage.settings.role_buttons import canonical_role_id, role_targets
 from utils.component_builders import strip_duplicate_suffix
 from utils.assets import (
@@ -51,6 +52,9 @@ from utils.assets import (
 )
 
 logger = get_logger("Guide")
+
+#: Where the admin panel publishes the guide, as a setup notice names it.
+GUIDE_BUILDER_PATH = f"{label('guide_settings')} -> {label('guide_settings/guide_upload')}"
 
 def _no_art() -> Dict[str, Any]:
 	"""Edit arguments for every guide screen drawn WITHOUT the search crest.
@@ -81,8 +85,10 @@ class GuideManager:
 
 	def __init__(self):
 		self.search_engine = SearchEngine()
+		# The published guide per server, when it was read, and the document's updated_at then.
 		self._guide_cache: Dict[int, Dict[str, Any]] = {}
 		self._cache_time: Dict[int, datetime] = {}
+		self._cache_stamp: Dict[int, Any] = {}
 
 	async def initialize_database(self):
 		"""Initialize database connection."""
@@ -95,37 +101,41 @@ class GuideManager:
 			return False
 
 	async def _get_guide(self, guild_id: int) -> Dict[str, Any]:
-		"""Get guide data with caching. Checks DB updated_at to detect external changes."""
+		"""The published guide, cached. Raises ``GuideNotPublished`` when there is none.
+
+		Every write of the guide, here or on the dashboard, stamps the document's updated_at
+		(``storage/settings/publishing.py``), so the cached copy holds only while the stored
+		stamp is the very one it was read with."""
 		cache_ts = self._cache_time.get(guild_id)
 		if cache_ts and self._guide_cache.get(guild_id) is not None:
 			# Lightweight check: has the DB document been updated since we cached?
 			doc = await guide_store._col.find_one(
 				{"guild_id": str(guild_id)}, projection={"updated_at": 1}
 			)
-			db_updated = doc.get("updated_at") if doc else None
-			if db_updated:
-				# updated_at is a datetime stored in UTC
-				if isinstance(db_updated, datetime):
-					if db_updated.tzinfo is None:
-						db_updated = db_updated.replace(tzinfo=timezone.utc)
-					if db_updated <= cache_ts:
-						return self._guide_cache[guild_id]
-				# If we can't compare, fall through to refetch
-			else:
-				# No updated_at in DB - trust cache for 30 min
-				if datetime.now(timezone.utc) - cache_ts < timedelta(minutes=30):
-					return self._guide_cache[guild_id]
+			stamp = doc.get("updated_at") if doc else None
+			# A document with no stamp is trusted for 30 min; a document that is gone never.
+			if doc and stamp == self._cache_stamp.get(guild_id) and (
+				stamp is not None or datetime.now(timezone.utc) - cache_ts < timedelta(minutes=30)
+			):
+				return self._guide_cache[guild_id]
 
-		data = await guide_store.get_or_create_guide(guild_id)
+		doc = await guide_store.get_raw_document(guild_id)
+		data = doc.get(GUIDE.live) if doc else None
+		if data is None:
+			self.invalidate_cache(guild_id)
+			raise GuideNotPublished()
 		self._guide_cache[guild_id] = data
 		self._cache_time[guild_id] = datetime.now(timezone.utc)
+		self._cache_stamp[guild_id] = doc.get("updated_at")
 		self.search_engine.index_guide(data, guild_id)
 		return data
 
 	def invalidate_cache(self, guild_id: int):
-		"""Force re-load on next access."""
+		"""Forget the server's guide and its search index: both are read again on next access."""
 		self._guide_cache.pop(guild_id, None)
 		self._cache_time.pop(guild_id, None)
+		self._cache_stamp.pop(guild_id, None)
+		self.search_engine.forget(guild_id)
 
 	def _find_page(self, pages: list, page_id: str) -> Optional[Dict[str, Any]]:
 		"""Find a page by ID in the tree (recursive)."""
@@ -239,12 +249,7 @@ class GuideManager:
 		if not pages:
 			# No pages authored yet - show a friendly empty state, plus directions
 			# so whoever triggered it knows the guide is unwritten, not broken.
-			hint = await setup_notice_text(
-				guild,
-				what="a server guide",
-				path="Guide -> Guide JSON Builder",
-				viewer=member if isinstance(member, discord.Member) else None,
-			)
+			hint = await _set_up_the_guide_text(guild, member)
 			return GuideRenderer.render_empty(
 				guide_data,
 				interaction=interaction, guild=guild, member=member,
@@ -382,9 +387,8 @@ class GuideManager:
 	# Legacy compatibility - used by guide_mention and greeting_actions
 	async def search_content(self, query: str, guild_id: int, user_id: int = None) -> List[Dict]:
 		"""Search for content. Returns list of result dicts."""
-		await self._get_guide(guild_id)  # Ensure indexed
+		guide_data = await self._get_guide(guild_id)  # Ensure indexed
 		results = self.search_engine.smart_search(query, guild_id)
-		guide_data = self._guide_cache.get(guild_id, {})
 		pages = guide_data.get("pages", [])
 
 		search_results = []
@@ -398,6 +402,16 @@ class GuideManager:
 					"description": page.get("description", ""),
 				})
 		return search_results
+
+
+async def _set_up_the_guide_text(guild: Any, member: Any) -> str:
+	"""That this server has no guide yet, and who can make one and where."""
+	return await setup_notice_text(
+		guild,
+		what="a server guide",
+		path=GUIDE_BUILDER_PATH,
+		viewer=member if isinstance(member, discord.Member) else None,
+	)
 
 
 # Global instances
@@ -429,8 +443,8 @@ class GuideSearchModal(SupportAwareModalMixin, discord.ui.Modal):
 		query = self.search_input.value
 		try:
 			message_id = int(self.session["message_id"])
-			if await guide_is_off(self.guild_id):
-				await _respond_closed(interaction, self.guild_id, message_id, switched_off=True)
+			if not await guide_store.is_published(self.guild_id):
+				await _respond_closed(interaction, self.guild_id, message_id, not_published=True)
 				return
 			# The guide may have closed while the form was open.
 			if not await guide_sessions.touch(message_id):
@@ -453,6 +467,9 @@ class GuideSearchModal(SupportAwareModalMixin, discord.ui.Modal):
 				guild_id=interaction.guild_id,
 			)
 			await _after_edit(interaction, self.session, message_id, path=None)
+		except GuideNotPublished:
+			# Recalled between the check above and the search.
+			await _respond_closed(interaction, self.guild_id, message_id, not_published=True)
 		except Exception as e:
 			logger.error(f"Search error for {who(interaction)}: {e}", exc_info=True)
 			notice = f"An error occurred while searching. Please try again.\n\n{SUPPORT_LINE}"
@@ -583,23 +600,31 @@ def _message_lock(message_id: Any) -> asyncio.Lock:
 	return lock
 
 
-async def _closed_view(guild_id: int, *, switched_off: bool = False) -> discord.ui.LayoutView:
-	"""The closed card in the guide's own colour. Reads the guide without
-	creating one, so closing a guide in a server the bot has left cannot
-	write a fresh default guide there."""
-	guide_data = guide_manager._guide_cache.get(guild_id)
-	if guide_data is None:
-		guide_data = await guide_store.get_guide(guild_id)
-	return GuideRenderer.render_closed(guide_data, switched_off=switched_off)
+async def _closed_view(guild_id: int, *, not_published: bool = False) -> discord.ui.LayoutView:
+	"""The closed card in the published guide's own colour. With no guide published any more
+	(recalled while this one ran out of time) it does not say that a mention opens it again."""
+	guide_data = None
+	if not not_published:
+		try:
+			guide_data = await guide_store.get_guide(guild_id)
+		except Exception:
+			# The guide's session is gone already, so it must still close: draw the copy at hand.
+			guide_data = guide_manager._guide_cache.get(guild_id)
+			if guide_data is None:
+				raise
+	return GuideRenderer.render_closed(guide_data, not_published=guide_data is None)
 
 
 async def _respond_closed(
-	interaction: discord.Interaction, guild_id: int, message_id: int, *, switched_off: bool = False,
+	interaction: discord.Interaction, guild_id: int, message_id: int, *, not_published: bool = False,
 ) -> None:
 	"""Answer a click on a guide that has closed by turning it into the closed card."""
 	await guide_sessions.close(message_id)
-	await interaction.response.edit_message(
-		view=await _closed_view(guild_id, switched_off=switched_off), **_no_art())
+	view = await _closed_view(guild_id, not_published=not_published)
+	if interaction.response.is_done():
+		await interaction.edit_original_response(view=view, **_no_art())
+	else:
+		await interaction.response.edit_message(view=view, **_no_art())
 
 
 async def _open_session(
@@ -609,7 +634,8 @@ async def _open_session(
 
 	- No session, or its time is up: the guide is closed and the click says so.
 	  This also covers guides posted before sessions existed.
-	- The Guide is switched off: anyone's click closes it (owner ruling 2026-12-29).
+	- The server has no published guide any more: anyone's click closes it, so an old
+	  message never serves what was recalled.
 	- Someone other than the owner: a private refusal; the guide is untouched and
 	  its timer is NOT renewed.
 	- The owner: the timer is renewed and the session handed back.
@@ -627,8 +653,8 @@ async def _open_session(
 		await _respond_closed(interaction, guild_id, message_id)
 		return None
 
-	if await guide_is_off(guild_id):
-		await _respond_closed(interaction, guild_id, message_id, switched_off=True)
+	if not await guide_store.is_published(guild_id):
+		await _respond_closed(interaction, guild_id, message_id, not_published=True)
 		return None
 
 	if session.get("owner_id") != str(interaction.user.id):
@@ -695,15 +721,17 @@ async def post_guide(
 
 async def open_private_guide(interaction: discord.Interaction) -> bool:
 	"""Send the guide's Home page privately to whoever clicked (the greeting's
-	"Open Guide" button) and open its session. False when the Guide is switched off
-	(the member is told so, and it is no use of the guide)."""
-	if await guide_is_off(interaction.guild.id):
-		await interaction.response.send_message(GUIDE_SWITCHED_OFF_NOTICE, ephemeral=True)
-		return False
+	"Open Guide" button) and open its session. False when the server has no published
+	guide (the member is told so, and it is no use of the guide)."""
 	path: List[str] = []
-	layout = await guide_manager.get_home_view(
-		interaction.guild.id, path, interaction=interaction,
-	)
+	try:
+		layout = await guide_manager.get_home_view(
+			interaction.guild.id, path, interaction=interaction,
+		)
+	except GuideNotPublished:
+		await interaction.response.send_message(
+			await _set_up_the_guide_text(interaction.guild, interaction.user), ephemeral=True)
+		return False
 	callback = await interaction.response.send_message(view=layout, ephemeral=True)
 	if not has_interactive_items(layout):
 		return True
@@ -900,6 +928,13 @@ async def dispatch_guide_interaction(interaction: discord.Interaction) -> bool:
 		await join_house(interaction, target, feature="guide")
 		return True
 
+	except GuideNotPublished:
+		# Recalled while this click was being answered.
+		try:
+			await _respond_closed(interaction, guild_id, interaction.message.id, not_published=True)
+		except Exception as e:
+			await send_unexpected_failure(interaction, e, f"guide interaction {custom_id!r}")
+		return True
 	except Exception as e:
 		# A raw on_interaction listener never reaches a view's on_error, so this is
 		# the only thing between an exception and a bare "This interaction failed".

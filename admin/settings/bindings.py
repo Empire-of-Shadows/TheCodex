@@ -28,7 +28,9 @@ from storage.settings.config_manager import (
     get_config,
     get_config_manager,
 )
+from storage.publishing.model import paths_overlap
 from storage.services import AuditLog
+from storage.settings.publishing import GREETING
 from .setup_gatekeeper import setup_gatekeeper
 
 import logging
@@ -102,10 +104,10 @@ async def PERMISSION_VALUES(guild_id: int, paths: list[str]) -> dict:
     the typed config manager so the check sees what the bot acts on:
 
     - a manifest switch: True/False as the bot reads it, the default filled in when the
-      server never set it (Auto-Kick is off by default, owner ruling 2026-12-21; the
-      guide is off by default, owner ruling 2026-12-22; Greeting Messages and the
-      Whitelist have no switch since round E2, they are on while their channel or role
-      is set);
+      server never set it (Auto-Kick is off by default, owner ruling 2026-12-21; Greeting
+      Messages and the Whitelist have no switch since round E2, they are on while their
+      channel or role is set, and the guide has none since 2026-12-30, it runs while one is
+      published);
     - anything else: the value as the config manager resolved it (a channel or role id,
       a list of ids, the tracked channels' dict, Thread Auto-Create's default True), None
       when unset.
@@ -316,7 +318,17 @@ async def config_get(guild_id: int, path: str, default=None):
     return await cm.get_setting(path, int(guild_id), default=default)
 
 
+def _holds_greeting(path: str) -> bool:
+    """Whether a write to ``path`` would reach the greeting's content: one of its fields, a
+    path inside one, or the whole ``new_members`` section it is stored in. Only the publishing
+    screen may write it (``storage/settings/publishing.py``)."""
+    return any(paths_overlap(path, own) for own in GREETING.paths)
+
+
 async def config_set(guild_id: int, path: str, value) -> bool:
+    if _holds_greeting(path):
+        logger.error("Refused to set %s: it holds the greeting's content", path)
+        return False
     head, _, rest = path.partition(".")
     if head in _STRUCTURED_KEYS:
         cm = await get_config_manager()
@@ -334,6 +346,9 @@ async def config_set(guild_id: int, path: str, value) -> bool:
 
 
 async def config_unset(guild_id: int, path: str) -> bool:
+    if _holds_greeting(path):
+        logger.error("Refused to unset %s: it holds the greeting's content", path)
+        return False
     head, _, rest = path.partition(".")
     if head in _STRUCTURED_KEYS:
         cm = await get_config_manager()

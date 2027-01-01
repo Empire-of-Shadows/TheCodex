@@ -21,6 +21,9 @@ Encodings:
 
 Link buttons carry a URL instead of a custom_id and never reach this module.
 
+A press on a board that was recalled gives nothing (2026-12-31): its message can still be up,
+so each handler asks what is published before it answers. Taking a role off stays possible.
+
 The ``house`` action is the one that is not this bot's to decide. Houses belong
 to TheHost: whether they are on, whether that role is a house, whether the
 member may switch right now, and the sentence the member reads. The press goes to
@@ -39,6 +42,7 @@ from Features.house_join import join_house
 from commands.help.help_content import SUPPORT_LINE
 from Features.role_safety import blocked_role_reason, is_blocked
 from storage.permissions.guard import GuardRefused, guarded, note_refusal
+from storage.settings.publishing import was_recalled
 from storage.settings.role_buttons import canonical_role_id, role_targets
 from utils.component_builders import strip_duplicate_suffix
 
@@ -56,6 +60,9 @@ BOARD_GONE_NO_ROLE = (
     "This board is no longer set up, so it cannot give roles. "
     "Ask a server admin to post it again."
 )
+
+# Any button or menu pick on a board that was recalled since.
+BOARD_RECALLED = "This board was recalled, so its buttons no longer work."
 
 # A role button pressed on an older copy of the board, for a role the board no longer
 # offers.
@@ -155,6 +162,33 @@ def decode_select_value(value: str) -> Tuple[str, str]:
 # Handlers
 # ─────────────────────────────────────────────────────────────────────────────
 
+async def _answer_recalled(interaction: discord.Interaction) -> bool:
+    """Whether the board was recalled; the member was told. A read that fails raises, so an
+    outage gives nothing. A board that is gone altogether (Delete Server Data) is no recall:
+    its channel and house buttons go on working, as they always did."""
+    from Features.Board.board_store import board_store
+
+    guild = interaction.guild
+    if guild is None or await board_store.get_board(guild.id):
+        return False
+    if not was_recalled(await board_store.read_item(guild.id)):
+        return False
+    await interaction.response.send_message(BOARD_RECALLED, ephemeral=True)
+    return True
+
+
+async def _why_no_board(guild_id: int, otherwise: str) -> str:
+    """What a member reads when no board is published. Nothing is given either way, so a
+    failed read here only costs the better sentence."""
+    from Features.Board.board_store import board_store
+
+    try:
+        return BOARD_RECALLED if was_recalled(await board_store.read_item(guild_id)) else otherwise
+    except Exception as e:
+        logger.warning(f"Could not read why guild {guild_id} has no board ({type(e).__name__})")
+        return otherwise
+
+
 async def _handle_reply(interaction: discord.Interaction, response_id: str) -> None:
     """Send the named response layout, privately, to whoever clicked."""
     from Features.Board.board_renderer import BoardRenderer
@@ -163,7 +197,8 @@ async def _handle_reply(interaction: discord.Interaction, response_id: str) -> N
     board_data = await board_store.get_board(interaction.guild.id)
     if not board_data:
         await interaction.response.send_message(
-            "This board is no longer set up.", ephemeral=True
+            await _why_no_board(interaction.guild.id, "This board is no longer set up."),
+            ephemeral=True,
         )
         return
 
@@ -193,9 +228,13 @@ async def _handle_reply(interaction: discord.Interaction, response_id: str) -> N
 
 async def _handle_channel(interaction: discord.Interaction, channel_id: str) -> None:
     """Point the clicker at a channel."""
+    if await _answer_recalled(interaction):
+        return
     await interaction.response.send_message(
         f"Head over to <#{channel_id}>!", ephemeral=True
     )
+    from Features.usage_tracking import record_success
+    record_success(interaction, "board", "action")
 
 
 async def _handle_role(interaction: discord.Interaction, role_id: str) -> None:
@@ -255,7 +294,8 @@ async def _handle_role(interaction: discord.Interaction, role_id: str) -> None:
             from Features.Board.board_store import board_store
             board_data = await board_store.get_board(guild.id)
             if not board_data:
-                await interaction.response.send_message(BOARD_GONE_NO_ROLE, ephemeral=True)
+                await interaction.response.send_message(
+                    await _why_no_board(guild.id, BOARD_GONE_NO_ROLE), ephemeral=True)
                 return
             if canonical_role_id(role.id) not in role_targets(board_data):
                 await interaction.response.send_message(BOARD_ROLE_REMOVED, ephemeral=True)
@@ -292,6 +332,8 @@ async def _handle_role(interaction: discord.Interaction, role_id: str) -> None:
 
 async def _handle_house(interaction: discord.Interaction, role_id: str) -> None:
     """Ask TheHost to put the clicker in a house (``Features/house_join.py``)."""
+    if await _answer_recalled(interaction):
+        return
     await join_house(interaction, role_id, feature="board")
 
 

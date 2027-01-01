@@ -121,7 +121,7 @@ async def _refresh_feature_memory(guild: discord.Guild, bot: Any) -> None:
         except Exception:
             logger.exception(f"{cog_name} schedule memory not cleared for guild {gid}")
 
-    # The guide cache keeps a guide for up to 30 minutes after its document is gone.
+    # The next question asks for the guide again; its cached copy and search index go now.
     try:
         from Features.Guide.guide import guide_manager  # lazy, as guide_actions does
 

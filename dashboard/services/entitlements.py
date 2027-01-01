@@ -33,6 +33,7 @@ from storage.settings.embed_rules import (
     feature_label,
 )
 from storage.settings.color_rules import UNNAMED_SET
+from storage.settings.publishing import BOARD, board_key
 from storage.settings.role_buttons import role_targets
 
 logger = get_logger("dashboard.services.entitlements")
@@ -205,16 +206,13 @@ async def _self_serve_section(
     # Self-assignable roles authored into the board and the guide.
     board_targets: set[str] = set()
     guide_targets: set[str] = set()
-    # Walk the whole stored document - the component tree's field name has
-    # varied across store versions, and the action shape is unmistakable.
-    board_doc = await db.board_content().find_one({"guild_id": str(guild_id)})
+    # Only what is published: a draft and a recalled copy offer nobody anything.
+    board_doc = await db.board_content().find_one(board_key(guild_id))
     if board_doc:
-        board_doc.pop("_id", None)
-        board_targets = role_targets(board_doc)
+        board_targets = role_targets(board_doc.get(BOARD.live) or {})
     guide_doc = await db.guide_content().find_one({"guild_id": str(guild_id)})
     if guide_doc:
-        guide_doc.pop("_id", None)
-        guide_targets = role_targets(guide_doc)
+        guide_targets = role_targets(guide_doc.get("guide_data") or {})
 
     # Best-effort role names via the engine cache; ids alone still render.
     names: dict[str, str] = {}

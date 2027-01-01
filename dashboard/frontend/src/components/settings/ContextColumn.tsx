@@ -335,7 +335,6 @@ function ContextBody({ slug, layout, feature, draft, channels, roles, overview }
   if (slug === "guide_settings") {
     const g = draft.guide;
     const rows: [string, string][] = [
-      [settingName("guide.enabled"), stateWord(g.enabled)],
       [settingName("guide.channel_id"), channelName(g.channel_id)],
     ];
     const ov = overview?.content ?? null;
@@ -343,9 +342,13 @@ function ContextBody({ slug, layout, feature, draft, channels, roles, overview }
     if (ov) {
       liveRows.push([
         "Guide pages",
-        ov.guide.exists ? String(ov.guide.count) : (overview?.labels?.guide_starter ?? ""),
+        ov.guide.exists ? String(ov.guide.count) : (overview?.labels?.no_guide ?? ""),
       ]);
-      liveRows.push(["Guide last edited", whenText(ov.guide.updated_at)]);
+      // A guide published before its steps were recorded is live with no date on file.
+      liveRows.push([
+        "Guide last published",
+        ov.guide.exists && !ov.guide.updated_at ? "Date not known" : whenText(ov.guide.updated_at),
+      ]);
     }
     return (
       <>
@@ -361,9 +364,11 @@ function ContextBody({ slug, layout, feature, draft, channels, roles, overview }
     if (ov) {
       liveRows.push([
         "Private responses",
-        ov.board.exists ? String(ov.board.count) : "Nothing written yet",
+        ov.board.state !== "empty" ? String(ov.board.count) : "Nothing written yet",
       ]);
-      liveRows.push([readout("posted_in"), channelName(ov.board.posted_channel_id)]);
+      // Not posted reads as where the board stands: "Recalled", "Published but not posted".
+      liveRows.push([readout("posted_in"),
+        ov.board.posted_channel_id ? channelName(ov.board.posted_channel_id) : ov.board.status]);
     }
     return <KvCard title="Right now" rows={liveRows} />;
   }

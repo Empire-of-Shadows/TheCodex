@@ -4,9 +4,10 @@ New Member Actions - Business logic for New Members configuration via admin pane
 All read/write goes through storage.config_manager.py.
 """
 
-import json
 from typing import Any, Dict
 
+from Features.NewMembers.greeting_store import read_greeting
+from storage.error_text import describe_error
 from storage.log import get_logger
 from storage.settings.config_manager import (
     get_config,
@@ -34,8 +35,6 @@ class NewMemberActions:
             "account_age_requirement_days": config.new_members["account_age_requirement_days"],
             "auto_kick_new_accounts": config.new_members["auto_kick"],
             "greeting_on": greeting_is_on(config.new_members),
-            # joining.py's own test: without a message it posts nothing.
-            "greeting_saved": bool(config.new_members.get("greeting_components")),
             "whitelist_on": whitelist_is_on(config.new_members),
             "whitelist_role_name": config.new_members["whitelist_role_name"],
             "whitelist_role_id": config.new_members["whitelist_role_id"],
@@ -139,27 +138,6 @@ class NewMemberActions:
         config.new_members["whitelist_role_name"] = ""
         return await manager.save_config(config)
 
-    @staticmethod
-    async def get_greeting_components_raw(guild_id: int) -> list:
-        config = await get_config(guild_id)
-        val = config.new_members.get("greeting_components")
-        return [json.dumps(val, indent=2, ensure_ascii=False)] if val else []
-
-    @staticmethod
-    async def set_greeting_components_from_list(guild_id: int, values: list) -> bool:
-        manager = await get_guild_config_manager()
-        config = await manager.get_config(guild_id)
-        raw = values[0].strip() if values else ""
-        config.new_members["greeting_components"] = json.loads(raw) if raw else None
-        return await manager.save_config(config)
-
-    @staticmethod
-    async def clear_greeting_components(guild_id: int) -> bool:
-        manager = await get_guild_config_manager()
-        config = await manager.get_config(guild_id)
-        config.new_members["greeting_components"] = None
-        return await manager.save_config(config)
-
     # -- Stats -----------------------------------------------------------
 
     @staticmethod
@@ -190,7 +168,13 @@ class NewMemberActions:
         """Get combined settings + stats for status view."""
         settings = await NewMemberActions.get_settings(guild_id)
         stats = await NewMemberActions.get_whitelist_stats(guild_id)
-        return {**settings, "whitelist_stats": stats}
+        try:
+            # joining.py's own test: without a published greeting it posts nothing.
+            published = bool((await read_greeting(guild_id)).live)
+        except Exception as exc:
+            logger.error(f"The greeting of guild {guild_id} could not be read ({describe_error(exc)})")
+            published = None        # the page says so, never "none is published"
+        return {**settings, "greeting_published": published, "whitelist_stats": stats}
 
     # -- Enabled toggle --------------------------------------------------
 

@@ -605,7 +605,7 @@
             "components": [
               {
                 "type": "text",
-                "content": "## Two ways to edit\n- **On the dashboard:** open the Guide Builder, drag blocks onto pages, and press Save\n- **In Discord:** open `/admin panel`, go to Guide, press Download Template, edit the file and upload it"
+                "content": "## Two ways to edit\n- **On the dashboard:** open the Guide Builder, drag blocks onto pages, save your draft, then press Publish\n- **In Discord:** open `/admin panel`, go to Guide, press Download Template, edit the file, upload it as a draft, then press Publish"
               }
             ]
           },

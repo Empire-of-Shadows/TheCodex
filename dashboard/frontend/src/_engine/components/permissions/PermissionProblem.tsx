@@ -19,15 +19,19 @@ export const UNKNOWN_CHANNEL = "#unknown-channel";
 type Piece =
   | { kind: "text"; text: string; bold: boolean }
   | { kind: "channel"; id: string; bold: boolean }
+  | { kind: "link"; text: string; href: string }
   | { kind: "br" };
 
 // A backslash before ASCII punctuation shows the character as typed (Discord's escape,
 // what the server's escape_markdown writes before a "*" or "_" in a role name).
 const ESCAPABLE = /[!-\/:-@\[-`{-~]/;
 const CHANNEL_MENTION = /^<#(\d{1,25})>/;
+/** A link to a Discord message, the only kind that is ever drawn. */
+const MESSAGE_LINK = /^\[([^\]\n]{1,80})\]\((https:\/\/discord\.com\/channels\/\d{1,25}\/\d{1,25}\/\d{1,25})\)/;
 
-/** One paragraph's text as plain pieces: `**` toggles bold, `<#id>` is a channel. */
-function parseParagraph(text: string): Piece[] {
+/** One paragraph's text as plain pieces: `**` toggles bold, `<#id>` is a channel, and with
+ *  `links` `[text](address)` of a Discord message a link. */
+function parseParagraph(text: string, links = false): Piece[] {
   const pieces: Piece[] = [];
   let buffer = "";
   let bold = false;
@@ -52,6 +56,13 @@ function parseParagraph(text: string): Piece[] {
         pieces.push({ kind: "channel", id: match[1], bold });
         i += match[0].length;
       }
+    } else if (links && ch === "[" && MESSAGE_LINK.test(text.slice(i))) {
+      const match = MESSAGE_LINK.exec(text.slice(i));
+      flush();
+      if (match) {
+        pieces.push({ kind: "link", text: match[1], href: match[2] });
+        i += match[0].length;
+      }
     } else if (ch === "\n") {
       flush();
       pieces.push({ kind: "br" });
@@ -65,38 +76,55 @@ function parseParagraph(text: string): Piece[] {
   return pieces;
 }
 
+function drawPieces(pieces: Piece[], channelNames?: ChannelNames): ReactNode[] {
+  return pieces.map((piece, n): ReactNode => {
+    if (piece.kind === "br") return <br key={n} />;
+    if (piece.kind === "link") {
+      return <a key={n} href={piece.href} target="_blank" rel="noopener noreferrer">{piece.text}</a>;
+    }
+    let content: ReactNode;
+    if (piece.kind === "channel") {
+      const name = channelNames && Object.prototype.hasOwnProperty.call(channelNames, piece.id)
+        ? channelNames[piece.id]
+        : undefined;
+      content = (
+        <span className="eos-permission-text__channel" data-channel-id={piece.id}>
+          {name ? `#${name}` : UNKNOWN_CHANNEL}
+        </span>
+      );
+    } else {
+      content = piece.text;
+    }
+    return piece.bold ? <strong key={n}>{content}</strong> : <span key={n}>{content}</span>;
+  });
+}
+
 /**
  * A server text as React elements, never as HTML: paragraphs on blank lines, line breaks
  * kept, `**bold**`, and `<#id>` as the channel's name from `channelNames` (else
  * `#unknown-channel`). Everything else, `<img ...>` included, is shown as typed.
  */
-export function PermissionText({ text, channelNames }: { text: string; channelNames?: ChannelNames }) {
+export function PermissionText({ text, channelNames, links }: {
+  text: string;
+  channelNames?: ChannelNames;
+  /** Draw `[text](address)` of a Discord message as a link (opt-in; else it is shown as typed). */
+  links?: boolean;
+}) {
   const paragraphs = text.split(/\n{2,}/).filter((p) => p.length > 0);
   return (
     <>
       {paragraphs.map((paragraph, p) => (
         <p key={p} className="eos-permission-text">
-          {parseParagraph(paragraph).map((piece, n): ReactNode => {
-            if (piece.kind === "br") return <br key={n} />;
-            let content: ReactNode;
-            if (piece.kind === "channel") {
-              const name = channelNames && Object.prototype.hasOwnProperty.call(channelNames, piece.id)
-                ? channelNames[piece.id]
-                : undefined;
-              content = (
-                <span className="eos-permission-text__channel" data-channel-id={piece.id}>
-                  {name ? `#${name}` : UNKNOWN_CHANNEL}
-                </span>
-              );
-            } else {
-              content = piece.text;
-            }
-            return piece.bold ? <strong key={n}>{content}</strong> : <span key={n}>{content}</span>;
-          })}
+          {drawPieces(parseParagraph(paragraph, links), channelNames)}
         </p>
       ))}
     </>
   );
+}
+
+/** The same for one sentence inside a line that is already there. */
+export function PermissionInline({ text, channelNames }: { text: string; channelNames?: ChannelNames }) {
+  return <>{drawPieces(parseParagraph(text), channelNames)}</>;
 }
 
 function Items({ items, channelNames }: { items: PermissionProblemItem[]; channelNames?: ChannelNames }) {

@@ -352,8 +352,7 @@ EMBED = Feature(
 
 # -- Role buttons in the Guide and the Info Board ----------------------------------------
 # Both give and take back roles named in their uploaded content (Features/Guide/guide.py
-# :504 remove_roles, :511 add_roles; Features/Board/board_actions.py :239 remove_roles,
-# :248 add_roles). Those role ids live in the content documents, not in the guild config,
+# :504 remove_roles, :511 add_roles; Features/Board/board_actions.py ``_handle_role``). Those role ids live in the content documents, not in the guild config,
 # so no setting can name them here: each role is checked when it is given or taken
 # (``evaluate_action(..., role_id=, role_use=)``), which needs Manage Roles, the role below
 # the bot's top role, and (for a role given) a role with no moderator powers.
@@ -364,7 +363,6 @@ EMBED = Feature(
 GUIDE = Feature(
     key="guide",
     label="Guide",
-    when=(Switch("guide.enabled"),),
     per_target=True,
 )
 
@@ -390,8 +388,10 @@ PANEL_ACCESS = Feature(
 # master switch is off, the settings below cannot be changed (panel and dashboard, refused
 # server-side by the engine's ``evaluate_locks``); the master switch itself always can.
 # Embed Settings is not locked: its switch gates the embed commands, not the settings, and
-# its first tier save switching it on is how it is set up. Announcements, Suggestions, the Info Board and
-# Panel Access have no master switch.
+# its first tier save switching it on is how it is set up. Announcements, Suggestions, the Info Board,
+# the Guide (it runs while one is published) and Panel Access have no master switch.
+# The greeting's content is not locked either (owner ruling 2026-12-30): it can be prepared,
+# published and recalled while New Members Processing is off, and is only sent while that is on.
 # A lock line names its feature by the layout's label (round J4, 2026-12-25).
 LOCKS = (
     SettingsLock(
@@ -435,7 +435,6 @@ LOCKS = (
             "new_members.account_age_requirement_days",
             "new_members.auto_kick",
             "new_members.greeting_channel_id",
-            "new_members.greeting_components",
             "new_members.whitelist_role_id",
             "new_members.whitelist_role_name",
         ),
@@ -456,8 +455,6 @@ LOCKS = (
             "drops.timezone",
         ),
     ),
-    SettingsLock(switch="guide.enabled", label=label("guide_settings"),
-                 settings=("guide.channel_id",)),
 )
 
 

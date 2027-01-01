@@ -21,7 +21,6 @@ import {
   Stat,
   Tile,
 } from "../../_engine/components/overview/Tile";
-import { NOT_SET } from "../../_engine/components/settings/options";
 import {
   discordLink,
   formatAge,
@@ -100,7 +99,8 @@ export default function AdminOverview({ overview }: { overview: GuildOverview })
         guildId={guildId}
         content={overview.content}
         boardSavedLabel={overview.labels.board_last_saved}
-        guideStarterLabel={overview.labels.guide_starter}
+        noGuideLabel={overview.labels.no_guide}
+        noGreetingLabel={overview.labels.no_greeting_message}
       />
       <QuestionHealth guildId={guildId} wyr={overview.wyr} settingsLabel={wyrLabel} />
       <Suggestions
@@ -362,18 +362,24 @@ function WaitingOnYou({
 
 /* ── Server content ────────────────────────────────────────────────── */
 
-/** `saved` is what the line calls the last save, "Edited" unless the panel names it too. */
+/** Published before publishing steps were recorded: members have it, its date is not on file. */
+const PUBLISHED_UNDATED = "Published, date not known";
+
+/** `saved` is what the line calls the last save, "Edited" unless the panel names it too;
+ *  `undated` is the line when the content is there and its date is not on file. */
 function EditedLine({
   doc,
   missing,
   saved = "Edited",
+  undated = "No edit recorded",
 }: {
   doc: ContentDoc;
   missing: string;
   saved?: string;
+  undated?: string;
 }) {
   if (!doc.exists) return <p className="ov-muted">{missing}</p>;
-  if (!doc.updated_at) return <p className="ov-muted">No edit recorded</p>;
+  if (!doc.updated_at) return <p className="ov-muted">{undated}</p>;
   return (
     <p className="ov-muted">
       {saved} {formatRelative(doc.updated_at)}
@@ -386,12 +392,14 @@ function ServerContent({
   guildId,
   content,
   boardSavedLabel,
-  guideStarterLabel,
+  noGuideLabel,
+  noGreetingLabel,
 }: {
   guildId: string;
   content: ContentOverview | null;
   boardSavedLabel: string;
-  guideStarterLabel: string;
+  noGuideLabel: string;
+  noGreetingLabel: string;
 }) {
   if (!content) {
     return (
@@ -414,23 +422,24 @@ function ServerContent({
       <div className="ov-cols ov-cols--3">
         <div>
           <Stat small value={formatCount(content.guide.count)} label="Guide pages" />
-          <EditedLine doc={content.guide} missing={guideStarterLabel} />
+          <EditedLine doc={content.guide} missing={noGuideLabel} saved="Published" undated={PUBLISHED_UNDATED} />
         </div>
         <div>
           <Stat small value={formatCount(content.board.count)} label="Private responses" />
           {content.board.posted_at ? (
             <p className="ov-muted">Posted {formatShortDate(content.board.posted_at)}</p>
           ) : (
-            <EditedLine
-              doc={content.board}
-              missing="No board built yet"
-              saved={boardSavedLabel}
-            />
+            <>
+              <p className="ov-muted">{content.board.status}</p>
+              {content.board.state !== "empty" ? (
+                <EditedLine doc={{ ...content.board, exists: true }} missing="" saved={boardSavedLabel} />
+              ) : null}
+            </>
           )}
         </div>
         <div>
-          <Stat small value={content.greeting.exists ? "Set" : NOT_SET} label="Greeting message" />
-          <EditedLine doc={content.greeting} missing="No greeting written yet" />
+          <Stat small value={content.greeting.exists ? "Published" : "Not published"} label="Greeting message" />
+          <EditedLine doc={content.greeting} missing={noGreetingLabel} saved="Published" undated={PUBLISHED_UNDATED} />
         </div>
       </div>
       <Rule />

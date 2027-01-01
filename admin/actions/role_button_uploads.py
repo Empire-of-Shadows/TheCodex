@@ -1,5 +1,5 @@
-"""The panel's half of the role button check (2026-12-26): the ``upload_check`` of the Guide
-Builder and Board Builder uploads. It asks ``storage/settings/role_buttons.py``
+"""The panel's half of the role button check (2026-12-26): the check before the guide
+(2026-12-30) or the info board (2026-12-31) goes live. It asks ``storage/settings/role_buttons.py``
 ``judge_role_buttons``, the function the dashboard's builder saves ask, over the bot's own
 view of the server, and says its refusals in the same words, with a Grant permissions
 link on exactly the refusals the dashboard's 422 has one (``grant_url``).
@@ -9,8 +9,6 @@ The greeting's upload has no such check: no greeting button gives a role of this
 """
 
 from __future__ import annotations
-
-import json
 
 from storage.permissions.discord_facts import GuildFacts
 from storage.settings.role_buttons import judge_role_buttons
@@ -32,7 +30,7 @@ def _reason(verdict) -> str:
         shown.append(text)
     left = len(problems) - len(shown)
     if left:
-        shown.append(f"{left} more role{'s' if left != 1 else ''} in this file cannot be used either.")
+        shown.append(f"{left} more role{'s' if left != 1 else ''} cannot be used either.")
     return "\n\n".join(shown)
 
 
@@ -42,23 +40,30 @@ def _client_id(interaction):
     return getattr(client, "application_id", None) or getattr(interaction, "application_id", None)
 
 
-def role_button_upload_check(feature_key: str):
-    """The ``PanelNode.upload_check`` for the ``guide`` or ``board`` upload."""
+async def _judge(feature_key: str, interaction, guild, content, read_stored) -> tuple:
+    """``(ok, reason, grant link or None)`` for the role buttons ``content`` adds to what
+    ``read_stored`` answers."""
+    facts = GuildFacts(guild)
 
-    async def _check(interaction, guild, parsed, stored):
-        async def _stored():
-            if stored is None:
-                raise RuntimeError("the engine could not read the stored content")
-            return json.loads(stored[0]) if stored else {}
+    async def _facts():
+        return facts
 
-        facts = GuildFacts(guild)
+    verdict = await judge_role_buttons(feature_key, content, read_stored=read_stored, read_facts=_facts)
+    if verdict.ok:
+        return True, "", None
+    return False, _reason(verdict), verdict_grant_link(
+        verdict, guild, _client_id(interaction), facts=facts)
 
-        async def _facts():
-            return facts
 
-        verdict = await judge_role_buttons(feature_key, parsed, read_stored=_stored, read_facts=_facts)
-        if verdict.ok:
-            return True, "", None
-        return False, _reason(verdict), verdict_grant_link(verdict, guild, _client_id(interaction), facts=facts)
+def role_button_live_check(feature_key: str):
+    """The ``PublishedContent.go_live_check`` of a publishing screen, and its
+    ``upload_advice``: the roles ``content`` hands out that the published copy does not
+    already. With nothing published every role is judged."""
+
+    async def _check(interaction, guild, content, item):
+        async def _live():
+            return item.live or {}
+
+        return await _judge(feature_key, interaction, guild, content, _live)
 
     return _check
