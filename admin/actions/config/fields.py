@@ -76,13 +76,13 @@ def bool_toggle(path: str):
     """Return ``(toggle_get, toggle_set)`` callables backed by a config bool at ``path``.
 
     Pass to ``menu_group(toggle_path=…)`` (which calls this) or use directly for a
-    feature on/off toggle on a menu node.
+    feature on/off toggle on a menu node. The setter answers whether the save went
+    through: the panel then says "Failed to update" and records nothing.
     """
     async def _get(guild_id: int) -> bool:
         return bool(await get_config_field(guild_id, path, False))
 
     async def _set(guild_id: int, enabled: bool) -> bool:
-        await set_config_field(guild_id, path, bool(enabled))
-        return True
+        return bool(await set_config_field(guild_id, path, bool(enabled)))
 
     return _get, _set
