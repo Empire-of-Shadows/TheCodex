@@ -98,7 +98,8 @@ question, and runs a suggestion box.
 - **Prime Gaming drops:** posts new free Prime Gaming games daily, and `/drop` browses them.
 - **Boost log** and **server tag role** for members who wear your server's tag.
 - **Gamertags:** `/gamertag` keeps a member's names for PC launchers and consoles, and each
-  member chooses who sees them. Off until an admin switches it on.
+  member chooses who sees them. Off until an admin switches it on. A button on the info board, in
+  the guide or in the welcome message can open it too.
 - **Embed studio:** `/embed create` builds rich embeds, with features unlocked by role.
 
 </td>

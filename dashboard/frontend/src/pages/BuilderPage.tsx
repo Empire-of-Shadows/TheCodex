@@ -1236,6 +1236,9 @@ export default function BuilderPage() {
           pushToast(`Would ask TheHost to put the member in @${r?.name || action.target}`, "info");
           break;
         }
+        case "gamertags":
+          pushToast("Would open the member's own gamertags, only they see it", "info");
+          break;
         case "board_reply":
           // Show the response the way a member sees it: a private reply below.
           setSimResponseId(action.target ?? null);

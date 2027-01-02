@@ -111,14 +111,15 @@ A grid of images.
 | Link to Channel | Points the member at a channel | The channel, from a dropdown |
 | Give / Toggle Role | Gives the role, or takes it away if they already have it | The role, from a dropdown |
 | Join a House (TheHost) | Asks TheHost to put the member in that house. See below | The house's role, from a dropdown |
+| Open my gamertags | Opens the member's own gamertags, only they see it. See below | Nothing |
 | Link | Opens a website | The address, which must start with `https://` |
 
 In a guide file, the `target` of a channel, role or house action is its Discord ID,
 digits only.
 
 Link buttons are the odd one out: they open a URL and never trigger anything in
-the bot, so they have no action. Every other button needs both an action and a
-target.
+the bot, so they have no action. Every other button needs an action, and every
+action but Open my gamertags needs a target.
 
 **House buttons need TheHost.** A house is a role you set up in TheHost's admin
 panel under Houses. A house button does not give the role itself: it asks
@@ -127,6 +128,11 @@ allowed) and answers the member privately. If TheHost is not in your server, or
 Houses is off there, the member is told so and no role changes. Use
 Give / Toggle Role instead for a plain role anyone can switch on and off. In a
 guide file the action is `"action": "house"` with the house's role ID as `target`.
+
+**Gamertags buttons need Gamertags switched on.** Open my gamertags opens the same
+private screen as `/gamertag manage`, and members can use it while Gamertags are
+switched on in Server Configuration. While they are off, the member is told so. In a
+guide file the action is `"action": "gamertags"` with no `target`.
 
 ## Dropdowns
 
@@ -142,7 +148,7 @@ Each option has:
 | Label | Required, up to 100 characters |
 | Description | Optional, up to 100 characters |
 | Emoji | Optional |
-| Action and target | Required - same choices as buttons: navigate to a page, link to a channel, give a role, join a house |
+| Action and target | Required - same choices as buttons: navigate to a page, link to a channel, give a role, join a house, open my gamertags (no target) |
 
 ## Colors
 

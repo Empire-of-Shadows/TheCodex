@@ -15,6 +15,10 @@ logger = get_logger("GuideActions")
 
 _PREFIX = "g"
 
+# The button and dropdown actions with no target. A target stored beside one is ignored: it is
+# not judged on a save and never reaches an id or an option value.
+NO_TARGET_ACTIONS = frozenset({"gamertags"})
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Custom ID Encoding / Decoding
@@ -55,6 +59,7 @@ def decode_custom_id(raw: str) -> tuple[str | None, str | None]:
 		("channel", channel_id) for g:channel:<channel_id>
 		("role", role_id)       for g:role:<role_id>
 		("house", role_id)      for g:house:<role_id>
+		("gamertags", None)    for g:gamertags
 		("back", None)         for g:back
 		("home", None)         for g:home
 		("search", None)       for g:search
@@ -76,7 +81,7 @@ def decode_custom_id(raw: str) -> tuple[str | None, str | None]:
 		return "role", rest[5:]
 	if rest.startswith("house:"):
 		return "house", rest[6:]
-	if rest in ("back", "home", "search", "_select", "_uselect"):
+	if rest in NO_TARGET_ACTIONS or rest in ("back", "home", "search", "_select", "_uselect"):
 		return rest, None
 
 	return None, None
@@ -103,7 +108,12 @@ def decode_select_value(value: str) -> tuple[str, str]:
 
 
 def encode_select_value(action: str, target: str) -> str:
-	"""Encode an action+target into a select option value string."""
+	"""Encode an action+target into a select option value string.
+
+	An action with no target keeps the colon (``gamertags:``): a bare word is read as a page
+	id, and a guide may have a page of that name."""
+	if action in NO_TARGET_ACTIONS:
+		target = ""
 	return f"{action}:{target}"
 
 

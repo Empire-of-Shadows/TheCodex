@@ -8,7 +8,8 @@ Structural component validation is delegated to the shared component_validators
 module. What is board-specific:
 
   - a board carries a pool of named ``responses``, each its own components layout
-  - buttons and select options carry ``action`` + ``target`` (reply / channel / role / house)
+  - buttons and select options carry ``action`` + ``target`` (reply / channel / role / house),
+    or ``action`` alone (gamertags)
   - every ``reply`` target must resolve to a response that actually exists
 
 Because responses are validated with the same component rules as the board itself,
@@ -20,7 +21,12 @@ import json
 import re
 from typing import Any, Dict, Set, Tuple
 
-from Features.Board.board_actions import VALID_ACTIONS, encode_custom_id, encode_select_value
+from Features.Board.board_actions import (
+    NO_TARGET_ACTIONS,
+    VALID_ACTIONS,
+    encode_custom_id,
+    encode_select_value,
+)
 from utils.component_validators import (
     validate_accent_color,
     validate_components_list,
@@ -269,6 +275,9 @@ def _validate_action_target(
             f"{prefix} - action \"{action}\" is not a valid action. "
             f"Valid actions: {', '.join(sorted(VALID_ACTIONS))}."
         )
+
+    if action in NO_TARGET_ACTIONS:
+        return True, ""
 
     target = comp.get("target")
     if not isinstance(target, str) or not target:

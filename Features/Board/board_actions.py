@@ -17,6 +17,7 @@ Encodings:
     b:channel:<id>      point the clicker at a channel
     b:role:<id>         toggle a self-assignable role on the clicker
     b:house:<id>        ask TheHost to put the clicker in that house (see below)
+    b:gamertags         open the clicker's own gamertags, privately (no target)
     b:_select          the board's dropdown; the action rides in the option value
 
 Link buttons carry a URL instead of a custom_id and never reach this module.
@@ -32,6 +33,7 @@ TheHost over IPC and shows the answer. It never gives or removes the role
 itself, including when TheHost cannot be reached.
 """
 
+import time
 from typing import Optional, Tuple
 
 import discord
@@ -53,7 +55,11 @@ _PREFIX = "b"
 # Board actions that a button or a select option can carry. Kept as a set (not a
 # handler-bearing registry like the greeting's) because each one's behaviour is
 # parameterised by the target, not by a distinct hardcoded handler.
-VALID_ACTIONS = {"reply", "channel", "role", "house"}
+VALID_ACTIONS = {"reply", "channel", "role", "house", "gamertags"}
+
+# The ones with no target. A target stored beside one is ignored: it is not judged on a save
+# and never reaches an id or an option value.
+NO_TARGET_ACTIONS = frozenset({"gamertags"})
 
 # A role button pressed on a message whose board no longer exists.
 BOARD_GONE_NO_ROLE = (
@@ -105,6 +111,8 @@ def encode_custom_id(action: str, target: str) -> str:
         return encode_channel(target)
     if action == "role":
         return encode_role(target)
+    if action in NO_TARGET_ACTIONS:
+        return f"{_PREFIX}:{action}"
     return f"{_PREFIX}:{action}:{target}"
 
 
@@ -116,6 +124,7 @@ def decode_custom_id(raw: str) -> Tuple[Optional[str], Optional[str]]:
         ("channel", channel_id)  for b:channel:<channel_id>
         ("role", role_id)        for b:role:<role_id>
         ("house", role_id)       for b:house:<role_id>
+        ("gamertags", None)     for b:gamertags
         ("_select", None)       for b:_select
         (None, None)             if this is not a board custom_id
 
@@ -134,14 +143,19 @@ def decode_custom_id(raw: str) -> Tuple[Optional[str], Optional[str]]:
         return "role", rest[5:]
     if rest.startswith("house:"):
         return "house", rest[6:]
-    if rest == "_select":
-        return "_select", None
+    if rest in NO_TARGET_ACTIONS or rest == "_select":
+        return rest, None
 
     return None, None
 
 
 def encode_select_value(action: str, target: str) -> str:
-    """Encode a select option value as ``<action>:<target>``."""
+    """Encode a select option value as ``<action>:<target>``.
+
+    An action with no target keeps the colon (``gamertags:``): a bare word is read as a
+    response id, and a board may have a response of that name."""
+    if action in NO_TARGET_ACTIONS:
+        target = ""
     return f"{action}:{target}"
 
 
@@ -165,7 +179,7 @@ def decode_select_value(value: str) -> Tuple[str, str]:
 async def _answer_recalled(interaction: discord.Interaction) -> bool:
     """Whether the board was recalled; the member was told. A read that fails raises, so an
     outage gives nothing. A board that is gone altogether (Delete Server Data) is no recall:
-    its channel and house buttons go on working, as they always did."""
+    its channel, house and gamertags buttons go on working, as they always did."""
     from Features.Board.board_store import board_store
 
     guild = interaction.guild
@@ -337,11 +351,25 @@ async def _handle_house(interaction: discord.Interaction, role_id: str) -> None:
     await join_house(interaction, role_id, feature="board")
 
 
+async def _handle_gamertags(interaction: discord.Interaction, _target: Optional[str]) -> None:
+    """Open the clicker's own gamertags (``Features/Gamertags/manage.py``, which answers,
+    fails and counts itself)."""
+    # Nothing is awaited between the press and this line, so the recall read below is on
+    # the clock the form has to beat.
+    arrived = time.monotonic()
+    from Features.Gamertags.manage import open_manage
+
+    if await _answer_recalled(interaction):
+        return
+    await open_manage(interaction, arrived=arrived)
+
+
 _HANDLERS = {
     "reply": _handle_reply,
     "channel": _handle_channel,
     "role": _handle_role,
     "house": _handle_house,
+    "gamertags": _handle_gamertags,
 }
 
 

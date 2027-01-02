@@ -6,6 +6,7 @@ Guide content is stored as a JSON page tree in the guide_content collection.
 """
 
 import asyncio
+import time
 import weakref
 from typing import Dict, List, Optional, Tuple, Any, Union
 from datetime import datetime, timedelta, timezone
@@ -641,8 +642,8 @@ async def _open_session(
 	- The owner: the timer is renewed and the session handed back.
 
 	``edits_guide`` is False for a click whose response is not the guide itself
-	(opening the search form, or joining a house, which is answered by a private
-	reply of its own). On a private guide such a click leaves no token
+	(opening the search form, joining a house or opening the member's gamertags, each
+	answered privately on its own). On a private guide such a click leaves no token
 	that can close the guide later, so its renewal stops where the newest
 	usable token runs out - otherwise the guide could outlive every token and
 	never visibly close.
@@ -810,8 +811,8 @@ async def _dispatch_action(
 	"""Route a decoded action to the appropriate handler.
 
 	``metric`` is the usage metric counted once the click was answered; a role toggle
-	counts its own (``role_added`` / ``role_removed``) where it succeeds. A ``house``
-	press never gets here: ``dispatch_guide_interaction`` handles it."""
+	counts its own (``role_added`` / ``role_removed``) where it succeeds. A ``house`` or
+	``gamertags`` press never gets here: ``dispatch_guide_interaction`` handles it."""
 	from Features.usage_tracking import record_success
 	message_id = interaction.message.id
 	path = list(session.get("path") or [])
@@ -855,6 +856,9 @@ async def dispatch_guide_interaction(interaction: discord.Interaction) -> bool:
 	Returns True if handled, False if the custom_id doesn't match our prefix.
 	Called by the central interaction router in joining.py.
 	"""
+	# Before the message lock and the session reads: the gamertags form has to be sent within
+	# three seconds of the press, so they are on its clock.
+	arrived = time.monotonic()
 	if interaction.type != discord.InteractionType.component:
 		return False
 	if not interaction.guild:
@@ -896,10 +900,10 @@ async def dispatch_guide_interaction(interaction: discord.Interaction) -> bool:
 		# read the same Back history and have the later save undo the earlier.
 		async with _message_lock(getattr(getattr(interaction, "message", None), "id", None)):
 			# Closed, someone else's, or live (timer renewed) - see _open_session.
-			# Opening the search form and joining a house are the clicks whose answer
-			# is not the guide.
+			# Opening the search form, joining a house and opening the member's gamertags
+			# are the clicks whose answer is not the guide.
 			session = await _open_session(
-				interaction, guild_id, edits_guide=action not in ("search", "house"),
+				interaction, guild_id, edits_guide=action not in ("search", "house", "gamertags"),
 			)
 			if session is None:
 				return True
@@ -915,7 +919,7 @@ async def dispatch_guide_interaction(interaction: discord.Interaction) -> bool:
 				record_success(interaction, "guide", "nav")
 				return True
 
-			if action != "house":
+			if action not in ("house", "gamertags"):
 				metric = _press_metric(custom_id)
 				await _dispatch_action(interaction, action, target, guild_id, session, metric=metric)
 				return True
@@ -925,7 +929,14 @@ async def dispatch_guide_interaction(interaction: discord.Interaction) -> bool:
 		# it runs after the lock is released: TheHost can take many seconds, and a page
 		# button pressed meanwhile must not wait past Discord's 3-second window. The
 		# join counts itself (guide:house_join), so no click metric is added.
-		await join_house(interaction, target, feature="guide")
+		if action == "house":
+			await join_house(interaction, target, feature="guide")
+			return True
+
+		# The member's own gamertags: a form or a private screen, after the lock for the same
+		# reason. It answers its own failures and counts gamertags:manage_opened itself.
+		from Features.Gamertags.manage import open_manage
+		await open_manage(interaction, arrived=arrived)
 		return True
 
 	except GuideNotPublished:

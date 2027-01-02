@@ -35,6 +35,10 @@ const RESPONSE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 const VALID_ACTIONS = new Set(Object.keys(BOARD_ACTIONS));
 const actionNames = [...VALID_ACTIONS].sort().join(", ");
 
+// The ones with no target; one stored beside them is ignored. Mirrors NO_TARGET_ACTIONS in
+// board_actions.py.
+const NO_TARGET_ACTIONS = new Set(["gamertags"]);
+
 /** Mirrors board_actions.encode_custom_id so length checks measure the real string. */
 function encodeCustomId(action: string, target: string): string {
   if (action === "reply") return `b:r:${target}`;
@@ -225,7 +229,9 @@ function makeSelectValidator(ids: Set<string>): ActionValidator {
     };
     // Same value board_renderer._build_select gives the option (encode_select_value).
     const optionValue = (opt: Record<string, unknown>) =>
-      `${(opt.action as string) ?? "reply"}:${(opt.target as string) ?? ""}`;
+      NO_TARGET_ACTIONS.has(opt.action as string)
+        ? `${opt.action}:`
+        : `${(opt.action as string) ?? "reply"}:${(opt.target as string) ?? ""}`;
     return validateStringSelect(comp, prefix, optionValidator, optionValue);
   };
 }
@@ -245,6 +251,8 @@ function validateActionTarget(
       error: `${prefix} - action "${action}" is not a valid action. Valid actions: ${actionNames}.`,
     };
   }
+
+  if (NO_TARGET_ACTIONS.has(action)) return { valid: true, error: "" };
 
   const target = comp.target as string;
   if (typeof target !== "string" || !target) {

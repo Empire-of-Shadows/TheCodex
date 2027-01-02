@@ -55,7 +55,7 @@ Both the board message and each response accept the same blocks:
 
 ## What a board button can do
 
-Every non-link button needs an `action` and a `target`.
+Every non-link button needs an `action`, and every action but `gamertags` needs a `target`.
 
 | Action | Target | What happens |
 |---|---|---|
@@ -63,6 +63,7 @@ Every non-link button needs an `action` and a `target`.
 | `channel` | a channel ID | Replies privately with a link to that channel. |
 | `role` | a role ID | Gives the role, or takes it away if they already have it. |
 | `house` | a house's role ID | Asks TheHost to put the member in that house. See below. |
+| `gamertags` | none | Opens the member's own gamertags, only they see it. See below. |
 
 **House buttons need TheHost.** A house is a role you set up in TheHost's admin
 panel under Houses. A `house` button does not give the role itself: it asks
@@ -70,6 +71,11 @@ TheHost, which applies your house rules (one house per member, when switching is
 allowed) and answers the member privately. If TheHost is not in your server, or
 Houses is off there, the member is told so and no role changes. Use `role`
 instead for a plain role anyone can switch on and off.
+
+**Gamertags buttons need Gamertags switched on.** In the builder the action is
+**Open my gamertags**. It opens the same private screen as `/gamertag manage`, and
+members can use it while Gamertags are switched on in Server Configuration. While
+they are off, the member is told so. Leave `target` out.
 
 Link buttons are different: they take a `url` starting with `https://` and must
 **not** have `action` or `target`.
@@ -91,7 +97,7 @@ Styles: `primary`, `secondary`, `success`, `danger`, `link`. Labels max 80 chara
 ## Dropdowns
 
 An `action_row` with a `select` instead of `buttons`. Options take the same
-`action` / `target` pair.
+`action` and `target` as a button.
 
 ```json
 {

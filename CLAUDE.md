@@ -1114,7 +1114,8 @@ TheHost's; unset means every house press reads as unavailable.
   guide click (a closed guide and someone else's guide are answered in `_open_session`), a
   board reply and every greeting button or menu pick (`greeting_actions._answered`) are
   counted where they were answered, under the metric the press had (a house press counts only
-  `house_join`, in `join_house`). `record_success` sets `event` only when the
+  `house_join`, in `join_house`, a gamertags press only `gamertags:manage_opened`, in
+  `open_manage`). `record_success` sets `event` only when the
   click itself is not already counted, so the headline stays one per click; a plain
   `record_feature` reached from a counted command or click passes `event=False` the same way
   (WYR approval, `/suggest`'s builder, `/suggest <text>`'s stored suggestion). Admin panel,
@@ -1171,8 +1172,8 @@ TheHost's; unset means every house press reads as unavailable.
   ruling 2026-12-23, "a reset should stop them"). A board role button carries its role
   id in the button, and Delete Server Data cannot remove the message already posted; a Recall
   deletes it, but the delete can fail. While a board is recalled (`was_recalled`) every press
-  answers `BOARD_RECALLED` and gives nothing, a channel link and a house included, and counts as
-  no use; those two still work on a board that is gone altogether, as before. `board_actions._handle_role` therefore GIVES a role only while
+  answers `BOARD_RECALLED` and gives nothing, a channel link, a house and gamertags included, and
+  counts as no use; those three still work on a board that is gone altogether. `board_actions._handle_role` therefore GIVES a role only while
   `board_store.get_board` answers a board (`BOARD_GONE_NO_ROLE` otherwise, counted as
   nothing); taking a role off needs no board. The role must also still be a role button
   or menu option on the stored board (`role_targets` in `storage/settings/role_buttons.py`, the ONE scanner of role buttons,
@@ -1472,6 +1473,14 @@ discord import. One `ServerData.Gamertags` document per member and server.
   and then falls back to a private screen with a button. It never edits the message it was pressed
   on, so a button elsewhere can call it. `post` is never deferred: a public defer would make its
   refusals public.
+- **A button elsewhere opens it too** (2027-01-01): the action `gamertags`, with no target, on the
+  board, in the guide and in the greeting (`b:gamertags` / `g:gamertags` / `gr:gamertags`), follows
+  the house press on each surface: recalled and session rules first, after the guide's message
+  lock, `edits_guide=False`. Each dispatcher takes `time.monotonic()` before its own reads and hands
+  it over as `open_manage(arrived=)`, so those reads come off the form's wait; a new way in that
+  reads first must do the same. A dropdown option is stored as `gamertags:`, colon included: a bare
+  word is a response or page id there. `open_manage` counts it (`gamertags:manage_opened`), never
+  the press. Pinned by `test_gamertags_buttons.py`.
 - **One button per platform, not a menu**: Discord keeps a menu's pick, so the same one cannot be
   picked twice running.
 - **Paused, or a choice nobody can read:** new or changed tags and more people are refused

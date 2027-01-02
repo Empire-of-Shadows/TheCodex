@@ -590,12 +590,17 @@ export interface BoardData {
   responses?: BoardResponse[];
 }
 
+/** The "gamertags" action in the board, guide and greeting pickers. It has no target. */
+export const GAMERTAGS_OPTION_LABEL = "Open my gamertags";
+const GAMERTAGS_DESCRIPTION = "Opens the member's own gamertags, only they see it";
+
 /** What a board button or option does. Mirrors board_actions.VALID_ACTIONS. */
 export const BOARD_ACTIONS: Record<string, { label: string; description: string }> = {
   reply: { label: "Private reply", description: "Sends one of your responses, only the clicker sees it" },
   channel: { label: "Jump to channel", description: "Points the clicker at a channel" },
   role: { label: "Toggle role", description: "Gives or removes a self-assignable role" },
   house: { label: "Join house", description: "Asks TheHost to put the clicker in that house, by its rules" },
+  gamertags: { label: GAMERTAGS_OPTION_LABEL, description: GAMERTAGS_DESCRIPTION },
 };
 
 // ── Builder mode ─────────────────────────────────────────────────────────
@@ -614,6 +619,7 @@ export interface SimulationAction {
     | "channel"
     | "role"
     | "house"
+    | "gamertags"
     | "board_reply";
   target?: string;
   action?: string;
@@ -632,6 +638,7 @@ export const VALID_ACTIONS: Record<string, { description: string }> = {
   role_info: { description: "Shows server roles overview" },
   /** The one action with a target: the house's role id. */
   house: { description: "Asks TheHost to put the clicker in that house, by its rules" },
+  gamertags: { description: GAMERTAGS_DESCRIPTION },
 };
 
 

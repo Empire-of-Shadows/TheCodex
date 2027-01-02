@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import type { ComponentDef, BuilderMode, GuidePage, Channel, Role, BoardResponse } from "../../api/types";
-import { VALID_ACTIONS } from "../../api/types";
+import { GAMERTAGS_OPTION_LABEL, VALID_ACTIONS } from "../../api/types";
 import { canonicalRoleId } from "./roleId";
 import { ColorControl } from "../../_engine/components/settings/color";
 
@@ -302,6 +302,22 @@ function HouseRolePicker({ target, roles, onChange }: { target: string; roles: R
   );
 }
 
+// ── Gamertags ────────────────────────────────────────────────────────────
+
+/** Below the picker in place of a target: "gamertags" has none. Shared by all three pickers. */
+function GamertagsNote() {
+  return (
+    <div style={{ fontSize: 11, color: "var(--dc-text-muted)", marginTop: 4 }}>
+      Members can use it while Gamertags are switched on in Server Configuration.
+    </div>
+  );
+}
+
+/** The target a board or guide button starts with once this action is picked: empty, or none. */
+function freshTarget(action: string): string | undefined {
+  return action === "gamertags" ? undefined : "";
+}
+
 // ── Board Action Picker ─────────────────────────────────────────────────
 
 /**
@@ -321,16 +337,17 @@ function BoardActionPicker({
   boardResponses: BoardResponse[];
   channels: Channel[];
   roles: Role[];
-  onChange: (action: string, target: string) => void;
+  onChange: (action: string, target: string | undefined) => void;
 }) {
   const current = action || "reply";
   return (
     <>
-      <select aria-label="Action" value={current} onChange={(e) => onChange(e.target.value, "")}>
+      <select aria-label="Action" value={current} onChange={(e) => onChange(e.target.value, freshTarget(e.target.value))}>
         <option value="reply">Send a private reply</option>
         <option value="channel">Link to Channel</option>
         <option value="role">Give / Toggle Role</option>
         <option value="house">{HOUSE_OPTION_LABEL}</option>
+        <option value="gamertags">{GAMERTAGS_OPTION_LABEL}</option>
       </select>
       {current === "reply" ? (
         boardResponses.length === 0 ? (
@@ -354,6 +371,8 @@ function BoardActionPicker({
         </select>
       ) : current === "house" ? (
         <HouseRolePicker target={target} roles={roles} onChange={(t) => onChange("house", t)} />
+      ) : current === "gamertags" ? (
+        <GamertagsNote />
       ) : (
         <select aria-label="Role" value={canonicalRoleId(target)} onChange={(e) => onChange("role", e.target.value)}>
           <option value="">Select role...</option>
@@ -383,7 +402,7 @@ function GuideActionPicker({
   pages: GuidePage[];
   channels: Channel[];
   roles: Role[];
-  onChange: (action: string, target: string) => void;
+  onChange: (action: string, target: string | undefined) => void;
 }) {
   const pageIds = collectPageIds(pages);
 
@@ -392,12 +411,13 @@ function GuideActionPicker({
       <select
         aria-label="Action"
         value={action || "navigate"}
-        onChange={(e) => onChange(e.target.value, "")}
+        onChange={(e) => onChange(e.target.value, freshTarget(e.target.value))}
       >
         <option value="navigate">Navigate to Page</option>
         <option value="channel">Link to Channel</option>
         <option value="role">Give / Toggle Role</option>
         <option value="house">{HOUSE_OPTION_LABEL}</option>
+        <option value="gamertags">{GAMERTAGS_OPTION_LABEL}</option>
       </select>
       {action === "navigate" || !action ? (
         <select aria-label="Page" value={target || ""} onChange={(e) => onChange(action || "navigate", e.target.value)}>
@@ -424,6 +444,8 @@ function GuideActionPicker({
         </select>
       ) : action === "house" ? (
         <HouseRolePicker target={target} roles={roles} onChange={(t) => onChange("house", t)} />
+      ) : action === "gamertags" ? (
+        <GamertagsNote />
       ) : null}
     </>
   );
@@ -453,12 +475,17 @@ function GreetingActionPicker({
       >
         <option value="">Select action...</option>
         {Object.entries(VALID_ACTIONS).map(([key, val]) => (
-          <option key={key} value={key}>{key === "house" ? HOUSE_OPTION_LABEL : `${key} - ${val.description}`}</option>
+          <option key={key} value={key}>
+            {key === "house" ? HOUSE_OPTION_LABEL
+              : key === "gamertags" ? GAMERTAGS_OPTION_LABEL
+              : `${key} - ${val.description}`}
+          </option>
         ))}
       </select>
       {action === "house" && (
         <HouseRolePicker target={target} roles={roles} onChange={(t) => onChange("house", t)} />
       )}
+      {action === "gamertags" && <GamertagsNote />}
     </>
   );
 }

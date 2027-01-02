@@ -5,6 +5,8 @@ Named action system for greeting message component interactions.
 Replaces freeform custom_id strings with a discoverable, multi-guild-safe registry.
 """
 
+import time
+
 from Features.NewMembers.greeting_store import GREETING_RECALLED, read_greeting
 from storage.log import get_logger
 from storage.settings.publishing import was_recalled
@@ -16,8 +18,9 @@ logger = get_logger("GreetingActions")
 def _answered(interaction) -> None:
     """Count one greeting button or menu pick once its answer was shown (owner rulings
     2026-12-09): a refusal ("not available", "no rules channel") and an error count nothing.
-    The metric is the one the press had before, ``greeting:button``. A house press is not
-    counted here: ``join_house`` counts ``greeting:house_join`` when the house changed."""
+    The metric is the one the press had before, ``greeting:button``. Two are not counted
+    here: ``join_house`` counts ``greeting:house_join`` when the house changed, and
+    ``open_manage`` counts ``gamertags:manage_opened``."""
     from Features.usage_tracking import record_success
     record_success(interaction, "greeting", "button")
 
@@ -37,6 +40,7 @@ VALID_ACTIONS = {
     # The one action with a target: the house's role id, in the button's or option's
     # "target" as on the info board and in the guide. TheHost decides and gives the role.
     "house":           {"description": "Asks TheHost to put the clicker in that house, by its rules", "params": ["target"]},
+    "gamertags":       {"description": "Opens the member's own gamertags, only they see it", "params": []},
 }
 
 _PREFIX = "gr"
@@ -332,6 +336,12 @@ async def _handle_house(interaction, params: dict):
     await join_house(interaction, params["target"], feature="greeting")
 
 
+async def _handle_gamertags(interaction, params: dict):
+    """Open the clicker's own gamertags. Counts and fails itself, so no ``_answered``."""
+    from Features.Gamertags.manage import open_manage
+    await open_manage(interaction, arrived=params["arrived"])
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Handler Dispatch Table
 # ─────────────────────────────────────────────────────────────────────────────
@@ -346,6 +356,7 @@ _HANDLERS = {
     "server_rules":    _handle_server_rules,
     "role_info":       _handle_role_info,
     "house":           _handle_house,
+    "gamertags":       _handle_gamertags,
 }
 
 
@@ -356,8 +367,11 @@ _HANDLERS = {
 async def dispatch_greeting_action(interaction) -> bool:
     """Dispatch a component interaction to the matching action handler.
 
-    Returns True if handled, False if the custom_id doesn't match our prefix.
+    Returns True if handled, False if the custom_id doesn't match our prefix. Beside what the id
+    holds, a handler gets ``params["arrived"]``, when the press arrived (``time.monotonic()``,
+    before the recall read): the gamertags form has to be sent within three seconds of it.
     """
+    arrived = time.monotonic()
     component_type = interaction.data.get("component_type")
 
     if component_type == 3:  # Select menu - action is in the selected value
@@ -384,7 +398,7 @@ async def dispatch_greeting_action(interaction) -> bool:
         if guild is not None and was_recalled(await read_greeting(guild.id)):
             await interaction.response.send_message(GREETING_RECALLED, ephemeral=True)
             return True
-        await handler(interaction, params)
+        await handler(interaction, {**params, "arrived": arrived})
     except Exception as e:
         from Features.interaction_errors import send_unexpected_failure
         await send_unexpected_failure(interaction, e, f"greeting action {action_name!r}")

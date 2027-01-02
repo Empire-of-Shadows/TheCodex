@@ -48,7 +48,10 @@ const MAX_ORDER = Number.MAX_SAFE_INTEGER;
 const MAX_GUIDE_BYTES = 256 * 1024;
 const ALLOWED_TOP_LEVEL = new Set(["accent_color", "pages"]);
 const VALID_BUTTON_STYLES = new Set(["primary", "secondary", "success", "danger", "link"]);
-const VALID_GUIDE_ACTIONS = new Set(["navigate", "channel", "role", "house"]);
+// The ones with no target; one stored beside them is ignored (NO_TARGET_ACTIONS in guide_actions.py).
+const NO_TARGET_ACTIONS = new Set(["gamertags"]);
+const VALID_GUIDE_ACTIONS = new Set(["navigate", "channel", "role", "house", ...NO_TARGET_ACTIONS]);
+const guideActionNames = [...VALID_GUIDE_ACTIONS].sort().join(", ");
 
 // Discord caps a custom_id and a select option value at 100 characters. A button
 // id also keeps room for the number the bot adds to a repeat ("~2"); mirrors
@@ -390,8 +393,9 @@ function validateGuideButton(
       return { valid: false, error: `${prefix} - action is required for non-link buttons.` };
     }
     if (!VALID_GUIDE_ACTIONS.has(comp.action as string)) {
-      return { valid: false, error: `${prefix} - action "${comp.action}" is not valid. Guide buttons support: channel, house, navigate, role.` };
+      return { valid: false, error: `${prefix} - action "${comp.action}" is not valid. Guide buttons support: ${guideActionNames}.` };
     }
+    if (NO_TARGET_ACTIONS.has(comp.action)) return OK;
     if (typeof comp.target !== "string" || !comp.target) {
       return { valid: false, error: `${prefix} - target is required for ${comp.action} buttons.` };
     }
@@ -423,19 +427,21 @@ function validateGuideSelect(
     if (typeof opt.label !== "string" || !opt.label) return { valid: false, error: `${pfx} - label must be a non-empty string.` };
     if (charCount(opt.label) > 100) return { valid: false, error: `${pfx} - label exceeds 100 characters.` };
     if (typeof opt.action !== "string" || !opt.action || !VALID_GUIDE_ACTIONS.has(opt.action as string)) {
-      return { valid: false, error: `${pfx} - action "${shown(opt.action)}" is not valid. Guide select options support: channel, house, navigate, role.` };
+      return { valid: false, error: `${pfx} - action "${shown(opt.action)}" is not valid. Guide select options support: ${guideActionNames}.` };
     }
-    if (typeof opt.target !== "string" || !opt.target) return { valid: false, error: `${pfx} - target is required for ${opt.action} options.` };
-    const idTarget = validateIdTarget(opt.action, opt.target as string, pfx);
-    if (!idTarget.valid) return idTarget;
-    const value = `${opt.action}:${opt.target}`;
-    if (charCount(value) > MAX_OPTION_VALUE) {
-      return {
-        valid: false,
-        error:
-          `${pfx} - target "${truncLabel(opt.target as string)}" is too long: it makes an option value of ` +
-          `${charCount(value)} characters; max is ${MAX_OPTION_VALUE}. Use a shorter page id.`,
-      };
+    if (!NO_TARGET_ACTIONS.has(opt.action)) {
+      if (typeof opt.target !== "string" || !opt.target) return { valid: false, error: `${pfx} - target is required for ${opt.action} options.` };
+      const idTarget = validateIdTarget(opt.action, opt.target as string, pfx);
+      if (!idTarget.valid) return idTarget;
+      const value = `${opt.action}:${opt.target}`;
+      if (charCount(value) > MAX_OPTION_VALUE) {
+        return {
+          valid: false,
+          error:
+            `${pfx} - target "${truncLabel(opt.target as string)}" is too long: it makes an option value of ` +
+            `${charCount(value)} characters; max is ${MAX_OPTION_VALUE}. Use a shorter page id.`,
+        };
+      }
     }
     if (opt.action === "navigate") {
       navigateTargets.push(opt.target as string);
@@ -451,6 +457,8 @@ function validateGuideSelect(
   };
   // Same value guide_renderer._build_guide_select gives the option (encode_select_value).
   const optionValue = (opt: Record<string, unknown>) =>
-    `${(opt.action as string) ?? "navigate"}:${(opt.target as string) ?? ""}`;
+    NO_TARGET_ACTIONS.has(opt.action as string)
+      ? `${opt.action}:`
+      : `${(opt.action as string) ?? "navigate"}:${(opt.target as string) ?? ""}`;
   return validateStringSelect(comp, prefix, optionValidator, optionValue);
 }

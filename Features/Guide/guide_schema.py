@@ -3,7 +3,8 @@ Guide JSON Schema Validator
 
 Validates the page-tree structure for the guide system.
 Delegates component validation to the shared component_validators module.
-Guide-specific button actions: "navigate", "channel", "role", "house" with "target".
+Guide-specific button actions: "navigate", "channel", "role", "house" with "target",
+and "gamertags" without one.
 
 Error messages use human-readable paths:
   Page "Getting Started" -> Action Row #1 -> Button "Click Here" - target is required for navigate buttons.
@@ -14,6 +15,7 @@ import re
 from typing import Any, Dict, List, Set, Tuple
 
 from Features.Guide.guide_actions import (
+	NO_TARGET_ACTIONS,
 	encode_channel,
 	encode_house,
 	encode_nav,
@@ -53,7 +55,7 @@ _MAX_TOP_PAGES = 1 + _MAX_MENU_PAGES
 # the 64 bits the database takes.
 _MAX_ORDER = 2 ** 53 - 1
 _VALID_BUTTON_STYLES = {"primary", "secondary", "success", "danger", "link"}
-_VALID_GUIDE_ACTIONS = {"navigate", "channel", "role", "house"}
+_VALID_GUIDE_ACTIONS = {"navigate", "channel", "role", "house"} | NO_TARGET_ACTIONS
 
 # Hard ceiling on the serialized payload. Per-field limits bound a well-formed
 # guide; this stops megabytes of junk in unrecognised keys from being stored
@@ -411,7 +413,7 @@ def _validate_id_target(action: Any, target: str, prefix: str) -> Tuple[bool, st
 
 
 def _validate_guide_button(comp: dict, prefix: str, navigate_targets: list) -> Tuple[bool, str]:
-	"""Validate a button in guide context. Supports navigate, channel, role, house actions + link buttons."""
+	"""Validate a button in guide context. Supports navigate, channel, role, house, gamertags actions + link buttons."""
 	if not isinstance(comp, dict):
 		return False, f"{prefix} - must be an object."
 	style = comp.get("style")
@@ -439,6 +441,8 @@ def _validate_guide_button(comp: dict, prefix: str, navigate_targets: list) -> T
 				f"{prefix} - action \"{action}\" is not valid. "
 				f"Guide buttons support: {', '.join(sorted(_VALID_GUIDE_ACTIONS))}."
 			)
+		if action in NO_TARGET_ACTIONS:
+			return True, ""
 		target = comp.get("target")
 		if not isinstance(target, str) or not target:
 			return False, f"{prefix} - target is required for {action} buttons."
@@ -485,18 +489,19 @@ def _validate_guide_select_option(opt: Any, prefix: str, navigate_targets: list)
 			f"Guide select options support: {', '.join(sorted(_VALID_GUIDE_ACTIONS))}."
 		)
 
-	target = opt.get("target")
-	if not isinstance(target, str) or not target:
-		return False, f"{prefix} - target is required for {action} options."
-	ok, msg = _validate_id_target(action, target, prefix)
-	if not ok:
-		return False, msg
-	value = encode_select_value(action, target)
-	if len(value) > _MAX_OPTION_VALUE:
-		return False, (
-			f"{prefix} - target \"{trunc_label(target)}\" is too long: it makes an option value of "
-			f"{len(value)} characters; max is {_MAX_OPTION_VALUE}. Use a shorter page id."
-		)
+	if action not in NO_TARGET_ACTIONS:
+		target = opt.get("target")
+		if not isinstance(target, str) or not target:
+			return False, f"{prefix} - target is required for {action} options."
+		ok, msg = _validate_id_target(action, target, prefix)
+		if not ok:
+			return False, msg
+		value = encode_select_value(action, target)
+		if len(value) > _MAX_OPTION_VALUE:
+			return False, (
+				f"{prefix} - target \"{trunc_label(target)}\" is too long: it makes an option value of "
+				f"{len(value)} characters; max is {_MAX_OPTION_VALUE}. Use a shorter page id."
+			)
 	if action == "navigate":
 		navigate_targets.append(target)
 

@@ -135,6 +135,9 @@ def record_success(interaction: Any, feature: str, metric: str) -> bool:
 #:   ``board:house_join`` / ``guide:house_join`` / ``greeting:house_join``
 #:   (``house_join.join_house``, a join or switch TheHost made; its refusals, "already in
 #:   that house" and no answer are not counted, and a house press counts nothing else).
+#: - ``gamertags:manage_opened`` (``Gamertags.manage.open_manage``) once the form or the screen
+#:   was shown, from ``/gamertag manage`` and from the ``gamertags`` button or menu option of the
+#:   board, the guide and the greeting alike; such a press counts nothing else.
 #: - Every guide click (``guide._dispatch_action`` and the page dropdowns in
 #:   ``guide.dispatch_guide_interaction``): ``guide:nav`` / ``search`` / ``action`` under
 #:   the metric its press had, once the guide answered it. A click on a closed guide or on
@@ -142,7 +145,7 @@ def record_success(interaction: Any, feature: str, metric: str) -> bool:
 #: - ``board:action`` for a board reply and a channel link (``board_actions._handle_reply``
 #:   and ``_handle_channel``, buttons and ``b:_select`` picks alike), once it is shown; "no
 #:   longer set up", "no longer available" and a recalled board are not counted.
-#: - ``greeting:button`` for every greeting button and menu pick except a house
+#: - ``greeting:button`` for every greeting button and menu pick except a house and gamertags
 #:   (``greeting_actions._answered``, called by each handler once its answer is shown);
 #:   "Drops feature is not currently available.", "No rules channel found in this
 #:   server.", a failed drops read and an error are not counted.
@@ -215,12 +218,12 @@ COMPONENT_FEATURE_MAP: Dict[str, Tuple[str, str]] = {
 #: a press of one records no feature here. Listed so the ``g:`` and ``b:`` fallbacks
 #: below cannot pick them up. The raw component count in ``components`` is unchanged.
 SUCCESS_COUNTED_COMPONENTS = frozenset({
-    "g:nav", "g:back", "g:home", "g:search", "g:channel", "g:role", "g:house",
+    "g:nav", "g:back", "g:home", "g:search", "g:channel", "g:role", "g:house", "g:gamertags",
     "g:_select", "g:_uselect", "g:_sections",
-    "b:r", "b:channel", "b:role", "b:house",
+    "b:r", "b:channel", "b:role", "b:house", "b:gamertags",
     "gr:open_guide", "gr:server_info", "gr:channel_list", "gr:getting_started",
     "gr:suggest", "gr:browse_drops", "gr:server_rules", "gr:role_info", "gr:house",
-    "gr:_select",
+    "gr:gamertags", "gr:_select",
     "wyr:option1", "wyr:option2", "wyr:option3", "wyr:option4", "wyr:option5",
     "wyr:notify",
     "wyr:results",
@@ -230,12 +233,12 @@ SUCCESS_COUNTED_COMPONENTS = frozenset({
 })
 
 #: Dropdowns whose chosen option can be counted where it succeeds (a role toggle, a house
-#: join, a board reply, a channel link): such a pick records nothing on the press, any other
+#: join, a board reply, a channel link, the member's gamertags): such a pick records nothing on the press, any other
 #: pick is counted on the press. The guide's and the greeting's dropdowns are not
 #: here: every pick in them is counted where it was answered (``SUCCESS_COUNTED_COMPONENTS``).
 #: dropdown name -> the option actions counted where they succeed.
 SUCCESS_COUNTED_SELECT_ACTIONS: Dict[str, FrozenSet[str]] = {
-    "b:_select": frozenset({"role", "house", "reply", "channel"}),
+    "b:_select": frozenset({"role", "house", "reply", "channel", "gamertags"}),
 }
 
 

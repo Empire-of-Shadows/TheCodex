@@ -33,6 +33,10 @@ export default function SelectPreview({ select, onInteract }: Props) {
     setIsOpen(false);
     triggerRef.current?.focus();
     if (!onInteract) return;
+    if (option.action === "gamertags") {
+      onInteract({ type: "gamertags" });
+      return;
+    }
     if (option.action && option.target) {
       // Board's "reply" maps to the board_reply simulation action; the rest
       // share their name with the simulation action type.

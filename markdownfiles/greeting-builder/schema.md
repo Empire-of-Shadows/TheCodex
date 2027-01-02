@@ -93,6 +93,7 @@ is private to them, so clicking around does not spam your greeting channel.
 | Shows link to server rules channel | A pointer to the channel with "rules" in the name |
 | Shows server roles overview | Your roles and how many members each has |
 | Join a House (TheHost) | TheHost puts them in the house you picked. See below |
+| Open my gamertags | Their own gamertags, the same private screen as `/gamertag manage`. See below |
 
 Two of these depend on your setup: **Opens the server guide menu** needs a guide
 built in the **Guide JSON Builder**, and **Shows link to server rules channel** needs a channel
@@ -107,6 +108,10 @@ Houses is off there, the member is told so and no role changes.
 Pick the house's role under the action. In a greeting file it is
 `"action": "house"` with the house's role ID as `target`; no other greeting action
 has a target.
+
+**Gamertags buttons need Gamertags switched on.** Members can use the button while
+Gamertags are switched on in Server Configuration. While they are off, the member is
+told so. In a greeting file it is `"action": "gamertags"`.
 
 Link buttons are the odd one out: they open a URL and never trigger anything in
 the bot, so they have no action. The address must start with `https://`.

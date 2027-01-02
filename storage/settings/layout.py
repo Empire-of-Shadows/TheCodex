@@ -183,8 +183,8 @@ _BOARD_UPLOAD_TEXT = (
     "board, pick another channel and press **Move message**.\n\n"
     "Buttons and dropdown options point at named **responses** you write in the same "
     "file. Clicking one sends that response privately, so the channel stays tidy. "
-    "Options can also jump to a channel, hand out a self-assignable role, or put the "
-    "member in one of TheHost's houses.\n\n"
+    "Options can also jump to a channel, hand out a self-assignable role, put the "
+    "member in one of TheHost's houses, or open the member's own gamertags.\n\n"
     "**Placeholders:** `{guild_name}` everywhere; `{member}` and `{member_name}` "
     "inside a private response."
 )

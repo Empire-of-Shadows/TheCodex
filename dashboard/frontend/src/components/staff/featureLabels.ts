@@ -55,6 +55,7 @@ const COMPONENT_LABELS: Record<string, string> = {
   "g:channel": "Guide: channel button",
   "g:role": "Guide: role button",
   "g:house": "Guide: join house",
+  "g:gamertags": "Guide: gamertags button",
   "g:back": "Guide: Back button",
   "g:home": "Guide: Home button",
   "g:search": "Guide: Search button",
@@ -71,12 +72,14 @@ const COMPONENT_LABELS: Record<string, string> = {
   "gr:server_rules": "Greeting: server rules",
   "gr:role_info": "Greeting: role info",
   "gr:house": "Greeting: join house",
+  "gr:gamertags": "Greeting: gamertags button",
   "gr:_select": "Greeting: dropdown",
   // Info Board
   "b:r": "Info Board: private reply",
   "b:channel": "Info Board: channel button",
   "b:role": "Info Board: role button",
   "b:house": "Info Board: join house",
+  "b:gamertags": "Info Board: gamertags button",
   "b:_select": "Info Board: dropdown",
   // Daily Questions
   "wyr:option1": `${DAILY_QUESTIONS}: vote option 1`,

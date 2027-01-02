@@ -5,11 +5,13 @@ One ``ManageScreen`` per run, redrawn in place, with four pages: ``start`` (noth
 the draft lives in the screen alone until Save.
 
 ``open_manage`` is the only way in and works for any interaction that is not answered yet, so
-a button elsewhere can open the same screen. It never edits the message it was pressed on.
+a button elsewhere can open the same screen (the action ``gamertags`` on the info board, in the
+guide and in the greeting does). It never edits the message it was pressed on.
 """
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Optional
 
@@ -58,8 +60,8 @@ ACCENT = discord.Color.from_rgb(88, 101, 242)
 #: Seconds a screen waits for the next press. Discord stops accepting edits of a private
 #: message 15 minutes after the press it answered, and the closing text has to get in.
 SCREEN_TIMEOUT = 600
-#: Seconds the first answer may wait for the reads. Discord gives three for a form, which
-#: cannot be sent after a "thinking" answer.
+#: Seconds the first answer may wait for the reads, counted from when the press arrived. Discord
+#: gives three for a form, which cannot be sent after a "thinking" answer.
 FIRST_ANSWER_WAIT = 1.8
 
 NOT_CHECKED = "-# Members type these in themselves. Nobody checks them."
@@ -718,16 +720,23 @@ async def _read(interaction: discord.Interaction) -> tuple[dict, dict[str, dict]
     return settings, tags, paused
 
 
-async def open_manage(interaction: discord.Interaction) -> None:
+async def open_manage(interaction: discord.Interaction, *, arrived: Optional[float] = None) -> None:
     """Open the screen for the member behind an interaction that is not answered yet.
 
     With nothing saved the form is the first answer. A form has to be the FIRST answer and
     within three seconds, so when the reads are slower than ``FIRST_ANSWER_WAIT`` the member
     gets a private "thinking" answer and then the screen, whose button opens the same form.
+
+    ``arrived`` (``time.monotonic()``) is for a caller that read something else first: that time
+    comes off the wait. Left out, the wait starts here.
     """
+    left = FIRST_ANSWER_WAIT
+    if arrived is not None:
+        left -= time.monotonic() - arrived
     reading = asyncio.ensure_future(_read(interaction))
     try:
-        await asyncio.wait({reading}, timeout=FIRST_ANSWER_WAIT)
+        if left > 0:
+            await asyncio.wait({reading}, timeout=left)
         if not reading.done():
             await interaction.response.defer(ephemeral=True, thinking=True)
         settings, tags, paused = await reading
@@ -745,7 +754,7 @@ async def open_manage(interaction: discord.Interaction) -> None:
         else:
             await interaction.response.send_modal(PlatformsForm(screen))
     except Exception as e:
-        await send_unexpected_failure(interaction, e, "/gamertag manage")
+        await send_unexpected_failure(interaction, e, "the gamertags screen")
         return
     finally:
         if not reading.done():

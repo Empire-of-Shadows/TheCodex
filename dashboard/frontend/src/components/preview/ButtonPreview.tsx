@@ -25,6 +25,8 @@ export default function ButtonPreview({ button, onInteract }: Props) {
       onInteract({ type: "house", target: button.target });
     } else if (button.style === "link" && button.url?.startsWith("https://")) {
       window.open(button.url, "_blank", "noopener,noreferrer");
+    } else if (button.action === "gamertags") {
+      onInteract({ type: "gamertags" });
     } else if (button.action && button.action in VALID_ACTIONS) {
       onInteract({ type: "greeting_action", action: button.action });
     } else if (button.action) {

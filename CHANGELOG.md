@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased] - 2027-01-01 (gamertags buttons)
+
+### Added
+- **A button can now open your gamertags.** Where a server has added one to its info board, its
+  guide or its welcome message, one click opens the same private screen as `/gamertag manage`.
+  Only you see it, and the message with the button stays as it is.
+- **For admins:** the Board, Guide and Greeting builders have a new action, **Open my gamertags**,
+  for a button or for an option in a dropdown. Members can use it while Gamertags are switched on.
+  While they are off, a member who clicks it is told so privately.
+
 ## [Unreleased] - 2027-01-01 (gamertags)
 
 ### Added
