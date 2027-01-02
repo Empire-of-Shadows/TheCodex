@@ -42,6 +42,8 @@ export interface PublishingOwn {
   /** One channel can be picked; `picked` is the pick these texts were written for. */
   picker: { placeholder: string; picked: string | null } | null;
   steps: PublishingOwnStep[];
+  /** It must be seen without opening anything: the message is out of date, no channel is picked. */
+  attention?: boolean;
 }
 
 /** What became of that work. `ok` false after a step that went through: the state is saved, the

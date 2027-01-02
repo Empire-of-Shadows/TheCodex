@@ -21,8 +21,10 @@ The channel stays clean, and one tidy message can hold a whole handbook.
   forth freely.
 - **Accent** - the colour of the stripe down the left edge of the message.
 - **Import JSON / Export JSON** - save a backup to your computer, or load one back in.
-- **Save draft** - keeps your work with the bot. Members do not see it until you publish it;
-  see Publishing below.
+- **Save draft** - keeps your work with the bot. Members do not see it until you publish it.
+  Point at it to see which server it saves to.
+- **Publish** and **Recall**, beside Save - see Publishing below. The button before them says where
+  the board stands, such as **Published**. Press it to see what members see now and who did the last step.
 
 **Left sidebar**
 - The component palette, same as the other builders - drag blocks onto the canvas.
@@ -51,27 +53,27 @@ drag a selected block by its handle to move it.
 4. Click **Board message** to go back, add an **Action Row** with a button, and in
    the right panel set its action to **Send a private reply** and pick *Server Rules*.
 5. Repeat for anything else worth its own page: roles, FAQ, getting started.
-6. **Save draft**, pick a channel at the top of the page, then **Publish**.
+6. **Save draft**, pick a channel in the line under the top bar, then **Publish**.
 
 ## Publishing
 
-Saving a draft changes nothing in Discord. The line at the top of this page says what members
-see now and holds every step, and **Info Board -> Board Builder** in the `/admin panel` has the
+Saving a draft changes nothing in Discord. The top bar holds every step, its state button
+(such as **Published**) opens the channel and message options, and **Info Board -> Board Builder** in the `/admin panel` has the
 same ones. Publish waits while you have unsaved changes, so what goes out is what you saved.
 
-- **Not posted yet?** Pick a channel from the dropdown at the top, then press
+- **Not posted yet?** Pick a channel in the line under the top bar, then press
   **Publish**, or **Post message** if the board is published already.
-- **Already posted?** Press **Publish**, or **Update message** when there is nothing new
-  to publish. That **edits the message already in the channel** rather than
+- **Already posted?** Press **Publish**, or the state button and then **Update message** when
+  there is nothing new to publish. That **edits the message already in the channel** rather than
   posting a new one, so the board never duplicates.
-- **Want it in a different channel?** Pick the new channel from the same dropdown and
+- **Want it in a different channel?** Press the state button, pick the new channel there and
   press **Move message**. The board is posted there and the old copy is removed, so you
   never end up with two.
 - **Want to take it down?** Press **Recall**. The message is deleted and the board is
   kept, so **Restore last published** can post it again.
 - **Done with it for good?** Press **Clear**. It removes every saved version, and a published
   board has to be recalled first.
-- **Something did not go through?** What you published stays saved. The notice at the top says
+- **Something did not go through?** What you published stays saved. The notice under the top bar says
   what happened, and its button (such as **Update message**) tries that part again.
 
 **Info Board -> View Status**, in the `/admin panel`, tells you where the board is
@@ -80,8 +82,8 @@ layout is valid.
 
 ## Things worth knowing
 
-- If you delete the board message in Discord by hand, **Post message** at the top
-  puts a fresh one back in the same channel.
+- If you delete the board message in Discord by hand, **Post message** under the
+  top bar puts a fresh one back in the same channel.
 - A button pointing at a response you later delete will fail validation, and the
   builder tells you exactly which button is dangling. Fix it before saving.
 - Responses can have their own buttons pointing at other responses, so you can build

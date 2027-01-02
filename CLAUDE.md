@@ -1581,6 +1581,12 @@ The bot's half:
     message that nothing knows of (the nonce covers discord.py's own retries); a crash or a
     database outage between an edit and its confirming write can leave an older text up until the
     next update.
+- **The steps sit beside Save** (owner ruling 2027-01-02, the engine bar's compact form, `toolbar=`):
+  a block under the header was mostly empty and cost the builder its room. Only what needs the admin
+  is drawn under the header. A new state of the board that an admin must act on sets
+  `Screen.attention` in `board_steps.py`, or it waits unseen behind the state button. The server's
+  name is in the Save button's pop-up (`.save-tip`), no longer in its label; the toasts still name it.
+  Up to 1700px the page title is for screen readers only, so the header keeps to one row.
 - **Every other dashboard screen reads only what is published**, never a draft or a recalled copy
   (the overview's board tile also says in words where an unpublished board stands, `status`):
   the member page (`entitlements.py`), the incidents route, the overview's tiles, strip and rail

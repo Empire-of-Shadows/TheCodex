@@ -285,7 +285,7 @@ async def _board_items(guild_id: str, item: Item, pick: str | None) -> OwnItems:
     screen = await board_steps.screen(dashboard_poster(guild_id), item, pick)
     return OwnItems(screen.text, screen.members_see, screen.placeholder, tuple(
         OwnStep(button.key, button.label, danger=button.key == board_steps.REMOVE_STEP)
-        for button in screen.buttons))
+        for button in screen.buttons), attention=screen.attention)
 
 
 async def _show_board(guild_id: str, item: Item, pick: str | None) -> Outcome:

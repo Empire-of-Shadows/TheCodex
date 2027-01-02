@@ -135,7 +135,8 @@ export function charCount(text: string): number {
 
 /**
  * Mirrors measure_components in component_validators.py: how much of a message an already
- * validated components list takes, as [components, characters of text].
+ * validated components list takes, as [components, characters of text]. The builder's live count
+ * asks it about unfinished parts too, so a list that is missing counts as empty.
  */
 export function measureComponents(
   components: Record<string, unknown>[],
@@ -147,14 +148,14 @@ export function measureComponents(
     count += 1;
     let inner: Record<string, unknown>[] = [];
     if (comp.type === "text") {
-      chars += textLength(comp.content as string);
+      chars += textLength((comp.content as string | undefined) ?? "");
     } else if (comp.type === "section") {
       count += 1; // the accessory
-      inner = comp.content as Record<string, unknown>[];
+      inner = (comp.content as Record<string, unknown>[] | undefined) ?? [];
     } else if (comp.type === "action_row") {
-      count += has(comp, "select") ? 1 : (comp.buttons as unknown[]).length;
+      count += has(comp, "select") ? 1 : ((comp.buttons as unknown[] | undefined) ?? []).length;
     } else if (comp.type === "container") {
-      inner = comp.components as Record<string, unknown>[];
+      inner = (comp.components as Record<string, unknown>[] | undefined) ?? [];
     }
     const [innerCount, innerChars] = measureComponents(inner, textLength);
     count += innerCount;

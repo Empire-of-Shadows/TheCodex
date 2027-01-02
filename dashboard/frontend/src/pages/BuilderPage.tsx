@@ -29,7 +29,8 @@ import type {
   BoardResponse,
 } from "../api/types";
 import { VALID_ACTIONS } from "../api/types";
-import { MAX_PAGE_DEPTH, validateGuideSchema } from "../validators/guideValidator";
+import { MAX_PAGE_DEPTH, countPageComponents, validateGuideSchema } from "../validators/guideValidator";
+import { MAX_MESSAGE_COMPONENTS, measureComponents } from "../validators/componentValidator";
 import { validateGreetingSchema } from "../validators/greetingValidator";
 import { validateBoardSchema } from "../validators/boardValidator";
 import { checkNoDangerousContent } from "../validators/safeContent";
@@ -66,7 +67,7 @@ const MAX_BOARD_BYTES = 128 * 1024;
 
 /** What a saved draft is called in its message. */
 const DRAFT_NOUNS: Record<BuilderMode, string> = { guide: "Guide", greeting: "Greeting", board: "Info Board" };
-const SEE_BAR = "See the notice at the top of this page.";
+const SEE_BAR = "See the notice under the top bar.";
 
 let _nextId = 1;
 function uid(): string {
@@ -610,6 +611,8 @@ export default function BuilderPage() {
   const greetingCacheRef = useRef<GreetingCache>({ components: [] });
   const boardCacheRef = useRef<BoardCache>({ main: [], responses: [], currentId: BOARD_MAIN_ID });
   const fileInputRef = useRef<HTMLInputElement>(null);
+  /** Where the publishing steps are drawn: beside the Save button. */
+  const [publishingTools, setPublishingTools] = useState<HTMLElement | null>(null);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
@@ -1018,6 +1021,19 @@ export default function BuilderPage() {
     },
     []
   );
+
+  // What the message on screen takes of Discord's limit for one message, as you build it.
+  const messageSize = useMemo(() => {
+    if (mode !== "guide") return measureComponents(components as unknown as Record<string, unknown>[])[0];
+    const withCurrent = currentPageId
+      ? updatePageInTree(pages, currentPageId, (p) => ({ ...p, content: { components: [...components] } }))
+      : pages;
+    return countPageComponents(buildGuideData(withCurrent).pages, currentPageId);
+  }, [mode, components, pages, currentPageId]);
+  const sizeHint =
+    `One Discord message holds ${MAX_MESSAGE_COMPONENTS} components. Every block, text, button and ` +
+    "dropdown counts as one, inside containers and sections too." +
+    (mode === "guide" ? " The navigation the bot adds to a page is included." : "");
 
   // ── Validation (debounced) ─────────────────────────────────────────────
 
@@ -1815,23 +1831,28 @@ export default function BuilderPage() {
               Unsaved changes
             </span>
           )}
-          <button
-            className={`btn btn-success save-btn save-btn--${saveState}`}
-            onClick={save}
-            disabled={!mayWrite || errors.length > 0 || !canSave}
-            title={`Save the draft to ${serverName} (Ctrl+S). Members do not see it until you publish it.`}
-            style={{ maxWidth: 280, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-          >
-            {saveState === "saving"
-              ? `Saving to ${serverName}…`
-              : saveState === "saved"
-                ? "Saved ✓"
-                : saveState === "error"
-                  ? "Retry"
-                  : canSave
-                    ? `Save draft to ${serverName}`
-                    : unread ? "Not loaded" : "Saved"}
-          </button>
+          <span className="save-tip">
+            <button
+              className={`btn btn-success save-btn save-btn--${saveState}`}
+              onClick={save}
+              disabled={!mayWrite || errors.length > 0 || !canSave}
+              aria-describedby="save-tip"
+            >
+              {saveState === "saving"
+                ? "Saving…"
+                : saveState === "saved"
+                  ? "Saved ✓"
+                  : saveState === "error"
+                    ? "Retry"
+                    : canSave
+                      ? "Save draft"
+                      : unread ? "Not loaded" : "Saved"}
+            </button>
+            <span id="save-tip" role="tooltip" className="save-tip__text">
+              Saves the draft to <strong>{serverName}</strong> (Ctrl+S). Members do not see it until you publish it.
+            </span>
+          </span>
+          <span ref={setPublishingTools} className="builder-publishing" />
         </div>
       </header>
 
@@ -1845,6 +1866,7 @@ export default function BuilderPage() {
       ) : (
         <PublishingBar<GuideData | GreetingData | BoardData>
           key={mode}
+          toolbar={publishingTools}
           publishing={publishing as Publishing<GuideData | GreetingData | BoardData>}
           dirty={modeDirty}
           serverName={serverName}
@@ -1964,7 +1986,13 @@ export default function BuilderPage() {
               )}
               {!simulating && (
                 <span style={{ fontSize: 12, color: "var(--dc-text-muted)" }}>
-                  {components.length}/10 components
+                  {components.length}/10 blocks,{" "}
+                  <span
+                    className={messageSize > MAX_MESSAGE_COMPONENTS ? "builder-count-over" : undefined}
+                    title={sizeHint}
+                  >
+                    {messageSize}/{MAX_MESSAGE_COMPONENTS} components in total
+                  </span>
                 </span>
               )}
             </div>

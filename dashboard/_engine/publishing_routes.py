@@ -38,7 +38,8 @@ refuses is a 422 whose ``detail`` is the check's own answer.
 
 **Content that is also put somewhere** (a posted message; opt-in, the panel's ``own_items``).
 With ``own_items`` every answer also holds ``own`` ``{text, picker, steps}`` (``picker``
-``{placeholder, picked}`` or null, ``steps`` ``[{key, label, danger}]``), every write takes a
+``{placeholder, picked}`` or null, ``steps`` ``[{key, label, danger}]``, and ``attention`` true only
+when it must be seen without opening anything), every write takes a
 ``pick`` (a channel id) and answers ``outcome`` ``{title, text, ok, unexpected}`` or null, and a
 check's own refusal also has a ``title`` and the code ``refused``. ``ok`` false on a step that
 went through: the state is written, the rest failed. An action's answer also holds ``behind``
@@ -138,12 +139,14 @@ class OwnStep:
 @dataclass(frozen=True)
 class OwnItems:
     """What the bot adds to the page. ``members_see`` takes the place of the state's sentence,
-    ``placeholder`` offers a channel pick."""
+    ``placeholder`` offers a channel pick. ``attention``: an admin has to see this now, so a compact
+    bar draws it on the page instead of behind its state button."""
 
     text: str = ""
     members_see: Optional[str] = None
     placeholder: Optional[str] = None
     steps: tuple[OwnStep, ...] = ()
+    attention: bool = False
 
 
 @dataclass(frozen=True)
@@ -364,12 +367,14 @@ class _Steps:
                 raise KeyError(f"own_items offers steps without a route: {unknown}")
         except Exception as exc:
             self._log("load the bot's own part of", guild_id, exc)
-            own = OwnItems(_OWN_FAILED)
+            own = OwnItems(_OWN_FAILED, attention=True)
         drawn: dict[str, Any] = {"own": {
             "text": own.text,
             "picker": None if own.placeholder is None else {"placeholder": own.placeholder, "picked": pick},
             "steps": [{"key": step.key, "label": step.label, "danger": step.danger} for step in own.steps],
         }}
+        if own.attention:
+            drawn["own"]["attention"] = True
         if own.members_see is not None:
             drawn["members_see"] = own.members_see
         return drawn

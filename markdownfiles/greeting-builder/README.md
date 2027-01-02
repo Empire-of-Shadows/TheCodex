@@ -28,8 +28,8 @@ You can prepare and publish a message before the other two. If one is missing, j
 - **Save draft** - keeps your work with the bot. New members do not get it until you
   publish it. It stays greyed out until you have changes, and it will not let you save
   while there are errors.
-- **Under the top bar** - what members see right now, who did the last step, and the buttons
-  that change it:
+- **Beside Save** - a button that says where things stand, such as **Published**. Press it for what
+  members see right now and who did the last step. After it come the buttons that change it:
   - **Publish** - new members get the saved draft. It waits while you have unsaved changes, so what
     goes live is always what you see here.
   - **Recall** - members no longer get the greeting. It is kept.

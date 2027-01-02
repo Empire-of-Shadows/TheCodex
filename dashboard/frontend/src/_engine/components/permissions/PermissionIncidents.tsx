@@ -92,6 +92,7 @@ export function PermissionIncidents({
   onIncidents: (next: PermissionIncidentsResponse | null) => void;
   /** Manifest feature keys this notice is about; omitted means every feature. */
   features?: readonly string[];
+  /** The page's own names, on top of the ones the answer carries. */
   channelNames?: ChannelNames;
   /** The class of the notice (a bot keeps its own, for example "host-permission-incidents"). */
   className?: string;
@@ -106,7 +107,7 @@ export function PermissionIncidents({
       load={() => fetchPermissionIncidents(guildId)}
       done={(next) => incidentsDetail(incidentsFor(next, features)) === null}
       onValue={onIncidents}
-      channelNames={channelNames}
+      channelNames={{ ...incidents?.channel_names, ...channelNames }}
     />
   );
 }

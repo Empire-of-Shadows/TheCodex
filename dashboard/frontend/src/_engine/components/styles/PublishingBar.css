@@ -53,3 +53,44 @@
 .eos-publishing__own select {
   max-width: 100%;
 }
+
+/* The compact form (2027-01-02): the steps and the state button in the page's own toolbar. The
+   panel hangs from the group's right edge; a page whose toolbar wraps may place it itself. */
+.eos-publishing-tools {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.eos-publishing-tools__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.eos-publishing-tools__label {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.eos-publishing-tools__panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: min(380px, calc(100vw - 32px));
+  padding: 12px 16px;
+  border: 1px solid var(--eos-border-subtle);
+  border-radius: var(--eos-radius-sm);
+  background: var(--eos-bg-2);
+  box-shadow: var(--eos-shadow-dropdown);
+}
+.eos-publishing-tools__spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

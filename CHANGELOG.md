@@ -2,6 +2,22 @@
 
 ## [Unreleased] - 2027-01-02 (boards and greetings that are too big)
 
+### Added
+- **For admins:** while you build a guide page, an info board or a welcome message, the builder now
+  shows how much of one Discord message it takes, such as "38/40 components in total". It changes as
+  you build and turns red when it is too much. The count beside it, out of 10, is the blocks at the
+  top level, and now says so.
+
+### Changed
+- **For admins:** the builders have more room to work in. Publish, Recall and the rest now sit beside
+  the Save button instead of in a block of their own. A button there says where things stand, such as
+  "Published". Press it to see what members see now, who did the last step and, for the info board,
+  its channel and message buttons. Anything that needs you, such as a channel to pick or a message
+  that was not updated, still shows under the top bar by itself.
+- **For admins:** the Save button no longer has the server's name in it. Point at the button and a
+  pop-up says which server it saves to.
+- **For admins:** a notice about something that stopped working in a channel now names the channel.
+
 ### Fixed
 - **For admins:** an info board or welcome message with more in it than Discord takes in one
   message is now refused while you build it, and the builder says how much to remove. Before, it

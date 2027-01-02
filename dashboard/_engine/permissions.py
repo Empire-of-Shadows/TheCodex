@@ -85,6 +85,7 @@ A dashboard that imports nothing from here behaves exactly as before.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, Awaitable, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -168,6 +169,10 @@ def _role_facts(role: Mapping[str, Any], guild_id: str) -> RoleFacts:
         mentionable=bool(role.get("mentionable", False)),
         permissions=int(role.get("permissions") or 0),
     )
+
+
+#: A channel mention in an incident's text.
+_CHANNEL_IN_TEXT = re.compile(r"<#(\d{1,25})>")
 
 
 async def _quiet(what: str, guild_id: str, call: Callable[[], Any], default: Any) -> Any:
@@ -1092,7 +1097,10 @@ def make_permission_router(*, guild_admin: Callable[..., Any],
     time. Either way the route reads it through ``find_many`` only (``_IncidentsReader``),
     never writes. ``manifest_getter()`` returns the bot's ``MANIFEST``.
 
-    Answers ``{"incidents": [...], "grant_url": str | None}``, newest first. Each incident
+    Answers ``{"incidents": [...], "grant_url": str | None}``, newest first, plus
+    ``channel_names`` (2027-01-02: id -> name of this server's channels the texts name, so
+    a page draws them without its own channel list; left out when there is none to name,
+    and one read of the channel list, only when a text names a channel). Each incident
     is ``{feature, label, text, missing, last_seen, count, fixable_by_grant}``: ``label``
     is the manifest feature's label (the key when the manifest has no such feature),
     ``fixable_by_grant`` whether any of its names is still missing server-wide. The one
@@ -1215,7 +1223,16 @@ def make_permission_router(*, guild_admin: Callable[..., Any],
             if client_id is None:
                 client_id = await _client_id()
             link = grant_url(client_id, gid, facts.self_role, lacking)
-        return {"incidents": entries, "grant_url": link}
+        answer: Dict[str, Any] = {"incidents": entries, "grant_url": link}
+        named = {cid for entry in entries for cid in _CHANNEL_IN_TEXT.findall(entry["text"])}
+        if named:
+            listed = await _quiet(
+                "channel list", gid, lambda: discord_cache.guild_channels_raw(gid), []) or []
+            names = {str(c.get("id")): str(c["name"]) for c in listed
+                     if str(c.get("id")) in named and c.get("name")}
+            if names:
+                answer["channel_names"] = names
+        return answer
 
     return router
 

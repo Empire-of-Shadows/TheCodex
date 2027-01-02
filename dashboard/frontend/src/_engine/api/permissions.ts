@@ -59,6 +59,8 @@ export interface PermissionIncident {
 export interface PermissionIncidentsResponse {
   incidents: PermissionIncident[];
   grant_url: string | null;
+  /** Id to name of the channels the texts mention (2027-01-02). */
+  channel_names?: Record<string, string>;
 }
 
 /** The sentence above the Grant permissions button (the admin panel's GRANT_LINK_SENTENCE). */

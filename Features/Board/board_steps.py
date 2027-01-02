@@ -44,6 +44,8 @@ class Screen:
     members_see: Optional[str] = None
     placeholder: Optional[str] = None             # of the channel pick; None: nothing to pick
     buttons: tuple[Button, ...] = ()
+    #: Something to put right or to pick now: the dashboard then shows it without being asked.
+    attention: bool = False
 
 
 def _where(messages) -> str:
@@ -88,7 +90,7 @@ async def screen(poster: BoardPoster, item: Item, picked: Optional[str]) -> Scre
                      f"**{posting.REMOVE_OLD_BUTTON}** to remove it.")
         buttons.append(Button(REMOVE_STEP, posting.REMOVE_OLD_BUTTON))
     return Screen("\n".join(lines), members_see, PICK_TO_POST if here is None else PICK_TO_MOVE,
-                  tuple(buttons))
+                  tuple(buttons), attention=members_see is not None or bool(copies))
 
 
 def _not_published(item: Item, place: Place, picked: Optional[str]) -> Screen:
@@ -99,11 +101,11 @@ def _not_published(item: Item, place: Place, picked: Optional[str]) -> Screen:
                        f"**{posting.REMOVE_BUTTON}** to remove it.")
         buttons = (Button(REMOVE_STEP, posting.REMOVE_BUTTON),)
     if item.state is State.EMPTY:
-        return Screen("", members_see, None, buttons)
+        return Screen("", members_see, None, buttons, attention=bool(place.up))
     target = picked or place.stored.channel_id
     text = (f"It will be posted in <#{target}>." if target else
             "Pick the channel it will be posted in, then publish it.")
-    return Screen(text, members_see, PICK_TO_POST, buttons)
+    return Screen(text, members_see, PICK_TO_POST, buttons, attention=bool(place.up) or not target)
 
 
 # -- the checks --------------------------------------------------------------------------

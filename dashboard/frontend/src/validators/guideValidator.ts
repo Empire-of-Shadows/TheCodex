@@ -193,6 +193,21 @@ function measurePage(
   return [count, chars];
 }
 
+/** How many components the message of page ``pageId`` holds, the navigation included; 0 when
+ *  there is no such page. The builder's live count, by the rule a save is judged by. */
+export function countPageComponents(pages: unknown[], pageId: string | null): number {
+  const list = pages as Record<string, unknown>[];
+  const find = (from: Record<string, unknown>[]): Record<string, unknown> | undefined => {
+    for (const page of from) {
+      const found = page.id === pageId ? page : find((page.children as Record<string, unknown>[] | undefined) ?? []);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  const page = find(list);
+  return page ? measurePage(page, [], page === list[homeIndex(list)], list.length > 1)[0] : 0;
+}
+
 function validatePageSize(
   page: Record<string, unknown>,
   idx: number,

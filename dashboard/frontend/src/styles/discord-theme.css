@@ -272,6 +272,12 @@ a:focus-visible {
   gap: 12px;
 }
 
+/* More components than one Discord message holds. */
+.builder-count-over {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .builder-canvas {
   flex: 1;
   overflow-y: auto;
@@ -1861,6 +1867,47 @@ a:focus-visible {
 .save-btn--saved { background: #2d8c4d !important; }
 .save-btn--error { background: #c0392b !important; }
 
+/* Which server Save writes to: a pop-up on the button, on hover and on keyboard focus. */
+.save-tip { position: relative; display: inline-flex; }
+.save-tip__text {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 70;
+  width: 240px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-2);
+  box-shadow: var(--eos-shadow-dropdown);
+  color: var(--text-1);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.save-tip:hover .save-tip__text,
+.save-tip:focus-within .save-tip__text { visibility: visible; opacity: 1; }
+.app-layout--builder .app-header .btn { white-space: nowrap; font-size: 12px; padding: 7px 12px; }
+
+/* One row on a laptop: the title says what the picked tab beside it says, so only a wide screen
+   draws it. It stays for screen readers. */
+@media (min-width: 641px) and (max-width: 1700px) {
+  .app-layout--builder .app-header h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .app-layout--builder .app-header,
+  .app-layout--builder .app-header > div { gap: 8px !important; }
+  .app-layout--builder .mode-toggle button { padding-left: 10px; padding-right: 10px; }
+}
+
 /* .empty-state is owned by the engine (eos-layout.css) - the copy that used to
    sit here resolved to the same five declarations. Removed 2026-08-17. */
 
@@ -2221,7 +2268,17 @@ a:focus-visible {
     min-height: 100vh;
     overflow: visible;
   }
-  .app-layout--builder .app-header { position: static; }
+  /* Not sticky, but positioned: the publishing panel and the Save pop-up hang from it, over the page. */
+  .app-layout--builder .app-header { position: relative; }
+  .app-layout--builder .save-tip,
+  .app-layout--builder .eos-publishing-tools { position: static; }
+  .app-layout--builder .save-tip__text,
+  .app-layout--builder .eos-publishing-tools__panel {
+    top: 100%;
+    left: 16px;
+    right: 16px;
+    width: auto;
+  }
   .app-layout--builder .app-header > div { flex-wrap: wrap; min-width: 0; }
   .app-layout--builder .mode-toggle { flex-wrap: wrap; }
 
