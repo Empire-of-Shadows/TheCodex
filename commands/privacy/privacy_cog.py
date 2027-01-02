@@ -106,6 +106,7 @@ class PrivacyCog(commands.Cog):
                 + deleted.get("embed_drafts", 0)
                 + deleted.get("member_events", 0)
                 + deleted.get("guide_sessions", 0)
+                + deleted.get("queued_house_reports", 0)
             )
 
             lines = []
@@ -141,6 +142,8 @@ class PrivacyCog(commands.Cog):
                 "staff named you there, admin actions you took (one year), your ID on the record of a "
                 "guide, greeting or info board you handled as staff (until the server's data is deleted, "
                 "even if it is cleared), and your privacy choices\n"
+                "- In a server that also has TheHost, that you answered a daily question (not what you "
+                "picked) is sent to TheHost for House Points\n"
                 "- Technical logs, which can hold your ID and name, and your IP address when you use the "
                 "dashboard, for a limited time"
             ),

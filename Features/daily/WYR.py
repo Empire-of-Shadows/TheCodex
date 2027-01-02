@@ -2287,6 +2287,11 @@ class WYR(commands.Cog):
                 # skip it (it logs its own errors and never raises).
                 if is_new_vote:
                     await self.update_user_leaderboard(user_id, guild_id, option)
+                    # House Points, TheHost's. Stored and sent later; never raises.
+                    from Features.daily.house_vote import report_first_vote
+                    await report_first_vote(
+                        getattr(self, "bot", None), question_id, user_id, guild_id
+                    )
 
                 # The usage count likewise counts the stored vote once, here, where
                 # this click changed it: a repeat of the same vote changed nothing,

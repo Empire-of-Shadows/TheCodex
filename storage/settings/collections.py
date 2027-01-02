@@ -636,6 +636,19 @@ COLLECTIONS: dict[str, CollectionConfig] = {
         ]
     ),
 
+    # First votes still to be reported to TheHost for House Points (the IPC outbox,
+    # ipc/settings/bindings.build_outbox_store). `params` names a server and a member, so
+    # the member's erasure and the server wipe remove its requests. NO TTL: a request
+    # leaves when it is answered or past the outbox's 30-day limit.
+    'ipc_outbox': CollectionConfig(
+        name='IpcOutbox',
+        database='Settings',
+        connection='primary',
+        indexes=[
+            IndexModel([('next_attempt_at', 1)], name='next_attempt_at'),
+        ]
+    ),
+
     # Open permission incidents (the storage engine's PermissionIncidents,
     # storage/settings/incidents.py): one document per server and feature that stopped
     # working for a missing Discord permission, {_id "<guild_id>:<feature>", guild_id

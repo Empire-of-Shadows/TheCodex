@@ -107,6 +107,12 @@ def embed_edit_rights():
     return _get_client()["Settings"]["EmbedEditRights"]
 
 
+def ipc_outbox():
+    """Settings.IpcOutbox - votes the bot has still to report to TheHost for House Points.
+    Written by the bot only; read for the export and cleaned by a member's erasure."""
+    return _get_client()["Settings"]["IpcOutbox"]
+
+
 def embed_drafts():
     """Settings.EmbedDrafts - a member's unposted embed from the embed builder.
 

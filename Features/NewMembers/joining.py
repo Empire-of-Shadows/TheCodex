@@ -1762,6 +1762,8 @@ class GuildEventHandler:
             )
             totals["daily_wyr_leaderboard"] = await col("daily_wyr_leaderboard").delete_many({"guild_id": gid_str})
             totals["daily_wyr_votes"] = await col("daily_wyr_votes").delete_many({"guild_id": gid_str})
+            # Votes still to be reported to TheHost: the server id sits inside the request.
+            totals["ipc_outbox"] = await col("ipc_outbox").delete_many({"params.guild_id": gid_str})
             totals["daily_wyr_mappings"] = await col("daily_wyr_mappings").delete_many({"guild_id": gid_str})
             totals["daily_wyr_notify_prefs"] = await col("daily_wyr_notify_prefs").delete_many({"guild_id": gid_str})
             totals["daily_wyr_submissions"] = await col("daily_wyr_submissions").delete_many({"guild_id": gid_str})

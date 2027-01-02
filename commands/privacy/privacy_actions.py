@@ -14,6 +14,7 @@ from typing import Any
 
 from discord.ext import commands
 
+from Features.daily.house_vote import member_reports
 from storage.log import get_logger
 
 logger = get_logger("PrivacyActions")
@@ -85,6 +86,14 @@ async def set_privacy_flag(
             privacy_prefs.invalidate(str(user_id))
         except Exception:
             pass
+    if db_manager and value and key in ("all", "wyr"):
+        # A vote not yet reported to TheHost is not sent after the member paused it.
+        try:
+            await db_manager.get_collection_manager("ipc_outbox").delete_many(
+                member_reports(user_id, guild_id)
+            )
+        except Exception as e:
+            logger.error(f"Queued reports of a member who opted out stay queued ({type(e).__name__})")
     return current
 
 
@@ -189,6 +198,11 @@ async def delete_user_data(
     erased_votes = await _erase_votes(db_manager, _scoped())
     deleted["wyr_votes"] = len(erased_votes)
     await _release_vote_tallies(db_manager, erased_votes)
+
+    # Votes not yet reported to TheHost for House Points.
+    deleted["queued_house_reports"] = await db_manager.get_collection_manager(
+        "ipc_outbox"
+    ).delete_many(member_reports(uid, gid))
 
     deleted["wyr_submissions"] = await db_manager.get_collection_manager(
         "daily_wyr_submissions"

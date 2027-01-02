@@ -34,7 +34,9 @@ import { DashHero } from "../_engine/components/DashHero";
 // Bumped 2026-12-31: a server's guide and greeting are drafted and published, and their record
 // names who did each step last. The export holds the member's own. The same goes for the
 // server's info board.
-const EFFECTIVE_DATE = "December 31, 2026";
+//
+// Bumped 2027-01-01: a first vote on a daily question is reported to TheHost for House Points.
+const EFFECTIVE_DATE = "January 1, 2027";
 
 export default function PrivacyPolicyPage() {
   const [user, setUser] = useState<User | null>(null);
@@ -235,6 +237,17 @@ export default function PrivacyPolicyPage() {
             and hosting infrastructure (MongoDB) to store your data. Your dashboard session is
             shared across the Empire of Shadows ecosystem, so one login covers every bot dashboard.
             We do not share your data with advertisers or data brokers.
+          </p>
+          <p>
+            <strong>TheHost, our games bot,</strong> runs House Points. When you first vote on one
+            of the {DAILY_QUESTIONS} in a server TheHost is also in, this bot sends it your user ID,
+            the server ID and when you voted. What you picked is never sent, and nothing is sent
+            while you have paused data collection for them: pausing also drops a report still
+            waiting. One that is already being sent at that very moment, or when you delete your
+            data, can still arrive once. TheHost records it only where House Points is on and you are in a house, and its
+            own privacy policy covers it from there: deleting your data here does not delete what
+            TheHost keeps, which you can delete with TheHost. A report waiting to be sent is deleted
+            once TheHost has answered, usually within a minute and after about 30 days at most.
           </p>
         </section>
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased] - 2027-01-01 (daily questions and House Points)
+
+### Added
+- **Answering the daily question can earn points for your house.** In a server that also has TheHost
+  with House Points switched on, your first vote on a question counts for your house. Changing your
+  vote does not count again. TheHost decides the points and shows them in `/house info`.
+- **The privacy pages say what is sent to TheHost:** that you voted, in which
+  server and when, never what you picked. Nothing is sent while you have paused data collection, and your data export and
+  deletion cover anything not sent yet.
+
 ## [Unreleased] - 2027-01-01 (the builders on a phone)
 
 ### Changed

@@ -10,7 +10,9 @@ TheCodex is a pure CONSUMER: it calls other services and provides nothing, so
 there is no ``ipc/capabilities/`` package and no listener is started. Its 51010
 slot (index 10 in ``portsRules.md``) stays reserved for the day that changes.
 
-Today it makes one call: a button or dropdown option with the ``house`` action, on
+It makes two calls. A first vote on a daily question is reported to TheHost for House
+Points (``houses.activity``, ``Features/daily/house_vote.py``) through the stored outbox
+below. And a button or dropdown option with the ``house`` action, on
 the info board, in the guide or in the greeting, asks TheHost to put the member in
 a house (``houses.join``). See ``Features/house_join.py``.
 
@@ -50,6 +52,11 @@ PEERS: Dict[str, str] = {
 }
 
 
+# TheHost's bot user id (public, the ``client_id`` of its invite). A report about a server
+# TheHost is not in would hand over a member's activity for nothing.
+HOST_BOT_ID = 1499073778880086096
+
+
 # -- Timeouts (ENGINE CONTRACT: DEFAULT_TIMEOUT) --------------------------------
 # The house button passes its own, longer timeout; this is the fallback for any
 # later call that does not.
@@ -61,3 +68,20 @@ def build_idempotency_store(db_manager: Any):
     """Not needed: the store is the SERVER's side of the contract, and TheCodex
     does not serve. Its job is to SEND a stable key, which TheHost dedupes on."""
     return None
+
+
+# -- Outbox (ENGINE CONTRACT: build_outbox_store) -------------------------------
+def build_outbox_store(db_manager: Any):
+    """The stored outbound queue, ``Settings.IpcOutbox`` (registry key ``ipc_outbox``:
+    ascending index on ``next_attempt_at``, no TTL). Returns the RAW driver collection the
+    engine outbox writes, or None (no outbox) without a database.
+
+    Its requests name a server and a member, so the member's erasure and the server wipe
+    take them out.
+    """
+    if db_manager is None:
+        return None
+    try:
+        return db_manager.get_collection_manager("ipc_outbox").collection
+    except Exception:
+        return None

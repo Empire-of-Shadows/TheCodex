@@ -43,6 +43,8 @@ from health_endpoint import (  # noqa: E402
 )
 from status_push import start_status_push, stop_status_push  # noqa: E402
 from ipc import close_client as close_ipc_client  # noqa: E402
+from ipc import start_outbox, stop_outbox  # noqa: E402
+from storage.settings.production_app import owns_stored_data  # noqa: E402
 from storage.permissions.guard import drain_incidents  # noqa: E402
 from storage.settings.collections import db_manager  # noqa: E402
 
@@ -108,6 +110,12 @@ async def on_ready():
         logger.error("❌ Error during database attachment", exc_info=True)
         return  # Can't operate without attached managers
 
+    # The stored queue of reports to TheHost (first votes, for House Points). Before the
+    # cogs, so the first vote has it. Production application only: a development bot on the
+    # production database must never send production's reports.
+    if owns_stored_data(bot):
+        await start_outbox(db_manager)
+
     try:
         async with startup_phase("Cog Loading"):
             await load_cogs()
@@ -154,7 +162,7 @@ bot.event(on_ready)  # Register the event
 
 
 async def shutdown_handler():
-    """Graceful shutdown: status push → health server → IPC client → bot →
+    """Graceful shutdown: status push → health server → IPC outbox → IPC client → bot →
     permission incident writes → database.
 
     The bot closes BEFORE the database: ``bot.close()`` runs every cog_unload hook
@@ -178,6 +186,12 @@ async def shutdown_handler():
         stop_health_server()
     except Exception as e:
         logger.error(f"❌ Error stopping health server: {e}")
+
+    # Before the client it sends with. A vote that still lands is stored for the next start.
+    try:
+        await stop_outbox()
+    except Exception as e:
+        logger.error(f"❌ Error stopping the IPC outbox: {type(e).__name__}")
 
     # The shared session for calls to other bots (the house buttons).
     try:

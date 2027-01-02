@@ -53,7 +53,7 @@ assuming.
 names the panel breadcrumb *and* who can actually open the panel, which on a fresh guild is only
 the owner and Manage Server holders.
 
-## Cross-service calls: `ipc/`, and only the house buttons
+## Cross-service calls: `ipc/`: the house buttons and the first vote
 
 Added 2026-12-03. `ipc/__init__.py` and `ipc/_engine/` are vendored from the runtime engine
 (`sync_runtime_engine.py --check --bot codex`); `ipc/settings/bindings.py` is the hand-written
@@ -61,7 +61,16 @@ seam (`SERVICE_NAME="codex"`, peer `host` at `http://host:51011`, the reserved 5
 Codex is a pure CONSUMER: no `ipc/capabilities/`, no listener. `Codex.py` closes the shared
 client in `shutdown_handler` before the database.
 
-The one call is the action `house` on the board, in the guide and in the greeting
+**A first vote on a daily question is reported to TheHost** (2027-01-01,
+`Features/daily/house_vote.py`, called by `record_vote` where the leaderboard counts a first
+vote): one `houses.activity` report in the stored outbox (`Settings.IpcOutbox`, registry key
+`ipc_outbox`, no TTL), never the option picked. Facts only; TheHost owns every rule. Only the
+production application sends (`start_outbox` in `on_ready`, before the cogs; stopped before the
+client closes), and only for a server TheHost's bot is in. Every place that saves a pause
+of `wyr` or `all` drops what is queued. Queued reports name a member, so both
+erasures, the export and the server wipe include them. Pinned by `test_house_vote.py`.
+
+The other call is the action `house` on the board, in the guide and in the greeting
 (`b:house:` / `g:house:` / `gr:house:<role id>`; the guide and greeting since 2026-12-24). All
 three go through `join_house(interaction, role_id, feature=)` in `Features/house_join.py`, the
 only home of the call, its timeout and its sentences:

@@ -421,6 +421,10 @@ def _changes_update(user_id: int, features: dict, guilds: dict, now: int) -> dic
     return {"$set": to_set, "$setOnInsert": on_insert}
 
 
+def _pauses_votes(changes: dict[str, bool]) -> bool:
+    return bool(changes.get("all") or changes.get("wyr"))
+
+
 async def set_privacy(
     user_id: int,
     features: dict[str, bool],
@@ -435,7 +439,8 @@ async def set_privacy(
     raises ``ValueError`` here as a last guard.
 
     ``created_at`` is stamped on insert only, ``updated_at`` on every write, both
-    as integer Unix seconds. Forward-only: this never touches collected data.
+    as integer Unix seconds. Forward-only: this never touches collected data, except that a
+    vote still waiting to be reported to TheHost is dropped once votes are paused.
     """
     guilds = guilds or {}
     for changes in (features, *guilds.values()):
@@ -450,10 +455,27 @@ async def set_privacy(
         _changes_update(user_id, features, guilds, now),
         upsert=True,
     )
+    # A vote not yet reported to TheHost is not sent after the member paused it.
+    paused = [None] if _pauses_votes(features) else [
+        gid for gid, changes in guilds.items() if _pauses_votes(changes)
+    ]
+    for gid in paused:
+        try:
+            await db.ipc_outbox().delete_many(_house_report_match(str(user_id), gid))
+        except Exception as e:
+            logger.error(f"Queued reports of a member who opted out stay queued ({type(e).__name__})")
     return await get_privacy_choices(user_id)
 
 
 # ── Export ───────────────────────────────────────────────────────────────────
+
+
+def _house_report_match(uid: str, gid: str | None) -> dict:
+    """The bot's ``Features/daily/house_vote.member_reports``; a test pins the two together."""
+    match: dict = {"kind": "house_vote", "params.user_id": uid}
+    if gid is not None:
+        match["params.guild_id"] = gid
+    return match
 
 
 async def export_all(user_id: int, guild_id: int | None = None) -> dict:
@@ -516,6 +538,9 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
 
     wyr = [_strip(d) async for d in db.wyr_leaderboard().find(wyr_match)]
     wyr_votes = [_strip(d) async for d in db.daily_wyr_votes().find(votes_match)]
+    house_reports = [
+        d.get("params") async for d in db.ipc_outbox().find(_house_report_match(uid, gid))
+    ]
     wyr_submissions = [
         _strip(d) async for d in db.daily_wyr_submissions().find(submissions_match)
     ]
@@ -592,6 +617,7 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
         "guild_id": gid,
         "wyr_leaderboard": wyr,
         "wyr_votes": wyr_votes,
+        "queued_house_reports": house_reports,
         "wyr_submissions": wyr_submissions,
         "wyr_notify_prefs": wyr_notify_prefs,
         "wyr_questions_submitted": wyr_questions,
@@ -687,6 +713,9 @@ async def delete_all(user_id: int, guild_id: int | None = None) -> dict[str, int
     erased_votes = await _erase_votes(votes_match)
     deleted["wyr_votes"] = len(erased_votes)
     await _release_vote_tallies(erased_votes)
+    deleted["queued_house_reports"] = (
+        await db.ipc_outbox().delete_many(_house_report_match(uid, gid))
+    ).deleted_count
     deleted["wyr_submissions"] = (
         await db.daily_wyr_submissions().delete_many(submissions_match)
     ).deleted_count
