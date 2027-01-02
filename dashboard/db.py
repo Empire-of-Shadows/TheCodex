@@ -124,6 +124,14 @@ def embed_drafts():
     return _get_client()["Settings"]["EmbedDrafts"]
 
 
+def gamertags():
+    """ServerData.Gamertags - a member's saved gamertags, one document per (`guild_id`,
+    `user_id`), strings. Each tag holds the ids of the members it is shared with, so an
+    erasure also takes the member out of other members' lists. Read for the privacy page
+    only: no admin page shows a gamertag or a count of them."""
+    return _get_client()["ServerData"]["Gamertags"]
+
+
 def shared_sessions():
     """WebSessions.SharedSessions - cross-subdomain OAuth session storage (shared client)."""
     return _get_shared_client()["WebSessions"]["SharedSessions"]

@@ -23,6 +23,10 @@ Guild-scoped, keyed by ``user_id``:
   - Guide.Sessions               (owner_id, guild_id) - the member's open guide messages,
     each closed about 10 minutes after its last use. A guide whose session was erased
     turns into the "Guide closed" card on its next click.
+  - ServerData.Gamertags         (user_id, guild_id) - the member's gamertags, each with the
+    ids of the members it is shared with. Another member's record can name this one in those
+    lists (``tags.<platform>.people``): the export says in how many lists per server and never
+    whose, and an erasure takes the id out of them.
 
 Inside a server's own settings document:
   - Settings.GuildConfig         (embed.ping_rules, embed.never_ping) - staff may name
@@ -101,6 +105,7 @@ from dashboard import db
 from storage.log import get_logger
 from storage.publishing.model import STAMPS, item_from_doc
 from storage.settings.embed_rules import ping_settings_naming
+from storage.settings.gamertag_rules import lists_naming, named_in_lists, pull_from_lists
 from storage.settings.publishing import BOARD, GREETING, GUIDE
 
 logger = get_logger("dashboard.services.user_data")
@@ -295,6 +300,16 @@ async def _publishing_entries(user_id: int, gid: str | None = None) -> list[dict
     return entries
 
 
+async def _gamertag_list_counts(user_id: int, gid: str | None = None) -> list[dict]:
+    """In how many of other members' gamertag share lists the member is, per server. Never
+    whose: that would say who shared a gamertag with them."""
+    counts: dict[str, int] = {}
+    async for d in db.gamertags().find(named_in_lists(user_id, gid)):
+        server = str(d.get("guild_id"))
+        counts[server] = counts.get(server, 0) + len(lists_naming(d, user_id))
+    return [{"guild_id": server, "lists": n} for server, n in sorted(counts.items())]
+
+
 async def distinct_guild_ids(user_id: int) -> set[str]:
     """Guild ids (as strings) where the user has any Codex data.
 
@@ -344,6 +359,9 @@ async def distinct_guild_ids(user_id: int) -> set[str]:
     async for d in db.embed_drafts().find({"user_id": str(user_id)}, {"guild_id": 1}):
         if d.get("guild_id") is not None:
             ids.add(str(d["guild_id"]))
+    async for d in db.gamertags().find({"user_id": str(user_id)}, {"guild_id": 1}):
+        if d.get("guild_id") is not None:
+            ids.add(str(d["guild_id"]))
     async for d in db.suggestions_votes().find({"user_id": str(user_id)}, {"guild_id": 1}):
         if d.get("guild_id") is not None:
             ids.add(str(d["guild_id"]))
@@ -361,6 +379,7 @@ async def distinct_guild_ids(user_id: int) -> set[str]:
             ids.add(str(d["guild_id"]))
     ids.update(entry["guild_id"] for entry in await _ping_settings_entries(user_id))
     ids.update(entry["guild_id"] for entry in await _publishing_entries(user_id))
+    ids.update(entry["guild_id"] for entry in await _gamertag_list_counts(user_id))
     return ids
 
 
@@ -489,7 +508,8 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
     whitelist entries, the admin audit entries where they were the actor, their
     new-account DM limit records, their open ``/embed edit`` rights, their
     unposted embed builder drafts, their join and leave records, their open guide
-    sessions, which servers' ping settings name them, the guides and greetings they handled
+    sessions, their gamertags and how many share lists name them per server, which servers'
+    ping settings name them, the guides and greetings they handled
     as staff, and their own privacy preferences.
 
     Four of those are read-only inclusions that delete_all deliberately leaves
@@ -565,6 +585,11 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
     ]
     ping_settings_entries = await _ping_settings_entries(user_id, gid)
     publishing_entries = await _publishing_entries(user_id, gid)
+    gamertags = [
+        _strip(d) async for d in db.gamertags().find(
+            {"user_id": uid, **({"guild_id": gid} if gid is not None else {})})
+    ]
+    gamertag_lists = await _gamertag_list_counts(user_id, gid)
     audit_entries = [_strip(d) async for d in db.audit_log().find(audit_match)]
     dm_limit_records = [
         _strip(d) async for d in db.serverdata_dm_limits().find(dm_limits_match)
@@ -637,6 +662,8 @@ async def export_all(user_id: int, guild_id: int | None = None) -> dict:
         "embed_drafts": embed_drafts,
         "member_events": member_events,
         "guide_sessions": guide_sessions,
+        "gamertags": gamertags,
+        "gamertag_share_lists_naming_you": gamertag_lists,
         "privacy_preferences": privacy_preferences,
     }
 
@@ -653,7 +680,7 @@ async def delete_all(user_id: int, guild_id: int | None = None) -> dict[str, int
     member snapshot rows, the new-account DM limit records, the ``/embed edit``
     rights, the unposted embed builder drafts, the join and leave records and the
     open guide sessions (all five would expire on their own; an erasure does not
-    wait for that).
+    wait for that), the gamertags, and the member's id in other members' gamertag share lists.
     On the bank questions the user submitted, only the
     ``submitted_by`` attribution is unset - the question itself is the server's
     content and stays, as do the staff ``approved_by`` / ``promoted_by`` fields.
@@ -761,6 +788,13 @@ async def delete_all(user_id: int, guild_id: int | None = None) -> dict[str, int
     deleted["guide_sessions"] = (
         await db.guide_sessions().delete_many(sessions_match)
     ).deleted_count
+    deleted["gamertags"] = (
+        await db.gamertags().delete_many(
+            {"user_id": uid, **({"guild_id": gid} if gid is not None else {})})
+    ).deleted_count
+    deleted["gamertag_share_lists"] = (
+        await db.gamertags().update_many(named_in_lists(uid, gid), pull_from_lists(uid))
+    ).modified_count
     if guild_id is None:
         deleted["suggestion_stats"] = (
             await db.suggestions_userstats().delete_many({"user_id": uid})

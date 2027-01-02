@@ -573,6 +573,21 @@ COLLECTIONS: dict[str, CollectionConfig] = {
         ]
     ),
 
+    # Gamertags members saved (Features/Gamertags, 2027-01-01): one document per member and
+    # server, {guild_id, user_id, tags: {<platform>: {value, share, people, updated_at}},
+    # created_at, updated_at, left_at}, times in Unix seconds. `people` are ids of other
+    # members. In the server wipe and the privacy export and erase; a departed member's goes
+    # 30 days after they left (Features/Gamertags/departed.py), so there is no TTL.
+    'gamertags': CollectionConfig(
+        name='Gamertags',
+        database='ServerData',
+        connection='primary',
+        indexes=[
+            IndexModel([('guild_id', 1), ('user_id', 1)], unique=True, name='guild_user_unique'),
+            IndexModel([('user_id', 1)], name='user_lookup'),
+        ]
+    ),
+
     # Servers the bot was removed from, waiting out the 24 hour grace window
     # before their data is wiped: one document per guild, {guild_id, guild_name,
     # removed_at, due_at (BSON dates)}. Stored so a restart neither forgets a

@@ -350,6 +350,17 @@ EMBED = Feature(
 )
 
 
+# -- Gamertags ---------------------------------------------------------------------------
+# Nothing Discord-side: every answer is an interaction's own, and the four platform roles are
+# only compared with a member's roles to fill in a form. The bot never gives them, so neither
+# Manage Roles nor the role order is asked for.
+GAMERTAGS = Feature(
+    key="gamertags",
+    label="Gamertags",
+    when=(Switch("gamertags.enabled"),),
+)
+
+
 # -- Role buttons in the Guide and the Info Board ----------------------------------------
 # Both give and take back roles named in their uploaded content (Features/Guide/guide.py
 # :504 remove_roles, :511 add_roles; Features/Board/board_actions.py ``_handle_role``). Those role ids live in the content documents, not in the guild config,
@@ -455,6 +466,16 @@ LOCKS = (
             "drops.timezone",
         ),
     ),
+    SettingsLock(
+        switch="gamertags.enabled",
+        label=label("gamertags"),
+        settings=(
+            "gamertags.pc_role_id",
+            "gamertags.xbox_role_id",
+            "gamertags.playstation_role_id",
+            "gamertags.switch_role_id",
+        ),
+    ),
 )
 
 
@@ -472,6 +493,7 @@ MANIFEST = Manifest(
         TAG_TRACKER,
         BOOST_TRACKER,
         DROPS,
+        GAMERTAGS,
         EMBED,
         GUIDE,
         BOARD,

@@ -36,6 +36,8 @@ import { DashHero } from "../_engine/components/DashHero";
 // server's info board.
 //
 // Bumped 2027-01-01: a first vote on a daily question is reported to TheHost for House Points.
+// The same day: members can save gamertags and choose who sees them, and both are deleted 30
+// days after the member leaves the server.
 const EFFECTIVE_DATE = "January 1, 2027";
 
 export default function PrivacyPolicyPage() {
@@ -185,6 +187,15 @@ export default function PrivacyPolicyPage() {
               work. It is <strong>deleted automatically 24 hours after your last change</strong>,
               and you can export or delete it from the Privacy page.
             </li>
+            <li>
+              <strong>Gamertags:</strong> if you save your gamertags in a server, the bot keeps each
+              one against your account ID and the server, who you share it with, and when you saved
+              or changed it. Nobody else sees a gamertag until you share it or post it. If you share
+              one with people you choose, <strong>their account IDs are stored in your record</strong>,
+              and your ID is stored the same way in the record of anyone who shares one with you. Who
+              you chose is not shown to anyone else, and those people are not told. Server staff
+              have no page that shows your gamertags.
+            </li>
             <li><strong>A session cookie</strong> that keeps you signed in to the dashboard.</li>
             <li>
               <strong>Feature counts:</strong> for each server, the bot counts how many times each
@@ -262,14 +273,17 @@ export default function PrivacyPolicyPage() {
           <p>
             <strong>If you leave a server,</strong> your server profile there (the member snapshot)
             is kept for about six months after you leave and then deleted automatically. Deleting
-            your data removes it sooner. Your other records there, such as votes and suggestions,
-            stay until you delete them.
+            your data removes it sooner. Your gamertags there are hidden as soon as you leave and{" "}
+            <strong>deleted 30 days after you leave</strong>, unless you come back before that. Your
+            ID is taken out of other members' gamertag share lists by then too. If the bot was offline
+            when you left, the 30 days start when it notices. Your other records there, such as votes
+            and suggestions, stay until you delete them.
           </p>
           <p>
             <strong>If the bot is removed from a server,</strong> what it stored for that
             server is deleted 24 hours later, including the server's settings, guides and
             info board, {DAILY_QUESTIONS} votes, scores, questions and submissions, suggestions and their votes, boost
-            and drop records, the whitelist, its color sets, the member, role and channel records,
+            and drop records, the whitelist, members' gamertags, its color sets, the member, role and channel records,
             its daily feature counts, and its name, icon and member count. If the bot was removed
             while it was offline, or something from an earlier removal was left behind, the bot
             finds it after it starts up (and checks again every few hours) and deletes it 48 hours
@@ -309,7 +323,9 @@ export default function PrivacyPolicyPage() {
             anonymously, with no status messages and nothing stored that links them to you, and
             your votes on suggestions are not recorded; boost records and the member snapshot stop
             being written, and the member snapshot switch also stops your joins and departures
-            being added to the 30-day record of server changes.
+            being added to the 30-day record of server changes. While everything is paused you also
+            cannot save new gamertags, change them or share them with more people. You can still see,
+            post and remove the ones you saved, and share them with fewer people.
           </p>
           <p>Still stored while everything is paused:</p>
           <ul>
@@ -319,6 +335,8 @@ export default function PrivacyPolicyPage() {
             </li>
             <li>the short-lived anti-spam counter for new accounts;</li>
             <li>status messages about suggestions you sent under your name before;</li>
+            <li>gamertags you saved before, until you remove them;</li>
+            <li>your ID, if another member shares a gamertag with you;</li>
             <li>a whitelist entry, if staff add one;</li>
             <li>your ID in a server's ping settings, if staff name you there;</li>
             <li>the log of admin actions you take;</li>
@@ -333,7 +351,9 @@ export default function PrivacyPolicyPage() {
           </h3>
           <p>
             The export holds the records described in section 2 that are kept under your account,
-            including your join and leave records and any open guide. It does not hold suggestions
+            including your join and leave records, any open guide, and your gamertags with the IDs of
+            the people you share them with. For other members' gamertags it only says how many share
+            lists you are in on each server, not whose. It does not hold suggestions
             you sent anonymously, because the stored record does not say who sent it, your ID in a
             server's own records (except the steps you took on a guide, greeting or info board, which it
             does hold), technical logs or your login session. Your suggestion totals are only in an export for all servers.
@@ -346,7 +366,8 @@ export default function PrivacyPolicyPage() {
             Deleting removes the same records as the export holds, except the ones listed here.
             It does not stop collection: unless you pause the member snapshot, your server profile
             is stored again the next time the server's members are refreshed. A question of yours
-            that staff approved stays in the server's question bank without your ID.
+            that staff approved stays in the server's question bank without your ID. Your ID is also
+            taken out of other members' gamertag share lists.
           </p>
           <p>These stay after a delete request:</p>
           <ul>
@@ -370,7 +391,8 @@ export default function PrivacyPolicyPage() {
             <li>suggestions you sent anonymously, because they cannot be found by sender;</li>
             <li>
               messages already posted in Discord. A suggestion's post, its thread and the copy in
-              the staff channel are not removed;
+              the staff channel are not removed, and neither are gamertags you posted, which have
+              their own Remove button;
             </li>
             <li>
               your suggestion totals, when you delete for one server only. They are counted across

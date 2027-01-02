@@ -79,7 +79,7 @@ _STRUCTURED_KEYS: frozenset = frozenset({
     "_id", "guild_id",
     "roles", "server",
     "wyr", "new_members", "announcement", "tag_tracker",
-    "drops", "suggestions", "boost", "embed", "guide",
+    "drops", "suggestions", "gamertags", "boost", "embed", "guide",
     "setup_complete", "color_tiers_seeded",
     "created_at", "updated_at",
 })
@@ -264,6 +264,17 @@ def _default_suggestions() -> Dict[str, Any]:
     return {"channel_id": None}
 
 
+def _default_gamertags() -> Dict[str, Any]:
+    # The platform roles are only read, to fill in a member's form (gamertag_rules.ROLE_SETTINGS).
+    return {
+        "enabled": False,
+        "pc_role_id": None,
+        "xbox_role_id": None,
+        "playstation_role_id": None,
+        "switch_role_id": None,
+    }
+
+
 def _default_boost() -> Dict[str, Any]:
     return {"enabled": False, "channel_id": None}
 
@@ -310,6 +321,7 @@ DEFAULT_CONFIG = {
     "tag_tracker": _default_tag_tracker(),
     "drops": _default_drops(),
     "suggestions": _default_suggestions(),
+    "gamertags": _default_gamertags(),
     "boost": _default_boost(),
     "guide": _default_guide(),
     "embed": _default_embed(),
@@ -388,6 +400,7 @@ class GuildConfig:
     tag_tracker: Dict[str, Any]  = field(default_factory=_default_tag_tracker)
     drops: Dict[str, Any]        = field(default_factory=_default_drops)
     suggestions: Dict[str, Any]  = field(default_factory=_default_suggestions)
+    gamertags: Dict[str, Any]    = field(default_factory=_default_gamertags)
     boost: Dict[str, Any]        = field(default_factory=_default_boost)
     guide: Dict[str, Any]        = field(default_factory=_default_guide)
     embed: Dict[str, Any]        = field(default_factory=_default_embed)
@@ -418,6 +431,7 @@ class GuildConfig:
             "tag_tracker": self.tag_tracker,
             "drops": self.drops,
             "suggestions": self.suggestions,
+            "gamertags": self.gamertags,
             "boost": self.boost,
             "guide": self.guide,
             "embed": self.embed,
@@ -558,6 +572,11 @@ class GuildConfig:
         stored = data.get("suggestions") or {}
         suggestions = _merge_unknown_keys({"channel_id": stored.get("channel_id")}, stored)
 
+        # ── gamertags ──────────────────────────────────────────────────
+        stored = data.get("gamertags") or {}
+        gamertags = _merge_unknown_keys(
+            {key: stored.get(key, default) for key, default in _default_gamertags().items()}, stored)
+
         # ── boost ──────────────────────────────────────────────────────
         stored = data.get("boost") or {}
         boost = _merge_unknown_keys({"channel_id": stored.get("channel_id")}, stored)
@@ -592,6 +611,7 @@ class GuildConfig:
             tag_tracker=tag_tracker,
             drops=drops,
             suggestions=suggestions,
+            gamertags=gamertags,
             boost=boost,
             guide=guide,
             embed=embed,

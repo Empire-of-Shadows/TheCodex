@@ -97,6 +97,8 @@ question, and runs a suggestion box.
 - **Announcements:** opens a discussion thread under each post in your announcement channel.
 - **Prime Gaming drops:** posts new free Prime Gaming games daily, and `/drop` browses them.
 - **Boost log** and **server tag role** for members who wear your server's tag.
+- **Gamertags:** `/gamertag` keeps a member's names for PC launchers and consoles, and each
+  member chooses who sees them. Off until an admin switches it on.
 - **Embed studio:** `/embed create` builds rich embeds, with features unlocked by role.
 
 </td>
@@ -111,6 +113,7 @@ question, and runs a suggestion box.
 | `/suggest` | Everyone | Submit a suggestion, or open a form to write one. |
 | `/suggestions` | Everyone | Browse and search suggestions. |
 | `/question submit` `stats` `notify` `results` `leaderboard` | Everyone | Daily Questions: submit one, see stats, toggle the ping, see results and rankings. |
+| `/gamertag manage` `view` `post` | Everyone | Save your gamertags and choose who sees them, see the ones a member shares with you, or post yours. |
 | `/drop` | Everyone | Browse current Prime Gaming drops. |
 | `/embed create` `edit` `colors` `features` | By role | Build and edit embeds. What you can use depends on your roles. |
 | **Clone Embed** (right-click the message, not the person's name) | Manage Messages | Post a clean copy of an embed or Components message TheCodex made, in a channel you pick. |
@@ -124,7 +127,7 @@ There is no `/guide` command: mention the bot instead.
 
 1. [Add TheCodex to your server](https://discord.com/oauth2/authorize?client_id=1372808379000684584).
 2. Run `/admin panel` and switch on the features you want: screening, Daily Questions,
-   suggestions, announcements, drops.
+   suggestions, gamertags, announcements, drops.
 3. Build your guide, info board and welcome message on the
    [dashboard](https://codex.eosofficial.club) with the drag-and-drop builder.
 4. Publish the guide, the info board and the welcome message: members see none of them until
@@ -156,6 +159,12 @@ login as every Empire of Shadows site.
 - A server's staff can name members in its ping settings (Ping Rules and Never Ping). Those members
   are stored by ID as part of the server's settings. Staff remove them, or they go when the server's
   data is deleted; a member erasing their own data does not remove them.
+- Gamertags are private until their owner shares them: with people they choose or with everyone in
+  the server. The people they choose are stored by ID in their own record, and staff have no page
+  that shows gamertags. A member who has paused all data collection cannot save new ones, change
+  them or share them with more people. Erasing your data deletes yours and takes your ID out of
+  other members' share lists. When a member leaves, their gamertags are hidden at once and deleted
+  30 days later.
 - Command usage is counted in aggregate only, never per member.
 - The full policy covering every Empire of Shadows bot is at
   [eosofficial.club/privacy](https://eosofficial.club/privacy).
@@ -234,7 +243,7 @@ npm install && npm run build    # the React front end
 |---|---|
 | `Codex.py` | Entry point: database, health endpoint, then the bot. |
 | `startup/` | Bot construction and cog discovery. |
-| `Features/` | Most features: guide, new members, daily questions, suggestions, boards, announcements, trackers, embed tools. |
+| `Features/` | Most features: guide, new members, daily questions, suggestions, gamertags, boards, announcements, trackers, embed tools. |
 | `commands/` | Help, drops and owner tools. |
 | `storage/` | Database layer. Shared storage engine plus TheCodex's settings in `storage/settings/`. |
 | `admin/` | The `/admin panel`. Shared admin engine plus TheCodex's panel tree in `admin/settings/`. |

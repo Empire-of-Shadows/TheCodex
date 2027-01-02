@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased] - 2027-01-01 (gamertags)
+
+### Added
+- **Save your gamertags once and share them when you want to.** `/gamertag manage` keeps your names
+  for Steam, Epic Games, Battle.net, Riot Games, EA app, Ubisoft Connect, GOG, Rockstar, Xbox,
+  PlayStation and Nintendo Switch. Type your main name once, then change only the ones that differ.
+- **You choose who sees each one:** only you (this is how every new gamertag starts), people you
+  choose, or everyone in this server. You can set several at once and change it at any time.
+- **`/gamertag view`** shows you the gamertags a member shares with you, in a message only you see.
+- **`/gamertag post`** puts yours in the channel, so you do not have to type them again. Without an
+  option it posts the ones everyone can see. The **Remove** button on the post is yours alone.
+- **For admins:** Gamertags are off until you switch them on, in `/admin panel` or on the
+  dashboard. You can also pick a role for PC, Xbox, PlayStation and Switch, so the form starts with
+  the right console ticked.
+- **Your privacy:** the privacy pages say what is kept. You can export and delete your gamertags,
+  staff have no page that shows them, and they are deleted 30 days after you leave a server.
+
 ## [Unreleased] - 2027-01-01 (daily questions and House Points)
 
 ### Added

@@ -1836,6 +1836,9 @@ class GuildEventHandler:
             # Members' unposted embeds from the builder (kept 24 h after their last change).
             totals["embed_drafts"] = await col("embed_drafts").delete_many({"guild_id": gid_str})
 
+            # --- Gamertags members saved, share lists included ---
+            totals["gamertags"] = await col("gamertags").delete_many({"guild_id": gid_str})
+
             # --- Permission incidents (stored since 2026-12-21) ---
             # The open "the bot is missing a permission" records the panel and the
             # dashboard show. Deleted straight from the collection, as every step

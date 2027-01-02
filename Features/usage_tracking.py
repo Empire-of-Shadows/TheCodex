@@ -185,6 +185,11 @@ COMMAND_FEATURE_MAP: Dict[str, Tuple[str, str]] = {
 #:   an open-ended question or an error).
 #: - ``questionbank review`` -> ``wyr:bank_review``: the review or "nothing to review" was sent
 #:   (not "That is not a server ID.").
+#: - ``gamertag manage`` -> ``gamertags:manage_opened``: the form or the screen was sent.
+#: - ``gamertag view`` -> ``gamertags:view``: somebody's gamertags were shown (not the "nothing
+#:   to see" answer). ``gamertag post`` -> ``gamertags:tags_posted``: the post went up. What is
+#:   done on the screen (``tags_saved``, ``tag_changed``, ``tag_removed``, ``sharing_set``) and
+#:   ``post_removed`` are counted where the write or the removal succeeded.
 SUCCESS_COUNTED_COMMANDS = frozenset({
     "whitelist",
     "suggestions",
@@ -193,6 +198,9 @@ SUCCESS_COUNTED_COMMANDS = frozenset({
     "question notify",
     "question results",
     "questionbank review",
+    "gamertag manage",
+    "gamertag view",
+    "gamertag post",
 })
 
 COMPONENT_FEATURE_MAP: Dict[str, Tuple[str, str]] = {

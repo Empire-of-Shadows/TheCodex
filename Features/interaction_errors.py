@@ -80,12 +80,15 @@ class SupportAwareViewMixin:
 
     #: False where the member may be sending something anonymously.
     names_member = True
+    #: False where a button's label says something about the member that the log must not.
+    names_item = True
 
     async def on_error(
         self, interaction: discord.Interaction, error: Exception, item: Any, /
     ) -> None:
+        where = f"view {type(self).__name__}"
         await send_unexpected_failure(
-            interaction, error, f"view {type(self).__name__} for item {item!r}",
+            interaction, error, f"{where} for item {item!r}" if self.names_item else where,
             names_member=self.names_member,
         )
 

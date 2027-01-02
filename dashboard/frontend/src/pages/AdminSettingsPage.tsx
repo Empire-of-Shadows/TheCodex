@@ -95,6 +95,7 @@ const SECTION_FEATURES: Record<Slug, readonly string[]> = {
   announcements: ["announcements", "announcement_auto_delete"],
   updates_drops: ["drops"],
   suggestions: ["suggestions"],
+  gamertags: ["gamertags"],
   trackers: ["tag_tracker", "boost_tracker"],
   wyr_settings: ["wyr", "wyr_submissions"],
   embed_settings: ["embed"],
@@ -221,6 +222,9 @@ function railBadge(
       return d.new_members.enabled ? ON_BADGE : OFF_BADGE;
     case "suggestions":
       return setUpBadge(!!d.suggestions.channel_id);
+    case "gamertags":
+      // No "Needs setup": the platform roles are optional.
+      return d.gamertags.enabled ? ON_BADGE : OFF_BADGE;
     case "updates_drops":
       if (!d.drops.enabled) return OFF_BADGE;
       return d.drops.channel_id

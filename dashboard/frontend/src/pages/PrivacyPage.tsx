@@ -257,6 +257,11 @@ export default function PrivacyPage() {
               </li>
               <li>A short-lived anti-spam counter, if your account is new</li>
               <li>Status messages about suggestions you sent under your name before</li>
+              <li>
+                Gamertags you saved before. You cannot save new ones, change them or share them
+                with more people until you turn the pause off, but you can still remove them
+              </li>
+              <li>Your ID, if another member shares a gamertag with you</li>
               <li>A whitelist entry, if staff add one</li>
               <li>Your ID in a server's ping settings, if staff name you there</li>
               <li>The log of admin actions you take</li>
@@ -290,7 +295,7 @@ export default function PrivacyPage() {
                   value={draft.all}
                   disabled={saving}
                   onChange={(v) => setFeature("all", v)}
-                  description="One switch for all four below. It stops their optional records about you. What is still stored is listed above."
+                  description="One switch for all four below. It stops their optional records about you, and you cannot save new gamertags. What is still stored is listed above."
                 />
 
                 <Rule />
@@ -419,6 +424,10 @@ export default function PrivacyPage() {
                 An embed you started in the builder and have not posted yet, kept up to 24
                 hours after your last change
               </li>
+              <li>Your gamertags, and the IDs of the people you share each one with</li>
+              <li>
+                How many gamertag share lists you are in on each server, but not whose
+              </li>
               <li>Your whitelist entry, if staff added one</li>
               <li>Which ping settings name you, if staff added you to one</li>
               <li>
@@ -454,8 +463,9 @@ export default function PrivacyPage() {
               the suggestions you sent under your name with their status messages, your
               suggestion votes, your notification preferences, your server profile, your
               boost history, your join and leave records, your open guides, the count of
-              new-account messages the bot sent you, your right to edit embeds you just made
-              and any embed you started in the builder and have not posted yet in{" "}
+              new-account messages the bot sent you, your right to edit embeds you just made,
+              any embed you started in the builder and have not posted yet, your gamertags and
+              your ID in other members' gamertag share lists in{" "}
               {scopeLabel}. This cannot be undone.
             </p>
             <p className="ov-muted">
@@ -506,7 +516,8 @@ export default function PrivacyPage() {
               </li>
               <li>
                 Messages already posted in Discord. A suggestion's post, its thread and the
-                copy in the staff channel are not removed.
+                copy in the staff channel are not removed, and neither are gamertags you posted:
+                press Remove on those.
               </li>
               {scopeGuild && (
                 <li>

@@ -15,6 +15,7 @@ from typing import Any
 from discord.ext import commands
 
 from Features.daily.house_vote import member_reports
+from Features.Gamertags.store import forget_in_share_lists
 from storage.log import get_logger
 
 logger = get_logger("PrivacyActions")
@@ -255,6 +256,11 @@ async def delete_user_data(
     deleted["guide_sessions"] = await db_manager.get_collection_manager(
         "guide_sessions"
     ).delete_many(_scoped("owner_id"))
+
+    # The member's gamertags, and their id in the lists of people others share theirs with.
+    gamertags = db_manager.get_collection_manager("gamertags")
+    deleted["gamertags"] = await gamertags.delete_many(_scoped())
+    deleted["gamertag_share_lists"] = await forget_in_share_lists(gamertags.collection, uid, gid)
 
     if guild_id is None:
         deleted["suggestion_stats"] = await db_manager.get_collection_manager(

@@ -76,6 +76,7 @@ from storage.settings.embed_rules import (
 )
 from ..actions.embed_config_actions import EmbedConfigActions
 from ..actions.wyr_actions import WYRConfigActions
+from ..actions.gamertag_actions import GamertagActions, refuse_everyone_role
 from ..actions.new_member_actions import NewMemberActions
 from ..actions.announcement_actions import AnnouncementActions
 from ..bot_specific.codex.suggestions import (
@@ -2203,6 +2204,35 @@ BOARD_UPLOAD_CONFIG = publishing_node(
     description=_describe("board_settings/board_builder"),
 )
 
+def _platform_role(name: str) -> PanelNode:
+    """One Gamertags platform role: read to fill in a member's form, never given."""
+    return role_leaf(
+        f"gt_{name}_role",
+        f"gamertags.{name}_role_id",
+        label=_label(f"gamertags/gt_{name}_role"),
+        description=_describe(f"gamertags/gt_{name}_role"),
+        value_validator=refuse_everyone_role,
+    )
+
+
+_GAMERTAGS_GROUP = PanelNode(
+    key="gamertags",
+    label=_label("gamertags"),
+    kind="menu",
+    inline_pickers=True,
+    blurb="Members save their gamertags and choose who sees them.",
+    description=_describe("gamertags"),
+    # Off: all three commands refuse, an open screen refuses on its next press, and every
+    # saved gamertag is kept. Needs nothing from Discord, so it names no
+    # ``permission_feature``, as Embed Settings does not.
+    toggle_get=GamertagActions.get_enabled,
+    toggle_set=GamertagActions.set_enabled,
+    permission_lock="gamertags.enabled",
+    children={node.key: node for node in map(
+        _platform_role, ("pc", "xbox", "playstation", "switch"))},
+)
+
+
 _BOARD_GROUP = PanelNode(
     key="board_settings",
     label=_label("board_settings"),
@@ -2236,6 +2266,7 @@ MAIN_PANEL = PanelNode(
         "announcements": _ANNOUNCEMENTS_GROUP,
         "updates_drops": _UPDATES_DROPS_GROUP,
         "suggestions": _SUGGESTIONS_GROUP,
+        "gamertags": _GAMERTAGS_GROUP,
         "trackers": _TRACKERS_GROUP,
         "wyr_settings": _WYR_SETTINGS_GROUP,
         "embed_settings": _EMBED_SETTINGS_GROUP,

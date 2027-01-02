@@ -266,6 +266,7 @@ export const SEARCH_WORDS: Record<string, readonly string[]> = {
   board_settings: ["Info board", "Builder"],
   announcements: ["Placeholders"],
   updates_drops: ["Updates", "Free", "Prime"],
+  gamertags: ["/gamertag", "PSN", "Steam", "Friend code", "Platform"],
   holiday_art: ["Halloween", "Christmas", "New Year"],
   trackers: [
     "Filled in by TheCodex from members wearing your tag. Members are matched by your server, so another server's tag with the same letters never counts.",
@@ -337,6 +338,7 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
   const tag = draft.tag_tracker;
   const boost = draft.boost;
   const guide = draft.guide;
+  const gamertags = draft.gamertags;
   const setWyr = (v: Partial<typeof wyr>) => update("wyr", { ...wyr, ...v });
   const setNm = (v: Partial<typeof nm>) => update("new_members", { ...nm, ...v });
   const setAnn = (v: Partial<typeof ann>) => update("announcement", { ...ann, ...v });
@@ -344,6 +346,26 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
   const setTag = (v: Partial<typeof tag>) => update("tag_tracker", { ...tag, ...v });
   const setBoost = (v: Partial<typeof boost>) => update("boost", { ...boost, ...v });
   const setGuide = (v: Partial<typeof guide>) => update("guide", { ...guide, ...v });
+  const setGamertags = (v: Partial<typeof gamertags>) =>
+    update("gamertags", { ...gamertags, ...v });
+  /** One platform role: the bot only reads it, so any role of the server can be picked. */
+  const platformRole = (
+    key: "pc_role_id" | "xbox_role_id" | "playstation_role_id" | "switch_role_id",
+    label: string,
+    description: ReactNode,
+  ) =>
+    unit(
+      [field(
+        <RoleField
+          label={label}
+          value={gamertags[key]}
+          roles={roles}
+          onChange={(v) => setGamertags({ [key]: v })}
+          description={description}
+        />,
+      )],
+      waysOut([label, "clear", gamertags[key], () => setGamertags({ [key]: null })]),
+    );
   const wyrNotes = ctx.notes("wyr");
   const dropsNotes = ctx.notes("drops");
   const tagNotes = ctx.notes("tag_tracker");
@@ -798,6 +820,23 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
           description={described(t)}
         />,
       ),
+
+    // -- Gamertags -------------------------------------------------------------------------
+    "gamertags.enabled": () => [
+      field(
+        <SettingSwitch
+          ready={ready}
+          path="gamertags.enabled"
+          label={ENABLED}
+          value={gamertags.enabled}
+          onChange={(v) => setGamertags({ enabled: v })}
+        />,
+      ),
+    ],
+    gt_pc_role: (t) => platformRole("pc_role_id", t.label, described(t)),
+    gt_xbox_role: (t) => platformRole("xbox_role_id", t.label, described(t)),
+    gt_playstation_role: (t) => platformRole("playstation_role_id", t.label, described(t)),
+    gt_switch_role: (t) => platformRole("switch_role_id", t.label, described(t)),
 
     // -- Trackers --------------------------------------------------------------------------
     tag_tracker: (t) => [
@@ -1300,7 +1339,8 @@ export function settingsRenderers(ctx: RenderContext): LayoutRenderers {
       block(
         <p style={{ margin: 0 }}>
           This deletes what TheCodex stores for this server: every setting, daily
-          questions, their votes and leaderboards, suggestions and their votes, the guide,
+          questions, their votes and leaderboards, suggestions and their votes, members'
+          gamertags, the guide,
           the info board, color sets, booster and drop records, saved embed drafts, and the
           server's stored member, channel and usage records.
         </p>,

@@ -54,6 +54,7 @@ from storage.permissions import Verdict  # noqa: E402
 from storage.publishing.model import paths_overlap  # noqa: E402
 from storage.settings.config_manager import DEFAULT_CONFIG  # noqa: E402
 from storage.settings import color_store  # noqa: E402
+from storage.settings.gamertag_rules import EVERYONE_ROLE_REFUSED, ROLE_SETTINGS  # noqa: E402
 from storage.settings.embed_rules import (  # noqa: E402
     CHANNEL_LISTS,
     EMBED_CHANNEL_NOT_HERE,
@@ -98,6 +99,7 @@ _MUTABLE_SECTIONS: frozenset[str] = frozenset({
     "tag_tracker",
     "drops",
     "suggestions",
+    "gamertags",
     "boost",
     "guide",
     "embed",
@@ -163,6 +165,7 @@ _ROLE_ID_FIELDS: dict[str, tuple[str, ...]] = {
     "new_members": ("whitelist_role_id",),
     "drops": ("manager_role_id",),
     "tag_tracker": ("role_id",),
+    "gamertags": tuple(ROLE_SETTINGS),
 }
 
 _ROLE_ID_LIST_FIELDS: dict[str, tuple[str, ...]] = {
@@ -523,6 +526,7 @@ class SettingsPatch(BaseModel):
     tag_tracker: dict[str, Any] | None = None
     drops: dict[str, Any] | None = None
     suggestions: dict[str, Any] | None = None
+    gamertags: dict[str, Any] | None = None
     boost: dict[str, Any] | None = None
     guide: dict[str, Any] | None = None
     embed: dict[str, Any] | None = None
@@ -799,6 +803,11 @@ async def update_settings(
             was_on = bool(((doc or {}).get("tag_tracker") or {}).get("enabled", False))
             if value.get("enabled") and not was_on and await _tag_tracker_available(gid) is False:
                 raise HTTPException(status_code=400, detail=NO_SERVER_TAGS)
+
+        if section == "gamertags" and any(
+                value.get(name) is not None and str(value[name]) == gid for name in ROLE_SETTINGS):
+            # The @everyone role has the server's own id. In the panel's words.
+            raise HTTPException(status_code=400, detail=EVERYONE_ROLE_REFUSED)
 
         if section == "announcement" and "thread_name_format" in value:
             format_error = thread_name_format_error(value["thread_name_format"])

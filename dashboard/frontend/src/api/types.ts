@@ -757,6 +757,15 @@ export interface SuggestionsSection {
   channel_id: string | null;
 }
 
+/** Gamertags: the switch and the platform roles the bot reads. No member's tag is ever here. */
+export interface GamertagsSection {
+  enabled: boolean;
+  pc_role_id: string | null;
+  xbox_role_id: string | null;
+  playstation_role_id: string | null;
+  switch_role_id: string | null;
+}
+
 export interface BoostSection {
   enabled: boolean;
   channel_id: string | null;
@@ -934,6 +943,7 @@ export interface GuildSettings {
   tag_tracker: TagTrackerSection;
   drops: DropsSection;
   suggestions: SuggestionsSection;
+  gamertags: GamertagsSection;
   boost: BoostSection;
   guide: GuideSection;
   embed: EmbedSection;

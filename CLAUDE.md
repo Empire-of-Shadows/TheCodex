@@ -1030,7 +1030,9 @@ TheHost's; unset means every house press reads as unavailable.
 - **The departed-server wipe checks Discord last.** Only `NotFound`/`Forbidden` from
   `fetch_guild` counts as gone; any other error keeps the data and retries hourly.
 - **Data is never deleted from a server the bot is in**, except by the one delete pass already
-  running when it was added back (seconds long). That rule outranks finishing a wipe.
+  running when it was added back (seconds long), and the two owner-approved clean-ups of
+  members who LEFT the server (their snapshot row after 184 days, their gamertags after 30;
+  both under Privacy below). That rule outranks finishing a wipe.
   `mark_started` is update-only and stamps only a record that is due or already started, so a
   rejoin that removed the record (`remove_unstarted`) stops the wipe with nothing deleted, in
   any process. A stamp that misses re-reads the record: gone means kept, on file means this
@@ -1244,8 +1246,10 @@ until the texts follow. The rules behind them:
 - **A departed member's snapshot row is deleted 184 days after its last refresh**
   (`Features/NewMembers/tasks/departed_member_cleanup.py`, daily, production application
   only, measured against that server's newest refresh, never a member still in the cache).
-  This is the one owner-approved exception to "data is never deleted from a server the bot
-  is in". 184, never lower: the overview's six calendar months can span 184 days.
+  An owner-approved exception to "data is never deleted from a server the bot is in". 184,
+  never lower: the overview's six calendar months can span 184 days.
+- **A departed member's gamertags are deleted 30 days after they left**, the second such
+  exception (owner ruling 2027-01-01; `Features/Gamertags/departed.py`, see Gamertags below).
 - **Whitelist unreadable after three tries: the kick stays** (owner ruling D), with its own
   DM (a temporary problem, try again) and its own audit-log reason.
 - **Delete Server Data and the departed-server wipe keep** members' account-wide suggestion
@@ -1445,6 +1449,47 @@ It shares the draft store, the listener and the rules above. What differs:
 - `/embed edit` takes a posted Components message only when `data_from_components_message`
   can rebuild all of it; one with buttons, files, a spoiler, a described picture, or more
   than the builder holds is refused, because a Save would drop those parts.
+
+### Gamertags (owner-approved 2027-01-01)
+
+`/gamertag manage`, `view` and `post` (`Features/Gamertags/`); the platforms, the value checks and
+the sharing rules are `storage/settings/gamertag_rules.py`, read by the bot and the dashboard, no
+discord import. One `ServerData.Gamertags` document per member and server.
+
+- **Private by default, and nothing may say a hidden tag exists.** `view` answers one sentence
+  (`NOTHING_TO_SHOW`) for nothing saved, nothing shared with the asker, a member who left and a
+  bot. Its option is a `discord.User` on purpose: a `discord.Member` option answers an error of its
+  own for somebody who left. No admin page, log line or count may hold a tag, a share list or a
+  per-member figure.
+- **Every write names only the tags it touches, and its filter holds what must be true of them**
+  (`store.py`): two screens can be open. An add never replaces a tag that is there (it may be
+  public), a change never brings a removed one back. Each write answers with the tags it left.
+  **A sharing Save also holds who saw each tag when its page was drawn** (`_still`): any mismatch
+  writes nothing and the page is drawn again, because the old choice could open a tag made private
+  since or put back somebody who erased their data. Never retry it over a re-read state. Use the raw collection for writes: the manager's `update_one` stamps `updated_at` with a
+  date, and these times are whole seconds.
+- **The form must be the first answer**, so `open_manage` waits `FIRST_ANSWER_WAIT` for its reads
+  and then falls back to a private screen with a button. It never edits the message it was pressed
+  on, so a button elsewhere can call it. `post` is never deferred: a public defer would make its
+  refusals public.
+- **One button per platform, not a menu**: Discord keeps a menu's pick, so the same one cannot be
+  picked twice running.
+- **Paused, or a choice nobody can read:** new or changed tags and more people are refused
+  (`_only_makes_private`, judged on the state the write replaces); viewing, posting, removing and
+  sharing with fewer people go on, and from Everyone any chosen people are fewer. `PAUSED_TEXT` names both reasons, so it never claims a pause.
+- **What the people list shows is what Save stores.** People the bot cannot see (left, or not in
+  the member cache) are named in a line above it and not kept silently or dropped silently.
+- **Everything that writes or closes the screen takes `_turn`**, so "Nothing was saved" is never
+  said over a Save that is still running.
+- **Platform roles are only read**, to tick the form. No Manage Roles, no role-order check; only
+  @everyone is refused.
+- **30 days after leaving** (`departed.py`, daily, production application only): `left_at` is set by
+  the leave event or, when that was missed, on the day the pass notices, and cleared by a rejoin or
+  any save. Only Discord's "unknown member" counts as gone. Someone with no record of their own is
+  taken out of share lists once their snapshot row and leave event are both older than 30 days or
+  missing, so a member who paused data collection goes at the next pass.
+- An erase, and the departure clean-up, also take the member's id out of OTHER members' share
+  lists. The export says how many lists per server, never whose.
 
 ### Publishing: the Guide, the New Members Greeting and the Info Board
 

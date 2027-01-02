@@ -64,7 +64,7 @@ OVERVIEW = HelpCategory(
     body=(
         "**What this bot does**\n"
         "TheCodex holds the information members need and hands it back on request: "
-        "a searchable server guide, an info board, suggestions, "
+        "a searchable server guide, an info board, suggestions, gamertags, "
         f"{DAILY_QUESTIONS}, Prime Gaming drops, and boost tracking.\n"
         "\n"
         "**Things that happen without a command**\n"
@@ -157,6 +157,37 @@ SUGGESTIONS = HelpCategory(
         "\n"
         "If your suggestion looks like one already posted, the bot shows you the "
         "similar ones first so you can decide whether to submit anyway."
+    ),
+)
+
+GAMERTAGS = HelpCategory(
+    key="gamertags",
+    label=layout_label("gamertags"),
+    description="Save your gamertags and choose who sees them",
+    emoji="\N{VIDEO GAME}",
+    accent=discord.Color.teal().value,
+    thumbnail=None,
+    admin_only=False,
+    blurb="Save your names once, and share them when you want to.",
+    body=(
+        "**`/gamertag manage`**\n"
+        "Add, change, remove and share your gamertags: PC launchers, Xbox, PlayStation and "
+        "Nintendo Switch. Type your main name once and change the ones that differ. Nothing "
+        "is stored until you press **Save**.\n"
+        "A new gamertag is only for you. Under **Sharing** you choose who can see it: only "
+        "you, people you choose, or everyone in this server.\n"
+        "\n"
+        "**`/gamertag view <member>`**\n"
+        "See the gamertags a member shares with you, in a message only you can see.\n"
+        "\n"
+        "**`/gamertag post [tag]`**\n"
+        "Post your gamertags in the channel. On its own it posts the ones you share with "
+        "everyone in this server. To post another one, pick it in the tag option. **Remove** "
+        "on the post takes it down, and only you can press it.\n"
+        "\n"
+        "Members type their gamertags in themselves, and nobody checks them. If you leave the "
+        "server yours are hidden, and deleted 30 days later. The server's staff have to switch "
+        "this feature on first."
     ),
 )
 
@@ -285,7 +316,7 @@ ADMIN = HelpCategory(
         "**`/admin panel`**\n"
         "The full configuration panel: role access, embed settings, "
         f"{DAILY_QUESTIONS}, new members, trackers, updates and drops, announcements, "
-        "suggestions, the guide, the info board, holiday artwork, and deleting this "
+        "suggestions, gamertags, the guide, the info board, holiday artwork, and deleting this "
         "server's data. Every builder (guide, "
         "greeting, info board) takes a JSON upload and offers a template to start "
         "from. What you upload is a draft: **Publish** shows it to members, "
@@ -334,7 +365,7 @@ ADMIN = HelpCategory(
 
 CATEGORIES: dict[str, HelpCategory] = {
     c.key: c
-    for c in (OVERVIEW, GUIDE, SUGGESTIONS, WYR, DROPS, EMBEDS, ADMIN)
+    for c in (OVERVIEW, GUIDE, SUGGESTIONS, GAMERTAGS, WYR, DROPS, EMBEDS, ADMIN)
 }
 CATEGORY_ORDER: list[str] = list(CATEGORIES)
 DEFAULT_CATEGORY = OVERVIEW.key

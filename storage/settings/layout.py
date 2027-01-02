@@ -387,6 +387,23 @@ LAYOUT = Layout(entries=(
              description="View suggestion system stats."),
     )),
 
+    # Owner-approved 2027-01-01. The four roles are only read (storage/settings/gamertag_rules.py).
+    Feature("gamertags", "Gamertags", switch="gamertags.enabled",
+            description=("Members save their gamertags with `/gamertag manage` and choose who sees "
+                         "each one. Nobody else sees a gamertag until its owner shares it.\n\n"
+                         "The roles below are optional. Codex never gives or takes them. They only "
+                         "fill in the form for members who have them."), items=(
+        Item("gt_pc_role", "PC Role", parts=(Part("gamertags.pc_role_id"),),
+             description="Members with this role are reminded to pick their PC launchers."),
+        Item("gt_xbox_role", "Xbox Role", parts=(Part("gamertags.xbox_role_id"),),
+             description="Members with this role start with Xbox ticked."),
+        Item("gt_playstation_role", "PlayStation Role",
+             parts=(Part("gamertags.playstation_role_id"),),
+             description="Members with this role start with PlayStation ticked."),
+        Item("gt_switch_role", "Switch Role", parts=(Part("gamertags.switch_role_id"),),
+             description="Members with this role start with Nintendo Switch ticked."),
+    )),
+
     Feature("trackers", "Trackers", description="Configure boost tracker and tag tracker.",
             # Members boosting, one each however many boosts they gave, and Discord's level.
             readouts=(Readout("boosters", "Active Boosters"),

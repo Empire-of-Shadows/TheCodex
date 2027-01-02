@@ -1070,6 +1070,12 @@ def build_features(
         detail = f"{waiting} waiting" if waiting else "Nothing waiting"
     status["suggestions"] = (state, detail)
 
+    # -- Gamertags -----------------------------------------------------------
+    # The switch alone: the platform roles are optional, and how many members saved a tag
+    # is nobody else's business.
+    gamertags_on = bool((config_doc.get("gamertags") or {}).get("enabled", False))
+    status["gamertags"] = ("on" if gamertags_on else "off", "")
+
     # -- New members ---------------------------------------------------------
     # No "needs setup" for an unset greeting channel (owner ruling 2026-12-22): the
     # greeting runs while a channel is set (``greeting_is_on``) and is simply off without

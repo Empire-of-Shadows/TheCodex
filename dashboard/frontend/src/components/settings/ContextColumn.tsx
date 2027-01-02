@@ -285,6 +285,19 @@ function ContextBody({ slug, layout, feature, draft, channels, roles, overview }
     );
   }
 
+  if (slug === "gamertags") {
+    // Settings only: no count of members or gamertags is shown to staff anywhere.
+    const g = draft.gamertags;
+    const rows: [string, string][] = [
+      [settingName("gamertags.enabled"), stateWord(g.enabled)],
+      [settingName("gamertags.pc_role_id"), roleName(g.pc_role_id)],
+      [settingName("gamertags.xbox_role_id"), roleName(g.xbox_role_id)],
+      [settingName("gamertags.playstation_role_id"), roleName(g.playstation_role_id)],
+      [settingName("gamertags.switch_role_id"), roleName(g.switch_role_id)],
+    ];
+    return <KvCard title="Current setup" rows={rows} />;
+  }
+
   if (slug === "updates_drops") {
     const d = draft.drops;
     const tracker = d.tracker_channels ?? {};

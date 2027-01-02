@@ -34,7 +34,7 @@ _TOGGLES = (
     PrivacyToggleDef(
         key="all",
         label="Pause all data collection",
-        description="One switch for all four features below. It stops their optional records about you.",
+        description="One switch for all four features below. It stops their optional records about you, and you cannot save new gamertags.",
         is_master=True,
     ),
     PrivacyToggleDef(
@@ -99,6 +99,7 @@ class PrivacyCog(commands.Cog):
                 + deleted.get("suggestion_stats", 0)
             )
             boost_count = deleted.get("boosts", 0) + deleted.get("boost_events", 0)
+            tag_count = deleted.get("gamertags", 0) + deleted.get("gamertag_share_lists", 0)
             other_count = (
                 deleted.get("member_snapshots", 0)
                 + deleted.get("dm_limit_records", 0)
@@ -116,6 +117,8 @@ class PrivacyCog(commands.Cog):
                 lines.append(f"- {sugg_count} suggestion record(s)")
             if boost_count:
                 lines.append(f"- {boost_count} boost history record(s)")
+            if tag_count:
+                lines.append(f"- {tag_count} gamertag and share list record(s)")
             if other_count:
                 lines.append(f"- {other_count} server profile, join/leave and short-lived record(s)")
 
@@ -136,6 +139,8 @@ class PrivacyCog(commands.Cog):
                 "still see you on their copy in the staff channel\n"
                 "- Your server profile, your boost history, and when you joined or left (join and "
                 "leave records are kept for 30 days)\n"
+                "- Gamertags you save, and the IDs of the people you share them with. Your own ID is "
+                "in the record of anyone who shares one with you\n"
                 "- Short-lived records: an open guide, an unfinished embed (a day), your right to edit "
                 "an embed you posted (an hour and a quarter), and a counter of messages to new accounts\n"
                 "- Your whitelist entry if staff added one, your ID in a server's ping settings if "
@@ -156,9 +161,11 @@ class PrivacyCog(commands.Cog):
             toggles_intro=(
                 "Use the scope button below to choose **this server** or **all servers**. A choice "
                 "for one server adds to your choices for all servers. Switches stop future "
-                "collection and remove nothing already stored.\n"
+                "collection and remove nothing already stored. While everything is paused you can "
+                "still see, post and remove your gamertags and share them with fewer people.\n"
                 "**Still stored while paused:** what you create yourself (an unfinished embed, the "
-                "right to edit an embed you posted, an open guide), a short-lived anti-spam counter "
+                "right to edit an embed you posted, an open guide), gamertags you saved before, your ID "
+                "if another member shares a gamertag with you, a short-lived anti-spam counter "
                 "for new accounts, status messages about suggestions you sent under your name before, "
                 "a whitelist entry staff add, your ID in a server's ping settings if staff name you "
                 "there, admin actions you take (your ID stays on a guide, greeting or info board you handled), "
@@ -171,6 +178,7 @@ class PrivacyCog(commands.Cog):
                 "- Suggestions sent under your name and their status messages, suggestion votes, boost "
                 "history, your server profile, join and leave records, open guides, unfinished embeds, "
                 "embed edit rights, and the new-account message counter\n"
+                "- Your gamertags with their share lists, and your ID in other people's share lists\n"
                 "- Your suggestion totals, only when you delete for all servers (they are counted "
                 "per account, not per server)\n"
                 "Deleting does not stop collection: your server profile is stored again the next time "
@@ -188,7 +196,7 @@ class PrivacyCog(commands.Cog):
                 "- Anonymous suggestions: the stored record does not say who sent it, so it cannot "
                 "be found\n"
                 "- Messages already posted in Discord, including a suggestion post, its thread and "
-                "the staff copy\n"
+                "the staff copy, and gamertags you posted (press Remove on them)\n"
                 "- Your privacy choices, your dashboard login session, and technical logs (kept for a "
                 "limited time)"
             ),
