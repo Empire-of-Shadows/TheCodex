@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased] - 2027-01-02 (roles created from the dashboard)
+
+### Fixed
+- **For admins: a role created from the dashboard now starts with no permissions.** Before, Discord
+  gave it a copy of what @everyone could do at that moment, and it kept that even if you later took
+  something away from @everyone. Roles you already created this way do not change, so check their
+  permissions in Discord. Roles created from the admin panel were not affected.
+
 ## [Unreleased] - 2027-01-02 (boards and greetings that are too big)
 
 ### Added

@@ -260,7 +260,8 @@ def _refusal_for(resp: httpx.Response, what: str) -> CreateRefused:
 async def create_role(
     guild_id: str, raw_name: str, *, reason: str, mentionable: bool = False,
 ) -> Dict[str, Any]:
-    """Create a plain role (Discord's defaults, same as the panel). ``mentionable=True``
+    """Create a plain role with no permissions, as the panel does: without the field Discord
+    copies @everyone's onto it (2027-01-02). ``mentionable=True``
     is for a role the bot is going to ping: without it the ping needs Mention Everyone
     (2026-12-29). Returns it in the role picker's shape. Raises ``CreateRefused``."""
     guild_id = str(guild_id)
@@ -271,7 +272,7 @@ async def create_role(
     if not abilities["roles"]["allowed"]:
         raise CreateRefused(f"The bot {abilities['roles']['reason']}.", status=403)
 
-    body: Dict[str, Any] = {"name": name}
+    body: Dict[str, Any] = {"name": name, "permissions": "0"}
     if mentionable:
         body["mentionable"] = True
     resp = await _post(f"/guilds/{guild_id}/roles", body, reason)
