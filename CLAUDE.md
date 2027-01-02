@@ -1605,6 +1605,13 @@ The bot's half:
   `test_m31_guide_publishing.py` and `test_publishing_dashboard.py` (the dashboard's routes, and
   its real page over them through `tests/builder_page.py`).
 
+- **What goes live fits in one Discord message** (40 components, 4000 characters). The schema
+  validators refuse more: the board, each of its responses and the greeting through
+  `validate_message_size` (`utils/component_validators.py`), the guide through its own
+  `_validate_page_size`, which adds the navigation. `componentValidator.ts` mirrors both. Until
+  2027-01-02 only the guide was checked, so a 41-component board went live and could not be
+  posted. Pinned by `test_message_size.py`.
+
 ### Guide search
 
 Rewritten 2026-12-19 (`Features/Guide/guide_search.py`, no Discord or database in it; the

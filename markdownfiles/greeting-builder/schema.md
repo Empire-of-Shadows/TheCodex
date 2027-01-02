@@ -13,6 +13,11 @@ color. There are no pages here - that is the guide builder.
 The whole design can be up to 64 KB, which is far more text than anybody should
 put in a greeting message.
 
+**It has to fit in one Discord message.** That is **4000 characters** of text in all,
+with the longest a placeholder such as `{guild_name}` can become, and **40 components**:
+every block, every button, every dropdown, every text in a section and every section's
+thumbnail or button counts as one, and so does a container itself.
+
 ## Blocks
 
 These are the six things you can drag onto the canvas.

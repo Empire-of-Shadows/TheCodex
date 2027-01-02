@@ -22,11 +22,11 @@ from Features.Guide.guide_actions import (
 	encode_role,
 	encode_select_value,
 )
-from Features.NewMembers.joining_responses import joining_responses
 from utils.component_builders import DUPLICATE_ID_ROOM
 from utils.component_validators import (
 	MAX_MESSAGE_COMPONENTS,
 	MAX_MESSAGE_TEXT,
+	filled_length,
 	is_integer,
 	measure_components,
 	trunc_label,
@@ -62,19 +62,6 @@ _VALID_GUIDE_ACTIONS = {"navigate", "channel", "role", "house"} | NO_TARGET_ACTI
 # verbatim. Guides nest deeper than greeting layouts, so the cap is larger.
 _MAX_GUIDE_BYTES = 256 * 1024
 _ALLOWED_TOP_LEVEL = {"accent_color", "pages"}
-
-# The most characters each placeholder of guide_renderer._build_placeholders can become: a
-# mention of a 20-digit id, Discord's name limits, the largest counts, the longest greeting.
-_LONGEST_MENTION = "<@" + "9" * 20 + ">"
-_PLACEHOLDER_LENGTHS = {
-	"{member}": len(_LONGEST_MENTION),
-	"{member_name}": 32,
-	"{member_count}": 8,
-	"{guild_name}": 100,
-	"{voice_active}": 3,
-	"{random_greeting}": max(
-		len(text.replace("{member.mention}", _LONGEST_MENTION)) for text in joining_responses),
-}
 
 
 def validate_guide_schema(data: Any) -> Tuple[bool, str]:
@@ -230,20 +217,12 @@ def _home_index(pages: list) -> int:
 	return min(range(len(pages)), key=order)
 
 
-def _text_length(text: str) -> int:
-	"""The most characters a page's text can have once its placeholders are filled in."""
-	return len(text) + sum(
-		text.count(token) * max(0, longest - len(token))
-		for token, longest in _PLACEHOLDER_LENGTHS.items()
-	)
-
-
 def _measure_page(page: dict, trail: List[str], is_root: bool, has_sections: bool) -> Tuple[int, int]:
 	"""(components, characters of text) of the message a page is sent as, the navigation
 	included. ``trail`` is the breadcrumb, from "Guide" to this page."""
 	content = page.get("content")
 	if content and "components" in content:
-		count, chars = measure_components(content["components"], _text_length)
+		count, chars = measure_components(content["components"], filled_length)
 	else:
 		# The name and description stand in for a page with no content.
 		desc = page.get("description")

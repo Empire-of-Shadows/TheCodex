@@ -14,7 +14,9 @@ everywhere and match the TypeScript port character for character:
 """
 
 import re
-from typing import Any, Callable, Optional, Tuple
+from typing import Any, Callable, Mapping, Optional, Tuple
+
+from Features.NewMembers.joining_responses import joining_responses
 
 _VALID_BUTTON_STYLES = {"primary", "secondary", "success", "danger", "link"}
 _VALID_TOP_LEVEL_TYPES = {"separator", "text", "section", "action_row", "container", "media_gallery"}
@@ -25,6 +27,19 @@ _VALID_ACCENT_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}\Z")
 # so does every character of every text.
 MAX_MESSAGE_COMPONENTS = 40
 MAX_MESSAGE_TEXT = 4000
+
+# The most characters each placeholder can become: a mention of a 20-digit id, Discord's
+# name limits, the largest counts, the longest greeting.
+_LONGEST_MENTION = "<@" + "9" * 20 + ">"
+PLACEHOLDER_LENGTHS = {
+    "{member}": len(_LONGEST_MENTION),
+    "{member_name}": 32,
+    "{member_count}": 8,
+    "{guild_name}": 100,
+    "{voice_active}": 3,
+    "{random_greeting}": max(
+        len(text.replace("{member.mention}", _LONGEST_MENTION)) for text in joining_responses),
+}
 
 # Type alias for the feature-specific action validator callback.
 # Signature: (comp_dict, prefix) -> (bool, error_message)
@@ -105,6 +120,35 @@ def measure_components(
         count += inner_count
         chars += inner_chars
     return count, chars
+
+
+def filled_length(text: str, placeholders: Mapping[str, int] = PLACEHOLDER_LENGTHS) -> int:
+    """The most characters a text can have once its ``placeholders`` are filled in."""
+    return len(text) + sum(
+        text.count(token) * max(0, longest - len(token))
+        for token, longest in placeholders.items()
+    )
+
+
+def validate_message_size(
+    components: list, name: str, placeholders: Mapping[str, int] = PLACEHOLDER_LENGTHS,
+) -> Tuple[bool, str]:
+    """Refuse an already validated components list that Discord would not take as ONE message.
+    ``name`` is what the admin calls it ("The info board"). A feature that adds components of
+    its own (the guide's navigation) measures its messages itself."""
+    count, chars = measure_components(components, lambda text: filled_length(text, placeholders))
+    if count > MAX_MESSAGE_COMPONENTS:
+        return False, (
+            f"{name} - makes a message of {count} components; max is {MAX_MESSAGE_COMPONENTS}. "
+            f"Remove at least {count - MAX_MESSAGE_COMPONENTS}: every block, text, button and "
+            "dropdown counts as one."
+        )
+    if chars > MAX_MESSAGE_TEXT:
+        return False, (
+            f"{name} - makes a message of up to {chars} characters with placeholders filled in; "
+            f"max is {MAX_MESSAGE_TEXT}. Shorten its text."
+        )
+    return True, ""
 
 
 def validate_accent_color(value: Any) -> Tuple[bool, str]:

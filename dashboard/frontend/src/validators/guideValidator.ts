@@ -11,6 +11,7 @@ import {
   validateStringSelect,
   truncLabel,
   charCount,
+  filledLength,
   has,
   isInteger,
   isObject,
@@ -33,15 +34,6 @@ export const MAX_PAGE_DEPTH = 5;
 // What one dropdown lists, and so Home plus that many top-level pages (_MAX_TOP_PAGES).
 const MAX_MENU_PAGES = 25;
 const MAX_TOP_PAGES = 1 + MAX_MENU_PAGES;
-// The most characters each placeholder can become (_PLACEHOLDER_LENGTHS in guide_schema.py).
-const PLACEHOLDER_LENGTHS: Record<string, number> = {
-  "{member}": 23,
-  "{member_name}": 32,
-  "{member_count}": 8,
-  "{guild_name}": 100,
-  "{voice_active}": 3,
-  "{random_greeting}": 93,
-};
 // The largest order either way (_MAX_ORDER in guide_schema.py).
 const MAX_ORDER = Number.MAX_SAFE_INTEGER;
 // The most the whole guide takes, and what it holds (_MAX_GUIDE_BYTES, _ALLOWED_TOP_LEVEL).
@@ -177,15 +169,6 @@ function homeIndex(pages: Record<string, unknown>[]): number {
   return orders.indexOf(Math.min(...orders));
 }
 
-/** The most characters a page's text can have once its placeholders are filled in. */
-function textLength(text: string): number {
-  let length = charCount(text);
-  for (const [token, longest] of Object.entries(PLACEHOLDER_LENGTHS)) {
-    length += (text.split(token).length - 1) * Math.max(0, longest - token.length);
-  }
-  return length;
-}
-
 /** What the bot sends for a page, navigation included (_measure_page in guide_schema.py). */
 function measurePage(
   page: Record<string, unknown>,
@@ -197,7 +180,7 @@ function measurePage(
   let count: number;
   let chars: number;
   if (content && has(content, "components")) {
-    [count, chars] = measureComponents(content.components as Record<string, unknown>[], textLength);
+    [count, chars] = measureComponents(content.components as Record<string, unknown>[], filledLength);
   } else {
     count = 1;
     chars = charCount(`## ${page.label}` + (page.description ? `\n${page.description}` : ""));

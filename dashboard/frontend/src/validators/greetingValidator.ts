@@ -5,6 +5,7 @@
 import {
   validateAccentColor,
   validateComponentsList,
+  validateMessageSize,
   validateStringSelect,
   charCount,
   has,
@@ -70,6 +71,8 @@ export function validateGreetingSchema(data: unknown): ValidationResult {
 
   const r = validateComponentsList(d.components, validateGreetingButton, validateGreetingSelect);
   if (!r.valid) return r;
+  const fits = validateMessageSize(d.components as Record<string, unknown>[], "The greeting");
+  if (!fits.valid) return fits;
 
   // Content-safety scan runs last so structural errors keep their specific messages.
   return checkNoDangerousContent(data);

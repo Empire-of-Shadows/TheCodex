@@ -26,6 +26,13 @@ buttons reveal.
 
 The whole file must stay under **128 KB**.
 
+**The board has to fit in one Discord message, and so does each response.** That is
+**40 components**: every block, every button, every dropdown, every text in a section
+and every section's thumbnail or button counts as one, and so does a container itself.
+It is also **4000 characters** of text in all, with the longest a placeholder such as
+`{guild_name}` can become. The builder says how many to remove. Each response has its
+own 40, so moving something into a response makes room.
+
 ## Responses
 
 | Field | Required | Notes |

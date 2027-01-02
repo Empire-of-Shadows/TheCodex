@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased] - 2027-01-02 (boards and greetings that are too big)
+
+### Fixed
+- **For admins:** an info board or welcome message with more in it than Discord takes in one
+  message is now refused while you build it, and the builder says how much to remove. Before, it
+  was saved and published, and then only said that something did not work. The same goes for each
+  private reply of a board, which until now failed when a member pressed its button.
+
 ## [Unreleased] - 2027-01-01 (gamertags buttons)
 
 ### Added

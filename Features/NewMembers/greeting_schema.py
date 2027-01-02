@@ -16,6 +16,7 @@ from utils.component_builders import DUPLICATE_ID_ROOM
 from utils.component_validators import (
     validate_accent_color,
     validate_components_list,
+    validate_message_size,
 )
 from utils.safe_content import check_no_dangerous_content
 
@@ -68,6 +69,9 @@ def validate_greeting_schema(data: Any) -> Tuple[bool, str]:
         action_validator=_validate_greeting_button,
         select_validator=_validate_greeting_select,
     )
+    if not ok:
+        return False, msg
+    ok, msg = validate_message_size(data["components"], "The greeting")
     if not ok:
         return False, msg
 

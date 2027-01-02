@@ -8,12 +8,14 @@
 import {
   validateAccentColor,
   validateComponentsList,
+  validateMessageSize,
   validateStringSelect,
   charCount,
   has,
   isObject,
   payloadSize,
   shown,
+  PLACEHOLDER_LENGTHS,
   type ActionValidator,
   type ValidationResult,
 } from "./componentValidator";
@@ -28,6 +30,11 @@ const ALLOWED_RESPONSE_KEYS = new Set(["id", "label", "accent_color", "component
 const MAX_BOARD_BYTES = 128 * 1024;
 const MAX_RESPONSES = 25;
 const MAX_CUSTOM_ID = 100;
+
+// The placeholders a board fills in; any other stays as typed (_PLACEHOLDERS in board_schema.py).
+const PLACEHOLDERS = Object.fromEntries(
+  ["{guild_name}", "{member}", "{member_name}"].map((token) => [token, PLACEHOLDER_LENGTHS[token]]),
+);
 
 // Mirrors _RESPONSE_ID_RE in board_schema.py.
 const RESPONSE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
@@ -81,6 +88,8 @@ export function validateBoardSchema(data: unknown): ValidationResult {
     makeSelectValidator(ids),
   );
   if (!r.valid) return r;
+  const fits = validateMessageSize(d.components as Record<string, unknown>[], "The info board", PLACEHOLDERS);
+  if (!fits.valid) return fits;
 
   // Each response is a components layout in its own right.
   const responses = (d.responses as Record<string, unknown>[] | undefined) ?? [];
@@ -93,6 +102,8 @@ export function validateBoardSchema(data: unknown): ValidationResult {
       makeSelectValidator(ids),
     );
     if (!rr.valid) return { valid: false, error: `${label} -> ${rr.error}` };
+    const fits = validateMessageSize(resp.components as Record<string, unknown>[], label, PLACEHOLDERS);
+    if (!fits.valid) return fits;
   }
 
   // Content-safety scan runs last so structural errors keep their specific messages.

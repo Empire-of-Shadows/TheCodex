@@ -28,8 +28,10 @@ from Features.Board.board_actions import (
     encode_select_value,
 )
 from utils.component_validators import (
+    PLACEHOLDER_LENGTHS,
     validate_accent_color,
     validate_components_list,
+    validate_message_size,
     validate_string_select,
 )
 from utils.safe_content import check_no_dangerous_content
@@ -54,6 +56,9 @@ _RESPONSE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}\Z")
 
 # Discord's hard limit on a component custom_id.
 _MAX_CUSTOM_ID = 100
+
+# The placeholders board_renderer._build_placeholders fills in; any other stays as typed.
+_PLACEHOLDERS = {token: PLACEHOLDER_LENGTHS[token] for token in ("{guild_name}", "{member}", "{member_name}")}
 
 
 def validate_board_schema(data: Any) -> Tuple[bool, str]:
@@ -96,6 +101,9 @@ def validate_board_schema(data: Any) -> Tuple[bool, str]:
     )
     if not ok:
         return False, msg
+    ok, msg = validate_message_size(data["components"], "The info board", _PLACEHOLDERS)
+    if not ok:
+        return False, msg
 
     # Each response is a components layout in its own right, validated with the
     # same rules - including its references back into the response pool.
@@ -108,6 +116,9 @@ def validate_board_schema(data: Any) -> Tuple[bool, str]:
         )
         if not ok:
             return False, f"{prefix} -> {msg}"
+        ok, msg = validate_message_size(response["components"], prefix, _PLACEHOLDERS)
+        if not ok:
+            return False, msg
 
     # Content-safety scan runs last so structural errors keep their specific messages.
     return check_no_dangerous_content(data, check_numbers=True)

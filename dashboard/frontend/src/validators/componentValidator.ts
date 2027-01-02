@@ -23,6 +23,17 @@ const ACCENT_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 export const MAX_MESSAGE_COMPONENTS = 40;
 export const MAX_MESSAGE_TEXT = 4000;
 
+// The most characters each placeholder can become; mirrors PLACEHOLDER_LENGTHS in
+// component_validators.py.
+export const PLACEHOLDER_LENGTHS: Record<string, number> = {
+  "{member}": 23,
+  "{member_name}": 32,
+  "{member_count}": 8,
+  "{guild_name}": 100,
+  "{voice_active}": 3,
+  "{random_greeting}": 93,
+};
+
 export type ActionValidator = (comp: Record<string, unknown>, prefix: string) => ValidationResult;
 
 const TYPE_LABELS: Record<string, string> = {
@@ -150,6 +161,43 @@ export function measureComponents(
     chars += innerChars;
   }
   return [count, chars];
+}
+
+/** The most characters a text can have once its placeholders are filled in. */
+export function filledLength(text: string, placeholders: Record<string, number> = PLACEHOLDER_LENGTHS): number {
+  let length = charCount(text);
+  for (const [token, longest] of Object.entries(placeholders)) {
+    length += (text.split(token).length - 1) * Math.max(0, longest - token.length);
+  }
+  return length;
+}
+
+/** Mirrors validate_message_size in component_validators.py: refuses an already validated
+ *  components list that Discord would not take as ONE message. */
+export function validateMessageSize(
+  components: Record<string, unknown>[],
+  name: string,
+  placeholders: Record<string, number> = PLACEHOLDER_LENGTHS
+): ValidationResult {
+  const [count, chars] = measureComponents(components, (text) => filledLength(text, placeholders));
+  if (count > MAX_MESSAGE_COMPONENTS) {
+    return {
+      valid: false,
+      error:
+        `${name} - makes a message of ${count} components; max is ${MAX_MESSAGE_COMPONENTS}. ` +
+        `Remove at least ${count - MAX_MESSAGE_COMPONENTS}: every block, text, button and ` +
+        "dropdown counts as one.",
+    };
+  }
+  if (chars > MAX_MESSAGE_TEXT) {
+    return {
+      valid: false,
+      error:
+        `${name} - makes a message of up to ${chars} characters with placeholders filled in; ` +
+        `max is ${MAX_MESSAGE_TEXT}. Shorten its text.`,
+    };
+  }
+  return OK;
 }
 
 export function validateAccentColor(value: unknown): ValidationResult {
